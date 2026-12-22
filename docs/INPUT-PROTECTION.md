@@ -33,18 +33,18 @@ If you chain attenuators, the first one after the radio takes nearly all the hea
 
 ## What the guard does
 
-It's on every time the program starts.
+It's on every time the program starts. **Input protected** at the top right shows that; click it for the details.
 
-- **Connect a transmitter…** asks for the radio's power, your attenuator and its rating, works out what reaches INPUT, and refuses unsafe setups. If the setup is safe, it sets the analyzer up and enters *transmitter mode*, which holds the attenuator at 30 dB or more. Preset, "all auto" and the calibration steps are blocked until you end that mode.
+- **Connect a transmitter…** (in the *Measure* menu) asks for the radio's power, your attenuator and its rating, works out what reaches INPUT, and refuses unsafe setups. If the setup is safe, it sets the analyzer up and enters *transmitter mode*, which holds the attenuator at 30 dB or more. Preset, "all auto" and the calibration steps are blocked until you end that mode.
 - **Attenuator floor.** It refuses settings below 10 dB, and puts the attenuator back if the front panel took it lower.
 - **Strong signals.** Within 5 dB of the limit for the present setting, it raises the attenuator to 50 dB and warns. At +20 dBm it tells you to stop transmitting.
 - **Signals off the top of the screen.** Their real level can't be seen, so it raises the attenuator to 30 dB. **Find its level** then measures the signal with full attenuation.
 
 ## What it can't do
 
-- It only watches while the **live view is running** in an open browser page, and only the frequencies being swept.
+- It only watches while the **live picture is running** in an open browser page, and only the frequencies being swept.
 - It reacts after the fact, in a fraction of a second at best. That's too late for a big overload.
 - It ignores the lowest part of the sweep (below 20 × RBW) because of the analyzer's own LO feedthrough. For HF work, use a narrower span or RBW.
 - It trusts the numbers you type in.
 
-For very small signals you may want 0 dB attenuation. Use **Turn guard off** for that, with no transmitter nearby.
+For very small signals you may want 0 dB attenuation. Click **Input protected**, then **Turn guard off** for that, with no transmitter nearby.

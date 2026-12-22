@@ -8,15 +8,17 @@ Live control, guided calibration, input protection and a GPIB terminal for the A
 <a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml"><img alt="Build" src="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml/badge.svg"></a>
 </p>
 
-![EasyATE showing the FM broadcast band, with the terminal open](docs/images/main.jpg)
+![EasyATE showing the analyzer's own 30 MHz test signal, with markers and the terminal open](docs/images/main.jpg)
 
 ## What it does
 
-- **Live view.** Traces in your browser, with markers, max hold, averaging, relative (normalized) view, and CSV and PNG export.
+- **Live picture.** The analyzer's trace in your browser. Zoom with the mouse wheel, drag to move, click for a marker. With max hold, averaging, a relative (normalized) view, and CSV and PNG export.
+- **Compact.** All settings in two rows above the plot, everything else in menus with keyboard shortcuts. The plot and the terminal can move to a second screen.
 - **Explore.** Pick FM radio, aircraft, weather radio, cell towers, LoRa, Wi-Fi and more. The analyzer sets itself up, and the page names what it finds.
 - **Listen.** Turns the analyzer into a radio, using the AM/FM sound output it already has.
 - **Learn.** Four short lessons on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step.
 - **Calibration wizard.** Runs the analyzer's self-calibration, then checks level, RBW switching, tracking generator and flatness against the factory specs. Each step says what to connect, what you'll see and which keys do the same by hand. You get a pass/fail report.
+- **Tracking generator** on, off and level from the page.
 - **Input protection.** Tells you which attenuator you need *before* you connect a radio, and keeps the analyzer's attenuator switched in.
 - **Terminal.** Every command and reply, explained in plain words. Type your own, with completion and history.
 - **EEPROM backup.** Saves the factory calibration data, which can't be recreated without lab equipment. Read-only: the program refuses every memory-write command.
@@ -49,7 +51,7 @@ While the page shows a live picture, the analyzer's own keys are locked. Click *
 Tested on hardware so far: **Linux only**. The Windows version passes the automated tests but hasn't been used with an analyzer yet. Reports are welcome.
 
 > [!WARNING]
-> **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Click **Connect a transmitter…** first, and see [Input protection](docs/INPUT-PROTECTION.md).
+> **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Choose **Measure → Connect a transmitter…** first, and see [Input protection](docs/INPUT-PROTECTION.md).
 
 ## Command line
 
@@ -76,11 +78,12 @@ The input guard belongs to the control page. Command-line commands bypass it.
 
 ## Planned
 
+- **Next:** a filter check with plain-language results, then the analyzer's front panel on the screen, with every key clickable
 - Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
 - Guided handheld and ham radio checks: power, harmonics, frequency error
 - Antenna and SWR wizard, using the tracking generator and a return-loss bridge
-- Filter, cable and amplifier checks with plain-language results
-- More lessons, and a virtual front panel
+- Cable and amplifier checks
+- More lessons
 - Waterfall and limit lines
 
 ## Build it yourself
@@ -102,7 +105,8 @@ The tests run the calibration wizard against a simulated analyzer, so you don't 
 | `src/explore.rs` | Explore, Listen and lesson setups |
 | `src/guard.rs` | Input protection rules |
 | `src/console.rs` | Traffic log for the terminal |
-| `src/server.rs`, `index.html` | Local web server and the control page |
+| `src/server.rs` | Local web server |
+| `web/` | The control page. It's built into the program, so rebuild after changing it |
 
 The control page is reachable only from your own computer unless you start it with `--bind`. There is no password, so don't do that on a network you don't trust.
 

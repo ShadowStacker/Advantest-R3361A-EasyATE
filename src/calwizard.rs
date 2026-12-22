@@ -150,6 +150,9 @@ impl CalJob {
         let mut r = Runner { sa: &mut sa, job: self, uncal: false };
         let res = catch_unwind(AssertUnwindSafe(|| r.step(step))).unwrap_or_else(|_| fail("internal error, see the console"));
         let uncal = r.uncal;
+        if !["begin", "finish"].contains(&step) {
+            let _ = sa.cmd("FR"); // or the live picture would keep showing the step's last measurement
+        }
         let _ = sa.local();
         drop(sa);
         let (state, msg) = match res {
@@ -340,7 +343,7 @@ impl Runner<'_> {
             self.say(format!("  {lvl:.2} dBm ({dev:+.2} dB)"));
             checks.push(within(&format!("RBW {} vs 300 kHz", hz(rbw)), dev, "dB", 0.0, 0.3));
         }
-        self.send(&["CLF", "CF30MZ", "SP1MZ", "BA", "VA", "AS", "AA"])?;
+        self.send(&["CLF", "CF30MZ", "SP1MZ", "RE0DB", "DD10DB", "BA", "VA", "AS", "AA"])?;
         Ok(json!({"checks": checks, "cal_level": l300}))
     }
 
@@ -591,6 +594,8 @@ mod tests {
             let st = run(&j, step);
             assert_eq!(st["state"], "done", "{step}: {}", st["error"]);
             assert!(!passes(&st, step).contains(&Some(false)), "{step}: {}", st["results"][step]);
+            let trigger = lock(&sent).iter().rfind(|c| ["SI", "FR"].contains(&c.as_str())).cloned();
+            assert!(step == "begin" || trigger.as_deref() == Some("FR"), "{step} must end with a live picture");
         }
         let sent = lock(&sent);
         assert!(sent.iter().rposition(|c| c == "FS") > sent.iter().rposition(|c| c == "LS"), "FULL span mode must come back");

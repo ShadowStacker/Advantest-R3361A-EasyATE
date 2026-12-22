@@ -7,6 +7,7 @@ use crate::prologix::Res;
 use crate::r3361::{eeprom_report, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -16,8 +17,20 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response};
 
-const PAGE: &str = include_str!("../index.html");
-const BUSY: &str = "A calibration step is running — the live view pauses so it doesn't disturb the analyzer.";
+/// The page, compiled into the program.
+const PAGE: [(&str, &str, &str); 10] = [
+    ("/", "text/html", include_str!("../web/index.html")),
+    ("/window", "text/html", include_str!("../web/window.html")),
+    ("/style.css", "text/css", include_str!("../web/style.css")),
+    ("/core.js", "text/javascript", include_str!("../web/core.js")),
+    ("/plot.js", "text/javascript", include_str!("../web/plot.js")),
+    ("/terminal.js", "text/javascript", include_str!("../web/terminal.js")),
+    ("/explore.js", "text/javascript", include_str!("../web/explore.js")),
+    ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
+    ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
+    ("/app.js", "text/javascript", include_str!("../web/app.js")),
+];
+const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
 
 type Reply = Response<std::io::Cursor<Vec<u8>>>;
 
@@ -35,6 +48,8 @@ pub struct App {
     explorer: Mutex<Explorer>,
     /// When a page last asked for a single setting because someone is using the analyzer's own keys.
     glanced: Mutex<Option<Instant>>,
+    /// The last answer of each kind and when it was ready, for `share`.
+    answers: Mutex<HashMap<String, (Instant, Value)>>,
 }
 
 /// Input overload guard: on by default at every start.
@@ -71,6 +86,7 @@ impl App {
             guard: Mutex::new(GuardState { on: true, tx: false, alarm: None, strong_since: None }),
             explorer: Mutex::default(),
             glanced: Mutex::default(),
+            answers: Mutex::default(),
             cal: CalJob::new(sa.clone()),
             sa,
             backups,
@@ -108,14 +124,14 @@ impl App {
 
     fn get(&self, path: &str, query: &str) -> Reply {
         match path {
-            "/" | "/index.html" => Response::from_data(PAGE).with_header(header("Content-Type", "text/html; charset=utf-8")),
             // the analyzer locks its keys while it's being talked to, so every open page has to wait
             "/api/settings" | "/api/trace" if lock(&self.glanced).is_some_and(|t| t.elapsed() < Duration::from_secs(2)) => {
                 json_reply(json!({"busy": "Paused: the analyzer's own keys are being used."}), 200)
             }
-            "/api/settings" => self.with_analyzer(Source::Poll, |sa| {
+            "/api/settings" => self.share("settings", |_| Duration::ZERO, |sa| {
                 self.hold_attenuator(sa)?;
-                let mut m = obj(json!({"model": sa.model()?, "auto_local": self.auto_local.load(Ordering::Relaxed)}));
+                let mut m = obj(json!({"version": env!("CARGO_PKG_VERSION"), "addr": sa.addr(), "port": sa.port_name(),
+                                       "auto_local": self.auto_local.load(Ordering::Relaxed)}));
                 m.extend(sa.settings()?.to_json());
                 m.insert("guard".into(), lock(&self.guard).json());
                 m.insert("explore".into(), lock(&self.explorer).json());
@@ -123,13 +139,13 @@ impl App {
             }),
             "/api/trace" => {
                 let which = query.split('&').find_map(|kv| kv.strip_prefix("which=")).unwrap_or("A");
-                self.with_analyzer(Source::Poll, |sa| {
+                self.share(which, R3361::patience, |sa| {
                     let look = sa.look(which)?;
                     self.watch(sa, &look)?;
                     let (sc, counts) = (look.scale, look.counts);
                     let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
                     Ok(json!({"start": sc.start, "stop": sc.stop, "ref": sc.reference, "dbdiv": sc.dbdiv,
-                              "ndiv": sc.ndiv, "unit": sc.unit, "levels": sc.levels(&counts), "counts": counts, "t": t, "fresh": look.fresh,
+                              "ndiv": sc.ndiv, "unit": sc.unit, "levels": sc.levels(&counts), "counts": counts, "t": t, "fresh": look.fresh, "sweep": sa.sweep,
                               "guard": lock(&self.guard).json()}))
                 })
             }
@@ -155,7 +171,12 @@ impl App {
                 m.insert("eeprom_running".into(), json!(lock(&self.eeprom)["state"] == "running"));
                 json_reply(m.into(), 200)
             }
-            _ => path.strip_prefix("/backups/").map_or_else(not_found, |n| self.backup_file(n)),
+            _ => match PAGE.iter().find(|p| p.0 == path) {
+                Some((_, kind, text)) => Response::from_data(*text)
+                    .with_header(header("Content-Type", &format!("{kind}; charset=utf-8")))
+                    .with_header(header("Cache-Control", "no-cache")), // so that an update shows at once
+                None => path.strip_prefix("/backups/").map_or_else(not_found, |n| self.backup_file(n)),
+            },
         }
     }
 
@@ -212,17 +233,45 @@ impl App {
         }
     }
 
+    /// Read something for the live view. Several open pages share one reading: a request that had to wait
+    /// while the same thing was being read gets that answer, so every page is as fast as a single one.
+    /// `patience`: how long to wait before reading. Commands don't wait for that.
+    fn share(&self, what: &str, patience: impl Fn(&mut R3361) -> Duration, f: impl FnOnce(&mut R3361) -> Res<Value>) -> Reply {
+        let asked = Instant::now();
+        let ready = || lock(&self.answers).get(what).filter(|(at, _)| *at > asked).map(|(_, v)| v.clone());
+        self.run(Source::Poll, ready, patience, |sa| {
+            let v = f(sa)?;
+            lock(&self.answers).insert(what.into(), (Instant::now(), v.clone()));
+            Ok(v)
+        })
+    }
+
     /// Run `f` with exclusive use of the analyzer, unless a calibration step has it.
     fn with_analyzer(&self, source: Source, f: impl FnOnce(&mut R3361) -> Res<Value>) -> Reply {
+        self.run(source, || None, |_| Duration::ZERO, f)
+    }
+
+    /// Like `with_analyzer`, but waits as `share` describes, and leaves the analyzer alone if `ready` has
+    /// an answer by then.
+    fn run(&self, source: Source, ready: impl Fn() -> Option<Value>, patience: impl Fn(&mut R3361) -> Duration,
+           f: impl FnOnce(&mut R3361) -> Res<Value>) -> Reply {
         let mut sa = loop {
             if self.cal.running() {
                 return json_reply(json!({"busy": BUSY}), 200);
             }
-            match self.sa.try_lock() {
-                Ok(g) => break g,
-                Err(TryLockError::Poisoned(e)) => break e.into_inner(),
-                Err(TryLockError::WouldBlock) => sleep(Duration::from_millis(3)),
+            let free = self.sa.try_lock();
+            if let Some(v) = ready() {
+                return json_reply(v, 200);
             }
+            let wait = match free {
+                Ok(mut sa) => match patience(&mut sa) {
+                    Duration::ZERO => break sa,
+                    wait => wait,
+                },
+                Err(TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(TryLockError::WouldBlock) => Duration::from_millis(3),
+            };
+            sleep(wait.min(Duration::from_millis(20)));
         };
         sa.source = source;
         let out = f(&mut sa).and_then(|v| {
@@ -281,15 +330,14 @@ impl App {
             }
             "single" => return Ok(json!({"done": sa.single_sweep()?})),
             "continuous" => sa.cmd("FR")?,
-            "peak" => {
-                let (f, l) = sa.peak()?;
-                return Ok(json!({"freq": f, "level": l}));
+            "view" => {
+                let n = |k: &str| arg[k].as_f64().map(Val::Num).ok_or(format!("missing {k}"));
+                let (center, span) = (n("center")?, n("span")?);
+                sa.set("center", center)?;
+                sa.set("span", span)?;
             }
-            "peak_to_center" => {
-                sa.cmd("PS")?;
-                sleep(Duration::from_millis(100));
-                sa.cmd("MC")?;
-            }
+            "linear" => sa.cmd("LS")?,
+            "tg" => sa.generator_on(arg.as_bool().unwrap_or(false))?,
             "all_auto" => {
                 self.allow("AL")?;
                 sa.cmd("AL")?;
@@ -348,14 +396,13 @@ impl App {
             }
         }
         let sc = &look.scale;
-        let (f, l) = (sc.freqs(), sc.levels(&look.counts));
         let strong = |s| matches!(s, Seen::OffScreen(_)) || matches!(s, Seen::Peak(p) if p > guard::limit_dbm(0.0) - 5.0);
         let (mut reaction, mut att) = (None, 0.0);
         // these settings only matter when something is strong, so don't ask every time
-        if strong(guard::strongest(&f, &l, sc.reference, 0.0, sc.unit)) {
+        if strong(guard::strongest(sc, &look.counts, 0.0)) {
             let rbw = sa.num("RB?")?;
             att = sa.num("AT?")?;
-            reaction = guard::react(guard::strongest(&f, &l, sc.reference, rbw, sc.unit), att);
+            reaction = guard::react(guard::strongest(sc, &look.counts, rbw), att);
         }
         let strong_for = {
             let mut g = lock(&self.guard);
@@ -417,7 +464,7 @@ impl App {
         let counts = sa.trace_counts("A")?;
         let rbw = sa.num("RB?")?;
         sa.cmd("FR")?;
-        let Seen::Peak(p) = guard::strongest(&sc.freqs(), &sc.levels(&counts), sc.reference, rbw, sc.unit) else {
+        let Seen::Peak(p) = guard::strongest(&sc, &counts, rbw) else {
             return Err("still off the screen at the highest setting. Disconnect the signal".into());
         };
         let top = ((p + 5.0) / 10.0).ceil() * 10.0;
@@ -574,6 +621,7 @@ mod tests {
         range: (f64, f64),
         trace: Vec<u16>,
         att: f64,
+        single: bool,
         sent: Vec<String>,
     }
 
@@ -589,6 +637,7 @@ mod tests {
             if let Some(a) = c.strip_prefix("AT").and_then(|a| a.strip_suffix("DB")) {
                 s.att = a.parse().unwrap();
             }
+            s.single = c == "SI" || s.single && c != "FR";
             s.sent.push(c.into());
             Ok(())
         }
@@ -603,6 +652,7 @@ mod tests {
                 "DD?" => 1.0,
                 "SPM?" => 3.0,
                 "MF?" => 30e6,
+                "TM?" if s.single => 5.0,
                 _ => 0.0, // reference level 0 dBm, 8 divisions
             }.to_string())
         }
@@ -617,7 +667,7 @@ mod tests {
     }
 
     fn app(range: (f64, f64), trace: Vec<u16>) -> (Arc<App>, Arc<Mutex<Screen>>) {
-        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sent: vec![] }));
+        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, single: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
         (App::new(sa, PathBuf::new()), screen)
     }
@@ -628,22 +678,27 @@ mod tests {
 
     #[test]
     fn leftovers_of_an_old_sweep_are_no_alarm() {
-        let second_look = || sleep(settle_time(0.05) + Duration::from_millis(20));
         // everything from 0 Hz, with the analyzer's own spike at the left edge
         let (app, screen) = app((0.0, 2.6e9), off_the_top(&[0, 1, 2]));
         let look = || get(&app, "/api/trace", "which=A");
-        assert_eq!(look()["fresh"], false);
-        second_look();
+        let long_enough = |since: Instant| since.elapsed() + Duration::from_millis(20) >= settle_time(0.05);
         assert_eq!(look()["fresh"], true);
 
-        // zoom in: until a sweep has passed, that spike seems to be at 1.3 GHz
+        // zoom in with the analyzer's keys: until a sweep has passed, that spike seems to be at 1.3 GHz
         lock(&screen).range = (1.2975e9, 1.3025e9);
         let t = look();
         assert!(t["fresh"] == false && t["guard"]["alarm"].is_null(), "{t}");
         lock(&screen).trace = off_the_top(&[]);
-        second_look();
+        let changed = Instant::now();
         let t = look();
         assert!(t["fresh"] == true && t["guard"]["alarm"].is_null(), "{t}");
+        assert!(long_enough(changed), "read too early");
+
+        // the same with a command
+        app.post("/api/action", &json!({"name": "view", "arg": {"center": 1e9, "span": 1e6}}));
+        let changed = Instant::now();
+        assert_eq!(look()["fresh"], true);
+        assert!(long_enough(changed), "read too early");
         assert_eq!(lock(&screen).att, 10.0);
 
         // a real signal gets through at once
@@ -654,7 +709,9 @@ mod tests {
 
     #[test]
     fn a_real_signal_gets_through_while_the_view_keeps_changing() {
-        let (app, screen) = app((1e9, 1.1e9), off_the_top(&[350]));
+        let (app, screen) = app((1e9, 1.1e9), off_the_top(&[]));
+        get(&app, "/api/trace", "which=A");
+        lock(&screen).trace = off_the_top(&[350]);
         let start = Instant::now();
         while lock(&screen).att < 30.0 {
             assert!(start.elapsed() < Duration::from_secs(4), "never noticed");
@@ -663,6 +720,45 @@ mod tests {
             sleep(Duration::from_millis(100));
         }
         assert!(start.elapsed() >= Duration::from_secs(2));
+    }
+
+    #[test]
+    fn in_single_sweep_time_brings_no_new_trace() {
+        let (app, _) = app((0.0, 1e9), off_the_top(&[]));
+        let act = |name: &str, arg: Value| app.post("/api/action", &json!({"name": name, "arg": arg}));
+        let fresh = || get(&app, "/api/trace", "which=A")["fresh"] == true;
+        act("single", json!(null));
+        assert!(fresh());
+        act("view", json!({"center": 1e8, "span": 1e6}));
+        assert!(!fresh() && !fresh());
+        act("continuous", json!(null));
+        assert!(fresh());
+    }
+
+    #[test]
+    fn open_pages_share_one_reading() {
+        let (app, screen) = app((0.0, 1e9), off_the_top(&[]));
+        get(&app, "/api/trace", "which=A");
+        let reads = || lock(&screen).sent.iter().filter(|c| *c == "TBA?").count();
+        let before = reads();
+        // all of them ask while the analyzer is given time for the next sweep
+        std::thread::scope(|s| for _ in 0..5 {
+            s.spawn(|| assert!(get(&app, "/api/trace", "which=A")["levels"].is_array()));
+        });
+        assert_eq!(reads() - before, 1);
+    }
+
+    #[test]
+    fn the_page_is_complete() {
+        let (app, _) = app((0.0, 1e9), vec![]);
+        for p in PAGE {
+            // everything a file refers to is there
+            for name in p.2.split(['"', '\'']).filter(|s| s.starts_with('/') && !s.starts_with("//") && (s.ends_with(".js") || s.ends_with(".css"))) {
+                assert!(PAGE.iter().any(|q| q.0 == name), "{} needs {name}", p.0);
+            }
+            assert_eq!(app.get(p.0, "").status_code(), 200);
+        }
+        assert_eq!(app.get("/nope.js", "").status_code(), 404);
     }
 
     #[test]

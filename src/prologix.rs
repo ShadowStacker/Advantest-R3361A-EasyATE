@@ -17,14 +17,20 @@ pub trait Bus: Send {
         self.local()?;
         Ok(r)
     }
+    /// Read `n` bytes of data and the line feed after them.
     fn read_raw(&mut self, n: usize) -> Res<Vec<u8>>;
     fn spoll(&mut self) -> Res<Option<u8>>;
     fn local(&mut self) -> Res<()>;
     fn name(&self) -> String;
 }
 
+#[cfg(unix)]
+type Port = serialport::TTYPort;
+#[cfg(windows)]
+type Port = serialport::COMPort;
+
 pub struct Prologix {
-    port: Box<dyn SerialPort>,
+    port: Port,
     name: String,
     version: String,
     addr: Option<u8>,
@@ -88,6 +94,23 @@ fn before_version(buf: &[u8], version: &[u8]) -> Option<usize> {
     line.strip_suffix(version).map(<[u8]>::len)
 }
 
+/// The adapter's USB chip holds a short reply back for 16 ms in case more follows. Ask the driver for 1 ms:
+/// a question then takes 5 ms instead of 16. If it doesn't work, things are only slower.
+#[cfg(target_os = "linux")]
+fn low_latency(port: &Port) {
+    use std::os::fd::AsRawFd;
+    const FLAGS: usize = 4; // where the kernel's serial_struct has its flags
+    const ASYNC_LOW_LATENCY: i32 = 1 << 13;
+    let mut info = [0i32; 32]; // larger than serial_struct
+    // SAFETY: the descriptor is open, and the buffer is large enough for what the kernel reads and writes
+    unsafe {
+        if libc::ioctl(port.as_raw_fd(), libc::TIOCGSERIAL, info.as_mut_ptr()) == 0 {
+            info[FLAGS] |= ASYNC_LOW_LATENCY;
+            libc::ioctl(port.as_raw_fd(), libc::TIOCSSERIAL, info.as_ptr());
+        }
+    }
+}
+
 /// How long to wait before checking whether a reply is only late.
 const PATIENCE: Duration = Duration::from_secs(2);
 const GIVE_UP: Duration = Duration::from_secs(20);
@@ -115,7 +138,7 @@ impl Prologix {
     fn open_port(name: &str) -> Res<Self> {
         let port = serialport::new(name, 115_200) // the USB Prologix ignores the baud rate
             .timeout(Duration::from_millis(50))
-            .open()
+            .open_native()
             .map_err(|e| format!("{name}: {e}"))?;
         let _ = port.clear(ClearBuffer::All);
         Ok(Self { port, name: name.into(), version: String::new(), addr: None })
@@ -130,6 +153,8 @@ impl Prologix {
         if !self.version.to_uppercase().contains("GPIB") {
             return Err(format!("{}: not a Prologix GPIB adapter", self.name));
         }
+        #[cfg(target_os = "linux")]
+        low_latency(&self.port);
         for c in [
             "++savecfg 0", // don't write the adapter's EEPROM on every change
             "++mode 1",    // controller
@@ -235,7 +260,8 @@ impl Bus for Prologix {
     fn read_raw(&mut self, n: usize) -> Res<Vec<u8>> {
         self.drain()?;
         self.send(b"++read eoi")?;
-        self.receive(|b| b.len() >= n)
+        // wait for the line feed as well, or it could pass for the reply to the next question
+        self.receive(|b| b.len() > n)
     }
 
     fn spoll(&mut self) -> Res<Option<u8>> {
@@ -243,7 +269,7 @@ impl Bus for Prologix {
     }
 
     fn local(&mut self) -> Res<()> {
-        self.cmd("++loc")
+        self.send(b"++loc")
     }
 
     fn name(&self) -> String {

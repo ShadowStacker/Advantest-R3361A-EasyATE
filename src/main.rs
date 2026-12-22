@@ -121,7 +121,6 @@ fn command(o: &Opts, words: &[&str]) -> Res<()> {
 }
 
 fn info(sa: &mut R3361) -> Res<()> {
-    println!("model: {}", sa.model()?);
     for (k, v) in sa.settings()?.to_json() {
         println!("  {k:11} {}", v.as_str().map_or_else(|| v.to_string(), str::to_string));
     }

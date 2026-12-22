@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-> **Easiest way:** open the control program and click **Calibration wizard** (top right). It walks through steps 1 and 2 below one at a time. Each step tells you what to connect, what you should see on the analyzer, and which front-panel keys do the same thing. It runs the step over GPIB and shows a pass/fail table against these specs. At the end it puts your settings back and lets you download a report.
+> **Easiest way:** open the control page and click **Calibrate** at the right edge. The wizard walks through steps 1 and 2 below one at a time. Each step tells you what to connect, what you should see on the analyzer, and which front-panel keys do the same thing. It runs the step over GPIB and shows a pass/fail table against these specs. At the end it puts your settings back and lets you download a report.
 >
 > Example, from the R3361A this was developed on: CAL CORR had been switched off, and the CAL signal read −21.5 dBm. After CAL ALL (3 min 14 s) it read **−20.08 dBm**, and RBW switching from 1 MHz to 300 Hz stayed within **±0.08 dB**. With an N–N cable from TG OUTPUT to INPUT, the TG read **−9.70 dBm** at 30 MHz (limit −10 ± 0.8). Flatness from 100 kHz to 2.6 GHz was **+0.6 / −1.2 dB** relative to 30 MHz, including −0.85 dB at 2.6 GHz, mostly cable loss.
 >
@@ -18,7 +18,7 @@ There are three levels of calibration. Levels 1 and 2 are things you can do at t
 | 2. Checks with the TG and the N–N cable | Shows whether the analyzer and TG are healthy across the band. Normalizes out the cable for later measurements | An N-to-N cable |
 | 3. Service adjustment (frequency-response EEPROM, reference oscillator) | Factory-level accuracy | Calibrated generator and power meter, 10 MHz standard, maintenance manual |
 
-**Back up the EEPROM first.** Use the button in the interface. Levels 1 and 2 don't write to the EEPROM, but keep the backup in case something ever does.
+**Back up the EEPROM first:** *Calibrate → Back up the EEPROM…* in the menu. Levels 1 and 2 don't write to the EEPROM, but keep the backup in case something ever does.
 
 ---
 
@@ -34,7 +34,7 @@ Over GPIB: `S2` (clear status), then `CLA`, then wait for status bit 1 (cal done
 
 ### Check that it worked
 
-Turn on the CAL signal (the interface's **CAL signal** button, or `CLN-20DB`). Then set:
+Turn on the CAL signal (*Analyzer → 30 MHz test signal* in the menu, or `CLN-20DB`). Then set:
 - center 30 MHz, span 1 MHz
 - RBW 300 kHz
 - ref level −10 dBm, 1 dB/div
@@ -73,7 +73,11 @@ You'll see the combined TG + analyzer + cable response. It should be a smooth li
 This check can't tell whether an error comes from the TG or the analyzer, because both are in the loop. To pin it on one of them you need an independent reference, such as a power meter or a known-good generator.
 
 ### 2c. Normalize for measuring a device (the TG's own kind of "calibration")
-This is what you do before measuring a filter, amplifier or cable. It removes the TG, cable and analyzer response, so that 0 dB means the "through" connection (pp. 5-4 to 5-8):
+This is what you do before measuring a filter, amplifier or cable. It removes the TG, cable and analyzer response, so that 0 dB means the "through" connection.
+
+On the control page: switch the **Generator** on, set the frequency range, connect the through cable and click **Store reference**. Then put the device in its place.
+
+On the analyzer itself (pp. 5-4 to 5-8):
 
 1. Set the frequency range, ref level and RBW you'll use for the measurement. **Changing any of them afterwards invalidates the normalization.**
 2. With the through cable connected, press **A**, **NORMALIZE**, **DISP LINE ON**, and move the display line close to the trace.

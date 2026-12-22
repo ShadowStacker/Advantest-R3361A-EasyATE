@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0
+
+- **New layout:** all settings in two compact rows, everything else in menus, and far more room for the plot. Explore, Learn and the calibration wizard open at the side
+- **Zoom and move with the mouse:** the wheel zooms, dragging moves, Shift + drag picks a range, **Back** returns to the view before
+- **Up to eight markers,** with the difference to the first one and the name of the band
+- **Windows of their own** for the plot, the side panel and the terminal, for example on a second screen
+- **Keyboard shortcuts** for nearly everything. Press **?** for the list
+- Switch the tracking generator on and set its level from the page
+- Step a setting with ↑ and ↓. A number typed without a unit gets the one that fits: 30 over "1.3 GHz" means 30 MHz
+- **A faster live picture.** The analyzer doesn't sweep while it's being asked, so the page now leaves it alone in between: 3.7 whole sweeps a second instead of 1 (20 MHz span, automatic sweep)
+- After a change, the old trace is dimmed until one arrives that's right. That takes about 1.5 seconds instead of 2.5
+- Explore opens a band in about 3 seconds instead of nearly 4
+- The EEPROM backup takes under a minute on Linux, instead of four
+
+Fixed:
+
+- **Input protection** didn't notice signals above the top line at 1 dB/div and finer scales
+- Answers could get out of step, which showed up as "no reply" or as a wrong setting
+- For a second or two after zooming in, the picture was wrong, and max hold and the average kept those errors
+- Single sweeps and Explore could catch a bad sweep right after a change, which could put a signal on Explore's list that isn't there
+- After a calibration step, the plot kept showing the step's last measurement, on a scale that was no longer right
+- Frequencies below 0 Hz or above the analyzer's range are no longer sent
+
 ## 1.1.0
 
 - **Explore:** 16 one-click bands, from AM radio to Wi-Fi, with band names on the plot and a list of the signals found

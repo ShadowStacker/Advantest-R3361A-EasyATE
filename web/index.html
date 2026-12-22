@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Advantest R3361A EasyATE</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header id="bar">
+  <b id="brand">Easy<i>ATE</i></b>
+  <nav id="menus" role="menubar" aria-label="Menus"></nav>
+  <span class="gap"></span>
+  <button id="prot" aria-haspopup="true" title="Input protection. Click for details.">Input protection</button>
+  <span id="fps"></span>
+  <button id="single" title="Make one sweep, then stand still (Enter)">Single sweep</button>
+  <button id="run" class="primary" title="Pause or run the live picture (Space). The analyzer's own keys only work while it's paused.">Pause</button>
+</header>
+
+<section id="strip" aria-label="Settings">
+  <div class="cell" title="The frequency in the middle of the plot."><label for="center">Center</label><input id="center" data-kind="freq"></div>
+  <div class="cell" title="How much you see from the left edge to the right edge."><label for="span">Span</label><input id="span" data-kind="freq"><button data-set="span" data-val="full" title="Show everything (F)">full</button></div>
+  <div class="cell" title="The left edge of the plot."><label for="start">Start</label><input id="start" data-kind="freq"></div>
+  <div class="cell" title="The right edge of the plot."><label for="stop">Stop</label><input id="stop" data-kind="freq"></div>
+  <div class="cell" title="Reference level: the top line of the plot. Keep signals below it."><label for="ref">Ref level</label><input id="ref" data-kind="level"></div>
+  <div class="cell" title="How much one line of the grid is."><label for="dbdiv">Scale</label><select id="dbdiv"><option value="10">10 dB/div</option><option value="5">5 dB/div</option><option value="2">2 dB/div</option><option value="1">1 dB/div</option><option value="0.5">0.5 dB/div</option><option value="0.2">0.2 dB/div</option><option value="0.1">0.1 dB/div</option></select></div>
+  <div class="cell" title="Resolution bandwidth: the width of the window that slides across the plot. Narrower shows weaker signals, but sweeps slower."><label for="rbw">RBW</label><input id="rbw" data-kind="freq"><button data-set="rbw" data-val="auto" title="Let the analyzer choose">auto</button></div>
+  <div class="cell" title="Video bandwidth: smooths the trace. Narrower is smoother, but sweeps slower."><label for="vbw">VBW</label><input id="vbw" data-kind="freq"><button data-set="vbw" data-val="auto" title="Let the analyzer choose">auto</button></div>
+  <div class="cell" title="The time for one pass across the plot."><label for="sweep">Sweep</label><input id="sweep" data-kind="time"><button data-set="sweep" data-val="auto" title="Let the analyzer choose">auto</button></div>
+  <div class="cell" title="The input attenuator. It protects the analyzer from strong signals. More of it raises the noise."><label for="att">Atten</label><input id="att" data-kind="level"><button data-set="att" data-val="auto" title="Let the analyzer choose">auto</button></div>
+  <div class="cell" title="What each point shows of the signal inside it. Positive peak never misses a signal. Normal shows highs and lows side by side."><label for="detector">Detector</label><select id="detector"><option value="normal">Normal</option><option value="posi">Positive peak</option><option value="nega">Negative peak</option><option value="sample">Sample</option></select></div>
+  <div class="cell" id="tgcell" title="Tracking generator: a test signal at TG OUTPUT that follows the sweep, for measuring filters, cables and amplifiers. From −50 to 0 dBm."><label for="tg">Generator</label><input id="tg" data-kind="level"><button id="tgbtn" title="Switch the tracking generator on or off">off</button></div>
+</section>
+
+<section id="plotbox" aria-label="Plot">
+  <div class="tools">
+    <span class="which" title="Which of the analyzer's two traces to show"><i class="key now"></i><select id="which" aria-label="Trace"><option value="A">Trace A</option><option value="B">Trace B</option></select></span>
+    <button id="hold" title="Keep the highest level seen at every point (H)"><i class="key hold"></i>Max hold</button>
+    <button id="avg" title="Average the last 16 traces (A)">Average</button>
+    <button id="clr" title="Start max hold and average over (X)">Start over</button>
+    <span class="sep"></span>
+    <button id="setref" title="Remember the present trace as 0 dB, for example with only your cable connected">Store reference</button>
+    <button id="relref" title="Show the difference to the stored reference" disabled>Show relative</button>
+    <span class="sep"></span>
+    <button id="zin" title="Zoom in (+)">Zoom in</button>
+    <button id="zout" title="Zoom out (−)">Zoom out</button>
+    <button id="back" title="Back to the view before (Backspace)" disabled>Back</button>
+    <span class="gap"></span>
+    <span id="readout"></span>
+    <button class="ico" data-pop="plotbox"></button>
+  </div>
+  <main>
+    <canvas id="plot"></canvas>
+    <div id="banner"></div>
+    <div id="alarm"><span></span><button id="findlvl">Find its level</button><button id="ackalarm">Dismiss</button></div>
+  </main>
+  <div id="marks">
+    <div class="tools">
+      <b>Markers</b>
+      <button id="peak" title="Put the marker on the highest peak (P)">Peak</button>
+      <button id="nextpeak" title="On to the next lower peak (N)">Next peak</button>
+      <button id="mk2cf" title="Move the marker's frequency to the center (M)">To center</button>
+      <button id="clrmk" title="Remove all markers (Delete)">Clear</button>
+      <span class="gap"></span>
+      <span id="stats"></span>
+    </div>
+    <table><tbody id="mkrows"></tbody></table>
+  </div>
+</section>
+
+<section id="term" hidden aria-label="Terminal">
+  <div class="grip" data-grip="term"></div>
+  <div class="tools">
+    <b>Terminal</b>
+    <label><input type="checkbox" id="tmean" checked>Explain commands</label>
+    <label title="The live picture asks for settings and traces several times a second"><input type="checkbox" id="tall">Show background traffic</label>
+    <span class="gap"></span>
+    <button id="thelp">Command list</button><button id="tsave">Save log</button><button id="tclear">Clear</button>
+    <button class="ico" data-pop="term"></button><button class="ico" id="termclose" title="Close (T)">×</button>
+  </div>
+  <div id="tlines"></div>
+  <div id="sugg"></div>
+  <input id="raw" autocomplete="off" spellcheck="false" aria-label="GPIB command" placeholder="GPIB command, e.g. CF100MZ or MFL?   Enter: send   Tab: complete   ↑ ↓: history">
+</section>
+
+<aside id="dock" hidden>
+  <div class="grip" data-grip="dock"></div>
+  <section id="explore" class="side" hidden>
+    <div class="top"><h2>Explore</h2><span>See what's on the air, and listen to it</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (E)">×</button></div>
+    <div class="card" id="excard"></div>
+  </section>
+  <section id="learn" class="side" hidden>
+    <div class="top"><h2>Learn</h2><span>Get to know your spectrum analyzer</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (L)">×</button></div>
+    <div class="card" id="learncard"></div>
+  </section>
+  <section id="wizard" class="side" hidden>
+    <div class="top"><h2>Calibration wizard</h2><span>Self-calibration, then checks against the factory specs</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
+    <div class="steps" id="wsteps"></div>
+    <div class="card" id="wcard"></div>
+  </section>
+</aside>
+
+<nav id="rail" aria-label="Tools">
+  <button data-panel="ex" title="See what's on the air, and listen to it (E)">Explore</button>
+  <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
+  <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
+  <span class="gap"></span>
+  <button id="termbtn" title="Everything sent to and received from the analyzer (T)">Terminal</button>
+</nav>
+
+<footer id="status">
+  <span id="conn">connecting…</span>
+  <span id="flags"></span>
+  <span id="log" role="status"></span>
+  <span id="hint"></span>
+</footer>
+
+<div id="menu" class="drop" role="menu" hidden></div>
+
+<div id="guardpop" class="drop" hidden>
+  <p id="gstat"></p>
+  <div class="btns">
+    <button id="txbtn">Connect a transmitter…</button>
+    <button id="guardbtn">Turn guard off</button>
+  </div>
+</div>
+
+<dialog id="txdlg">
+  <h2>Connect a transmitter safely</h2>
+  <p>Do this <b>before</b> you connect a radio. More than <b>+25 dBm (0.3 W)</b> can destroy the analyzer's input, and a handheld puts out 5 W.</p>
+  <div class="btns" id="txchips"></div>
+  <div class="f"><label for="txp">Transmitter's highest power</label><input id="txp" value="5"><select id="txu" aria-label="Unit"><option value="w">W</option><option value="dbm">dBm</option></select></div>
+  <div class="f"><label for="txa">Attenuation before INPUT</label><input id="txa" value="0"><span>dB total</span></div>
+  <div class="f"><label for="txr">First attenuator's rating</label><input id="txr" value="0"><span>W</span></div>
+  <div class="f"><label for="txf">Frequency (optional)</label><input id="txf" placeholder="e.g. 906.875M"><span></span></div>
+  <div class="plan" id="txplan"></div>
+  <div class="navrow"><button data-dismiss>Cancel</button><button id="txgo" class="primary" disabled>Set up the analyzer</button></div>
+</dialog>
+
+<dialog id="eedlg">
+  <h2>Back up the calibration EEPROM</h2>
+  <p>This chip holds the factory calibration. If it's ever lost, only a calibration lab can recreate it, so keep a copy somewhere safe.</p>
+  <p>The chip is only read, never written. It's read twice and compared, which takes a minute or more. You can close this window meanwhile.</p>
+  <div id="eeprom-bar" hidden><div id="eeprom-fill"></div></div>
+  <p id="eeprom-msg"></p>
+  <div class="navrow"><button data-dismiss>Close</button><button id="eeprom" class="primary">Back up now</button></div>
+</dialog>
+
+<dialog id="helpdlg">
+  <h2>Keyboard and mouse</h2>
+  <div id="helpcard"></div>
+  <div class="navrow"><span></span><button data-dismiss class="primary">Close</button></div>
+</dialog>
+
+<dialog id="aboutdlg">
+  <h2>Advantest R3361A EasyATE</h2>
+  <p id="aboutver"></p>
+  <p>Live control, guided calibration and input protection for the Advantest R3361A spectrum analyzer.</p>
+  <p>An independent hobby project, not affiliated with Advantest or Prologix. Use it at your own risk.</p>
+  <div class="navrow"><a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE" target="_blank" rel="noopener">Project page</a><button data-dismiss class="primary">Close</button></div>
+</dialog>
+
+<script src="/core.js"></script>
+<script src="/plot.js"></script>
+<script src="/terminal.js"></script>
+<script src="/explore.js"></script>
+<script src="/learn.js"></script>
+<script src="/wizard.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

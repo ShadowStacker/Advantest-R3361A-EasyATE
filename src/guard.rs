@@ -7,6 +7,7 @@
 //! No software can stop an overload that is already on the connector. The guard helps by planning
 //! before a transmitter is connected, by keeping attenuation switched in, and by warning early.
 use crate::prologix::Res;
+use crate::r3361::{Scale, TOP};
 use serde_json::{json, Value};
 
 pub const MAX_INPUT_DBM: f64 = 25.0;
@@ -39,19 +40,23 @@ fn to_dbm(level: f64, unit: &str) -> Option<f64> {
 pub enum Seen {
     /// Strongest signal, dBm.
     Peak(f64),
-    /// Runs off the top of the screen: the analyzer shows at most 1.5 dB above the reference
-    /// level however strong the signal is, so only a lower bound is known.
+    /// Runs off the top of the screen, which is at this many dBm. However strong the signal is, the
+    /// analyzer reads at most 0.4 to 10 dB above the top line, depending on the scale.
     OffScreen(f64),
     Unknown,
 }
 
 /// Strongest external signal in a trace. Skips the analyzer's own LO feedthrough near 0 Hz.
-pub fn strongest(freqs: &[f64], levels: &[f64], reference: f64, rbw: f64, unit: &str) -> Seen {
-    let step = freqs.get(1).map_or(0.0, |f| f - freqs[0]);
-    let lo_end = (20.0 * rbw).max(6.0 * step);
-    let peak = freqs.iter().zip(levels).filter(|(f, _)| **f > lo_end).map(|(_, l)| *l).fold(f64::NEG_INFINITY, f64::max);
-    match (to_dbm(peak, unit), to_dbm(reference, unit)) {
-        (Some(p), Some(r)) if p.is_finite() => if p >= r + 1.3 { Seen::OffScreen(r) } else { Seen::Peak(p) },
+pub fn strongest(sc: &Scale, counts: &[u16], rbw: f64) -> Seen {
+    let freqs = sc.freqs();
+    let lo_end = (20.0 * rbw).max(6.0 * (freqs[1] - freqs[0]));
+    let Some(top) = freqs.iter().zip(counts).filter(|(f, _)| **f > lo_end).map(|(_, c)| *c).max() else {
+        return Seen::Unknown;
+    };
+    let peak = sc.levels(&[top])[0];
+    let over = f64::from(top) >= TOP + 5.0 && peak >= sc.reference + 0.3;
+    match (to_dbm(peak, sc.unit), to_dbm(sc.reference, sc.unit)) {
+        (Some(p), Some(r)) => if over { Seen::OffScreen(r) } else { Seen::Peak(p) },
         _ => Seen::Unknown,
     }
 }
@@ -188,15 +193,27 @@ mod tests {
 
     #[test]
     fn sees_past_the_lo_feedthrough() {
-        let f: Vec<f64> = (0..701).map(|i| f64::from(i) * 2.6e9 / 700.0).collect();
-        let mut l = vec![-70.0; 701];
-        l[2] = 1.5;
-        assert_eq!(strongest(&f, &l, 0.0, 1e6, "dBm"), Seen::Peak(-70.0));
-        l[300] = -12.0;
-        assert_eq!(strongest(&f, &l, 0.0, 1e6, "dBm"), Seen::Peak(-12.0));
-        l[300] = 1.5;
-        assert_eq!(strongest(&f, &l, 0.0, 1e6, "dBm"), Seen::OffScreen(0.0));
-        assert_eq!(strongest(&f, &l, 0.0, 1e6, "V"), Seen::Unknown);
+        let mut sc = Scale { start: 0.0, stop: 2.6e9, reference: 0.0, dbdiv: Some(10.0), ndiv: 8.0, unit: "dBm" };
+        let mut c = vec![50; 701];
+        c[2] = 450;
+        assert_eq!(strongest(&sc, &c, 1e6), Seen::Peak(-70.0));
+        c[300] = 340;
+        assert_eq!(strongest(&sc, &c, 1e6), Seen::Peak(-12.0));
+        c[300] = 450;
+        assert_eq!(strongest(&sc, &c, 1e6), Seen::OffScreen(0.0));
+        sc.unit = "V";
+        assert_eq!(strongest(&sc, &c, 1e6), Seen::Unknown);
+    }
+
+    #[test]
+    fn notices_signals_above_the_top_line_at_every_scale() {
+        // the highest counts an R3361A gave for a signal 2 dB or more above the reference level
+        for (dbdiv, ndiv, highest) in [(10.0, 8.0, 409), (5.0, 10.0, 415), (2.0, 10.0, 437), (1.0, 10.0, 448), (0.5, 10.0, 486), (0.2, 10.0, 486), (0.1, 10.0, 617)] {
+            let sc = Scale { start: 1e9, stop: 1.1e9, reference: -20.0, dbdiv: Some(dbdiv), ndiv, unit: "dBm" };
+            let look = |count| strongest(&sc, &[vec![90; 700], vec![count]].concat(), 1e6);
+            assert_eq!(look(highest), Seen::OffScreen(-20.0), "{dbdiv} dB/div");
+            assert!(matches!(look(404), Seen::Peak(p) if (p + 20.0).abs() < 1.0), "{dbdiv} dB/div");
+        }
     }
 
     #[test]

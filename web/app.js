@@ -1,0 +1,171 @@
+// Side panels, menus, keyboard shortcuts, and parts of the page in windows of their own. Starts everything.
+
+// ---------- side panels ----------
+const PANELS = { ex: "explore", learn: "learn", wiz: "wizard" };
+const panelOpen = id => !$(PANELS[id]).hidden;
+async function showPanel(id) {
+  const was = Object.keys(PANELS).find(panelOpen);
+  if (was === id) return;
+  if (was === "ex" && S.explore?.listening) await stopListen();
+  if (was === "learn" && LS.id) await leaveLesson();
+  if (!id) putBack("dock");
+  for (const p in PANELS) { $(PANELS[p]).hidden = p !== id; document.querySelector(`[data-panel=${p}]`).classList.toggle("on", p === id); }
+  $("dock").hidden = !id; if (id) $(PANELS[id]).scrollTop = 0; draw();
+  if (id === "ex") renderBands();
+  if (id === "learn") renderLearn();
+  if (id === "wiz") { renderWizard(); pollWizard(); }
+}
+const togglePanel = id => showPanel(panelOpen(id) ? null : id);
+document.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => togglePanel(b.dataset.panel));
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => showPanel(null));
+
+// drag the edge of the side panel or the terminal to resize it
+document.querySelectorAll("[data-grip]").forEach(g => {
+  const what = g.dataset.grip, side = what === "dock", key = "easyate_" + what, apply = v => document.documentElement.style.setProperty(side ? "--dockw" : "--termh", v + "px");
+  if (localStorage.getItem(key)) apply(localStorage.getItem(key));
+  g.onpointerdown = e => { g.setPointerCapture(e.pointerId); g.classList.add("on"); };
+  g.onpointermove = e => {
+    if (!g.hasPointerCapture(e.pointerId)) return;
+    const r = $(what).getBoundingClientRect(), v = Math.round(side ? clamp(r.right - e.clientX, 260, innerWidth * .6) : clamp(r.bottom - e.clientY, 90, innerHeight * .7));
+    apply(v); localStorage.setItem(key, v);
+  };
+  g.onpointerup = () => g.classList.remove("on");
+});
+
+// ---------- windows ----------
+// The plot, the side panel and the terminal can move to a window of their own, for a second screen.
+// The elements move, so everything about them keeps working.
+const NAMES = { plotbox: "Plot", dock: "Side panel", term: "Terminal" }, away = {};
+function popOut(id) {
+  if (away[id]) return away[id].win.focus();
+  const r = $(id).getBoundingClientRect(), win = open("/window", "", `popup,width=${Math.max(420, Math.round(r.width))},height=${Math.max(320, Math.round(r.height))}`);
+  if (!win) return log("The browser blocked the new window. Allow pop-ups for this page, then try again.", true);
+  away[id] = { win };
+}
+// called by the new window as soon as it's there
+function arrived(win) {
+  const id = Object.keys(away).find(i => away[i].win === win); if (!id || away[id].home) return;
+  const box = $(id), home = el("div", "away", `${NAMES[id]}: in its own window`), b = el("button", "", "Bring it back");
+  home.style.gridArea = "plot"; home.hidden = id !== "plotbox"; home.append(b); b.onclick = () => putBack(id);
+  away[id].home = home; box.replaceWith(home); win.document.body.append(box); win.document.title = "EasyATE · " + NAMES[id];
+  docs.push(win.document); listen(win.document); win.addEventListener("resize", draw); win.addEventListener("pagehide", () => putBack(id)); draw();
+}
+function putBack(id) {
+  const a = away[id]; if (!a) return; delete away[id];
+  if (a.home) { a.home.replaceWith($(id)); docs.splice(docs.indexOf(a.win.document), 1); }
+  a.win.close(); draw();
+}
+addEventListener("pagehide", () => Object.keys(away).forEach(putBack));
+const POP = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M5 1.5H1.5v9h9V7M7 1.5h3.5V5M10.5 1.5 5.5 6.5"/></svg>';
+document.querySelectorAll("[data-pop]").forEach(b => { b.innerHTML = POP; b.title = "Move to its own window, for example on a second screen"; b.onclick = () => popOut(b.dataset.pop); });
+
+// ---------- menus and shortcuts ----------
+const toggleNames = () => { showNames = !showNames; localStorage.setItem("easyate_names", showNames ? "" : "off"); draw(); };
+const preset = async () => { if (confirm("Preset the analyzer to its factory settings?\n\nCalibration data isn't affected.")) { await act("preset"); resetHold(); } };
+const visit = file => window.open("https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/" + file, "_blank", "noopener");
+// what it says, shortcut, what it does, and for things that can be on: whether they are. 0 is a line.
+const MENUS = {
+  File: [
+    ["Save picture", "", savePicture], ["Save trace as CSV", "", saveCsv], ["Save command log", "", saveLog],
+  ],
+  Measure: [
+    ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Connect a transmitter…", "", transmitter], 0,
+    ["Highest peak", "P", peak], ["Next peak", "N", nextPeak], ["Marker to center", "M", markerToCenter], ["Clear markers", "Delete", clearMarks], 0,
+    ["Max hold", "H", () => setHold(!holdOn), () => holdOn], ["Average", "A", () => setAvg(!avgOn), () => avgOn], ["Start both over", "X", startOver], 0,
+    ["Store reference", "", storeRef], ["Show relative to it", "", () => refTrace && setRel(!relOn), () => relOn],
+  ],
+  View: [
+    ["Full span", "F", () => set("span", "full")], ["Zoom in", "+", () => zoom(.5)], ["Zoom out", "−", () => zoom(2)], ["Previous view", "Backspace", back], 0,
+    ["Band names", "", toggleNames, () => showNames],
+  ],
+  Analyzer: [
+    ["Live picture", "Space", toggleRun, () => running], ["Single sweep", "Enter", singleSweep], 0,
+    ["Everything automatic", "", () => act("all_auto")], ["30 MHz test signal", "", () => act(S.cal ? "cal_off" : "cal_on"), () => S.cal], ["Tracking generator", "", generator, () => S.tg_on], ["Preset…", "", preset], 0,
+    ["Release its keys after every request", "", () => act("auto_local", S.auto_local === false), () => S.auto_local], ["Release its keys now", "", () => act("local")],
+  ],
+  Calibrate: [
+    ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Back up the EEPROM…", "", () => $("eedlg").showModal()],
+  ],
+  Window: [
+    ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
+    ["Plot in its own window", "", () => away.plotbox ? putBack("plotbox") : popOut("plotbox"), () => !!away.plotbox],
+    ["Terminal in its own window", "", () => { if (away.term) return putBack("term"); if (!termOpen()) setTerm(true); popOut("term"); }, () => !!away.term],
+  ],
+  Help: [
+    ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
+  ],
+};
+const KEYS = {};
+for (const items of Object.values(MENUS)) for (const i of items) if (i && i[1]) KEYS[i[1].toLowerCase()] ??= i[2];
+const field = id => () => $(id).focus();
+Object.assign(KEYS, { " ": KEYS.space, "-": KEYS["−"], "=": KEYS["+"], c: field("center"), s: field("span"), r: field("ref"), b: field("rbw"),
+  arrowleft: () => move(-1), arrowright: () => move(1), arrowup: () => stepSetting("ref", 1), arrowdown: () => stepSetting("ref", -1) });
+
+function help() {
+  const more = [["Type a center frequency", "C"], ["Type a span", "S"], ["Type a reference level", "R"], ["Type an RBW", "B"], ["Move left, right", "← →"], ["Reference level", "↑ ↓"],
+    ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Larger or smaller text", "Ctrl + or −"]];
+  const keys = Object.values(MENUS).flat().filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
+  $("helpcard").replaceChildren(...[...keys, ...more].map(([t, key]) => { const d = el("div"); d.append(el("span", "", t), el("b", "", key)); return d; }));
+  $("helpdlg").showModal();
+}
+
+let dropped = null;   // the button whose menu is open
+function drop(btn, box) {
+  closeMenu(); box.hidden = false; dropped = btn; btn.classList.add("on");
+  const r = btn.getBoundingClientRect(); box.style.top = r.bottom + 1 + "px"; box.style.left = clamp(r.left, 0, innerWidth - box.offsetWidth - 4) + "px";
+}
+function closeMenu() { $("menu").hidden = $("guardpop").hidden = true; dropped?.classList.remove("on"); dropped = null; }
+function openMenu(btn, focus) {
+  $("menu").replaceChildren(...MENUS[btn.textContent].map(i => {
+    if (!i) return el("hr");
+    const [text, key, run, on] = i, b = el("button"); b.append(el("span", "", text), el("kbd", "", key));
+    b.setAttribute("role", on ? "menuitemcheckbox" : "menuitem"); if (on) b.setAttribute("aria-checked", !!on());
+    b.onclick = () => { closeMenu(); run(); }; return b;
+  }));
+  drop(btn, $("menu")); if (focus) $("menu").querySelector("button").focus();
+}
+$("menus").append(...Object.keys(MENUS).map(name => {
+  const b = el("button", "", name); b.setAttribute("role", "menuitem"); b.setAttribute("aria-haspopup", "true");
+  b.onclick = e => dropped === b ? closeMenu() : openMenu(b, !e.detail);   // detail is 0 when it was opened with the keyboard
+  b.onpointerenter = () => { if (dropped && dropped !== b && dropped.parentNode === b.parentNode) openMenu(b); }; return b;
+}));
+$("prot").onclick = () => dropped === $("prot") ? closeMenu() : drop($("prot"), $("guardpop"));
+$("guardpop").addEventListener("click", e => { if (e.target.closest("button")) closeMenu(); });
+
+function menuKey(e) {
+  const items = [...$("menu").querySelectorAll("button")], at = items.indexOf(document.activeElement), tops = [...$("menus").children], by = { ArrowDown: 1, ArrowUp: -1 }[e.key], side = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (e.key === "Escape") { const b = dropped; closeMenu(); b.focus(); }
+  else if (by && !$("menu").hidden) items[(at + by + items.length + (at < 0 && by < 0 ? 1 : 0)) % items.length].focus();
+  else if (side && tops.includes(dropped)) openMenu(tops[(tops.indexOf(dropped) + side + tops.length) % tops.length], true);
+  else return;
+  e.preventDefault();
+}
+function onKey(e) {
+  if (dropped) return menuKey(e);
+  const t = e.target, press = t.closest?.("button, a, summary, input[type=checkbox]") && (e.key === " " || e.key === "Enter");
+  if (e.ctrlKey || e.altKey || e.metaKey || press || t.closest?.("input:not([type=checkbox]), select, textarea, dialog")) return;
+  const run = KEYS[e.key.toLowerCase()]; if (run) { e.preventDefault(); run(); }
+}
+// for every window that holds a part of the page
+function listen(doc) {
+  doc.addEventListener("keydown", onKey);
+  // a click on a button leaves the keyboard alone, so that Space and Enter keep their meaning
+  doc.addEventListener("mousedown", e => { if (e.target.closest("button") && !e.target.closest("dialog, #menu")) { e.preventDefault(); if (doc.activeElement?.matches("input, select")) doc.activeElement.blur(); } });
+  let mouse = false;
+  doc.addEventListener("pointerdown", () => { mouse = true; }, true); doc.addEventListener("keydown", () => { mouse = false; }, true);
+  doc.addEventListener("change", e => { if (mouse && e.target.matches("select, input[type=checkbox]")) e.target.blur(); });
+  doc.addEventListener("pointerdown", e => { if (dropped && !e.target.closest("#menu, #guardpop, #menus, #prot")) closeMenu(); });
+}
+listen(document);
+document.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => b.closest("dialog").close());
+
+// ---------- start ----------
+if (localStorage.getItem("easyate_term")) setTerm(true);
+eepromPoll();
+refreshSettings().then(() => {
+  // analyzer left in single-sweep mode: start paused rather than re-reading a frozen trace
+  if (S.trigger === "single") { setRunning(false); grab().catch(() => {}); }
+  loop();
+});

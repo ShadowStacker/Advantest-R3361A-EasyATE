@@ -4,7 +4,7 @@
 
 ## Explore
 
-Connect an antenna to INPUT, click **Explore** and pick a band. A piece of wire is enough for strong stations. AM and shortwave need a long one.
+Connect an antenna to INPUT, click **Explore** at the right edge of the page (or press **E**) and pick a band. A piece of wire is enough for strong stations. AM and shortwave need a long one.
 
 - **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark.
 - **Found so far** lists what stands at least 10 dB above the noise.
@@ -13,7 +13,9 @@ Connect an antenna to INPUT, click **Explore** and pick a band. A piece of wire 
 
 ### How exact are the frequencies?
 
-A wide sweep is only good to about 0.4% of its span. That's enough to name FM channels, but not aircraft or ham channels. Those are marked **≈**. When you listen to one, EasyATE first zooms in and finds the exact channel.
+In Explore, the analyzer is good to about 1% of the span, and to 0.3% in the FM band, where it sweeps more slowly. That's enough to name FM channels, but not aircraft or ham channels. Those are marked **≈**. When you listen to one, EasyATE first zooms in and finds the exact channel.
+
+Elsewhere, expect up to 2% with automatic sweep time. For an exact reading, zoom in or make the sweep slower.
 
 ## Listen
 
@@ -55,4 +57,4 @@ Explore, Listen and Learn are switched off in transmitter mode, because they low
 
 ## Using the analyzer's own keys
 
-The analyzer locks its keys while a program talks to it, and the live picture does that several times a second. To work on the front panel, click **Pause** first. In a lesson, click **Use the analyzer's keys** instead.
+The analyzer locks its keys while a program talks to it, and the live picture does that several times a second. To work on the front panel, click **Pause** first (or press the space bar). In a lesson, click **Use the analyzer's keys** instead.

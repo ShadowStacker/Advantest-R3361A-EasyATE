@@ -54,7 +54,7 @@ impl Explorer {
 
     /// Set up a view: `start`+`stop` or `"full": true`, and optionally `rbw`, `sweep`, `ref`,
     /// `detector`, `cal`.
-    /// Without `ref`, measures once and picks a level that fits. `save` remembers the present settings
+    /// Without `ref`, it looks at the picture and picks a level that fits. `save` remembers the present settings
     /// for `put_back`, unless it already has some: lessons can follow one another.
     pub fn prepare(&mut self, sa: &mut R3361, a: &Value) -> Res<Value> {
         // "full" isn't the analyzer's FULL SPAN mode: in that one its CENTER FREQ and FREQ SPAN keys do nothing
@@ -69,7 +69,8 @@ impl Explorer {
             sa.cmd("SOF")?;
         }
         sa.cmd("MO")?; // an old marker means nothing in the new view
-        sa.cmd("LS")?;
+        sa.free_run()?;
+        sa.linear()?;
         sa.set("center", Val::Num((range.0 + range.1) / 2.0))?;
         sa.set("span", Val::Num(range.1 - range.0))?;
         sa.cal_signal(a["cal"] == true)?;
@@ -82,17 +83,11 @@ impl Explorer {
         sa.set("sweep", a["sweep"].as_f64().map_or(Val::Auto, Val::Num))?;
         sa.set_detector(a["detector"].as_str().unwrap_or("posi"))?;
         sa.set("dbdiv", Val::Num(10.0))?;
-        match a["ref"].as_f64() {
-            Some(r) => {
-                sa.set("ref", Val::Num(r))?;
-                sa.single_sweep()?; // so the next trace is entirely from these settings
-            }
-            None => {
-                sa.set("ref", Val::Num(VIEW_REF))?;
-                fit_ref(sa, VIEW_REF)?;
-            }
+        let level = a["ref"].as_f64();
+        sa.set("ref", Val::Num(level.unwrap_or(VIEW_REF)))?;
+        if level.is_none() {
+            fit_ref(sa, VIEW_REF)?;
         }
-        sa.cmd("FR")?;
         Ok(self.json())
     }
 
@@ -126,8 +121,8 @@ impl Explorer {
         if first {
             sa.set("ref", Val::Num(-20.0))?;
         }
+        sa.free_run()?;
         fit_ref(sa, LISTEN_REF)?;
-        sa.cmd("FR")?;
         let mut r = self.json();
         r["freq"] = json!(f);
         Ok(r)
@@ -177,7 +172,7 @@ impl Explorer {
 fn find_center(sa: &mut R3361, f: f64, d: f64) -> Res<Option<f64>> {
     let span = 4.0 * d;
     sa.cmd("SOF")?;
-    sa.cmd("LS")?;
+    sa.linear()?;
     sa.set("center", Val::Num(f))?;
     sa.set("span", Val::Num(span))?;
     let rbw = [300e3, 100e3, 30e3, 10e3, 3e3].into_iter().find(|r| *r <= span / 30.0).unwrap_or(1e3);
@@ -212,22 +207,18 @@ fn middle(freqs: &[f64], levels: &[f64], f: f64, d: f64) -> Option<f64> {
     Some((freqs[lo] + freqs[hi]) / 2.0)
 }
 
-/// Measure once and move the reference level to fit the strongest signal.
+/// Move the reference level to fit the strongest signal in the live picture.
 fn fit_ref(sa: &mut R3361, lowest: f64) -> Res<()> {
     for _ in 0..2 {
-        if !sa.single_sweep()? {
-            return Err("the sweep did not finish".into());
-        }
-        let sc = sa.scale()?;
-        let levels = sc.levels(&sa.trace_counts("A")?);
+        let look = sa.steady_look("A")?;
         let rbw = sa.num("RB?")?;
-        let r = pick_ref(strongest(&sc.freqs(), &levels, sc.reference, rbw, sc.unit), lowest);
-        if r == sc.reference {
+        let r = pick_ref(strongest(&look.scale, &look.counts, rbw), lowest);
+        if r == look.scale.reference {
             return Ok(());
         }
         sa.set("ref", Val::Num(r))?;
     }
-    sa.single_sweep().map(|_| ())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -274,8 +265,8 @@ mod tests {
             }.to_string())
         }
         fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> {
-            // 1.5 dB over the top is all the analyzer can show
-            let c = (400.0 + (self.level - self.reference).min(1.5) * 5.0).max(0.0) as u16;
+            // 10 dB over the top line is all the analyzer can show
+            let c = (400.0 + (self.level - self.reference).min(10.0) * 5.0).max(0.0) as u16;
             Ok(c.to_be_bytes().repeat(POINTS))
         }
     }

@@ -148,6 +148,7 @@ impl Val {
 
 #[derive(Clone, Debug)]
 pub struct Settings {
+    pub model: String,
     pub center: f64,
     pub span: f64,
     pub span_mode: &'static str,
@@ -155,6 +156,7 @@ pub struct Settings {
     pub stop: f64,
     pub reference: f64,
     pub dbdiv: Option<f64>,
+    pub ndiv: f64,
     pub unit: &'static str,
     pub rbw: f64,
     pub vbw: f64,
@@ -167,22 +169,26 @@ pub struct Settings {
     pub detector: &'static str,
     pub trigger: &'static str,
     pub cal: bool,
+    /// The tracking generator's level and whether it's on. Only the R3361 models have one.
+    pub generator: Option<(f64, bool)>,
 }
 
 impl Settings {
     pub fn to_json(&self) -> Map<String, Value> {
         let v = json!({
-            "center": self.center, "span": self.span, "span_mode": self.span_mode, "start": self.start, "stop": self.stop,
-            "ref": self.reference, "dbdiv": self.dbdiv, "unit": self.unit,
+            "model": self.model, "center": self.center, "span": self.span, "span_mode": self.span_mode, "start": self.start, "stop": self.stop,
+            "ref": self.reference, "dbdiv": self.dbdiv, "ndiv": self.ndiv, "unit": self.unit,
             "rbw": self.rbw, "vbw": self.vbw, "sweep": self.sweep, "att": self.att,
             "rbw_auto": self.rbw_auto, "vbw_auto": self.vbw_auto,
             "sweep_auto": self.sweep_auto, "att_auto": self.att_auto,
             "detector": self.detector, "trigger": self.trigger, "cal": self.cal,
         });
-        match v {
-            Value::Object(m) => m,
-            _ => unreachable!(),
+        let Value::Object(mut m) = v else { unreachable!() };
+        if let Some((level, on)) = self.generator {
+            m.insert("tg".into(), json!(level));
+            m.insert("tg_on".into(), json!(on));
         }
+        m
     }
 }
 
@@ -213,30 +219,36 @@ impl Scale {
 pub struct Look {
     pub scale: Scale,
     pub counts: Vec<u16>,
-    /// False while the trace may still hold points from before the scale changed.
+    /// False while the trace may still hold points from before the last change.
     pub fresh: bool,
 }
 
-/// How long a change takes to reach every point of the trace. The analyzer doesn't restart its sweep
-/// when a setting changes, so old points stay for up to one more sweep (measured: 3.4 s at a 3 s
-/// sweep, 0.5 s at 0.3 s). Read on the new scale they mean nothing.
+/// How long the analyzer must be left alone until every point of the trace is right, from its first answer
+/// after a change. It first makes a sweep with the wrong frequencies (measured on an R3361A).
 pub fn settle_time(sweep: f64) -> Duration {
-    Duration::try_from_secs_f64(1.25 * sweep + 0.4).unwrap_or(Duration::ZERO)
+    Duration::try_from_secs_f64(0.8 + 2.2 * sweep).unwrap_or(Duration::ZERO)
 }
 
-/// Since when `look` has seen this scale, and whether the trace has caught up with it.
-struct Steady {
-    scale: Scale,
-    since: Instant,
-    fresh: bool,
-}
+/// Commands that don't change what the trace shows. `FR` is not one of them: the first sweep after a
+/// single one starts with wrong frequencies too.
+const HARMLESS: [&str; 6] = ["SI", "S2", "SR", "MO", "DL4", "HD0"];
 
+/// The analyzer does one thing at a time: while it answers, it doesn't sweep. Traces read back to back
+/// consist of 99% old points. With a break of one sweep in between, they're new, and there are more of them.
 pub struct R3361 {
     bus: Box<dyn Bus>,
     addr: u8,
-    steady: Option<Steady>,
-    /// Nothing was sent since a complete single sweep, so the trace is entirely from the present settings.
-    swept: bool,
+    /// The scale of the last trace, until something is sent that could change it.
+    scale: Option<Scale>,
+    /// How long the analyzer was left alone since the last change. None once the trace has caught up with it.
+    settling: Option<Duration>,
+    idle_since: Instant,
+    /// A command may still be keeping the analyzer busy: up to 0.7 s for a change of scale. It answers when it's done.
+    busy: bool,
+    /// The last trace, or the first change after it.
+    waiting_since: Instant,
+    /// Sweep time, when last asked for.
+    pub sweep: f64,
     /// All status bits seen during the last `single_sweep`.
     pub last_status: u8,
     /// Everything sent and received, labelled with `source`.
@@ -254,7 +266,11 @@ fn lookup(table: &[&'static str], i: i64) -> &'static str {
 
 impl R3361 {
     pub fn new(bus: Box<dyn Bus>, addr: u8) -> Res<Self> {
-        let mut sa = Self { bus, addr, steady: None, swept: false, last_status: 0, console: Arc::default(), source: Source::App };
+        let now = Instant::now();
+        let mut sa = Self {
+            bus, addr, scale: None, settling: None, idle_since: now, busy: false, waiting_since: now, sweep: 0.0,
+            last_status: 0, console: Arc::default(), source: Source::App,
+        };
         sa.init_replies()?;
         Ok(sa)
     }
@@ -271,31 +287,50 @@ impl R3361 {
         self.bus.name()
     }
 
+    pub fn addr(&self) -> u8 {
+        self.addr
+    }
+
     // --- raw access ---
     pub fn cmd(&mut self, s: &str) -> Res<()> {
-        self.swept = false;
-        self.logged(s, |sa| {
+        let harmless = HARMLESS.contains(&s);
+        if !harmless && self.scale.take().is_some() {
+            self.waiting_since = Instant::now();
+        }
+        let sent = self.logged(s, |sa| {
             check_safe(s)?;
             sa.bus.addr(sa.addr)?;
             sa.bus.write(s)
-        }, |()| None)
+        }, |()| None);
+        if !harmless {
+            (self.settling, self.busy) = (Some(Duration::ZERO), true);
+        }
+        sent
     }
 
     /// Do some I/O and record it for the terminal window.
     fn logged<T>(&mut self, tx: &str, io: impl FnOnce(&mut Self) -> Res<T>, show: impl FnOnce(&T) -> Option<String>) -> Res<T> {
         let t = Instant::now();
+        if let Some(rest) = &mut self.settling {
+            *rest += t - self.idle_since;
+        }
         let res = io(self);
+        self.idle_since = Instant::now();
         let rx = res.as_ref().map(show).map_err(String::as_str);
         self.console.log(self.source, tx, rx, t.elapsed());
         res
     }
 
     pub fn ask(&mut self, s: &str) -> Res<String> {
-        self.logged(s, |sa| {
+        let answer = self.logged(s, |sa| {
             check_safe(s)?;
             sa.bus.addr(sa.addr)?;
             sa.bus.query(s)
-        }, |r| Some(r.clone()))
+        }, |r| Some(r.clone()));
+        if std::mem::take(&mut self.busy) {
+            self.settling = Some(Duration::ZERO);
+        }
+        answer
     }
 
     pub fn num(&mut self, s: &str) -> Res<f64> {
@@ -343,7 +378,12 @@ impl R3361 {
     }
 
     pub fn settings(&mut self) -> Res<Settings> {
+        let model = self.model()?;
+        self.sweep = self.num("SW?")?;
         Ok(Settings {
+            sweep: self.sweep,
+            generator: if model.starts_with("R3361") { Some((self.num("TGL?")?, self.flag("TG?")?)) } else { None },
+            model,
             center: self.num("CF?")?,
             span: self.num("SP?")?,
             span_mode: lookup(&SPAN_MODES.map(|m| m.0), self.int("SPM?")?),
@@ -351,17 +391,17 @@ impl R3361 {
             stop: self.num("FB?")?,
             reference: self.num("RL?")?,
             dbdiv: self.dbdiv()?,
+            ndiv: self.divisions()?,
             unit: lookup(&UNITS, self.int("UN?")?),
             rbw: self.num("RB?")?,
             vbw: self.num("VB?")?,
-            sweep: self.num("SW?")?,
             att: self.num("AT?")?,
             rbw_auto: self.flag("BA?")?,
             vbw_auto: self.flag("VA?")?,
             sweep_auto: self.flag("AS?")?,
             att_auto: self.flag("AA?")?,
             detector: lookup(&DETECTORS.map(|d| d.0), self.int("DM?")?),
-            trigger: lookup(&TRIGGERS, self.int("TM?")?),
+            trigger: self.trigger()?,
             cal: self.flag("CL?")?,
         })
     }
@@ -396,7 +436,7 @@ impl R3361 {
 
     /// Put back what `settings()` returned.
     pub fn restore(&mut self, s: &Settings) -> Res<()> {
-        self.cmd("LS")?;
+        self.linear()?;
         self.set("center", Val::Num(s.center))?;
         if s.span > 0.0 {
             self.set("span", Val::Num(s.span))?;
@@ -415,8 +455,21 @@ impl R3361 {
         if s.detector != "?" {
             self.set_detector(s.detector)?;
         }
-        self.cmd(if s.trigger == "single" { "SI" } else { "FR" })?;
+        if s.trigger == "single" { self.cmd("SI")? } else { self.free_run()? }
         self.cal_signal(s.cal)
+    }
+
+    fn trigger(&mut self) -> Res<&'static str> {
+        Ok(lookup(&TRIGGERS, self.int("TM?")?))
+    }
+
+    /// 8 or 12 at 10 dB each, 10 at every finer scale.
+    fn divisions(&mut self) -> Res<f64> {
+        Ok(match self.int("DV?")? {
+            0 => 8.0,
+            1 => 12.0,
+            _ => 10.0,
+        })
     }
 
     pub fn scale(&mut self) -> Res<Scale> {
@@ -425,17 +478,26 @@ impl R3361 {
             stop: self.num("FB?")?,
             reference: self.num("RL?")?,
             dbdiv: self.dbdiv()?,
-            // DV?: 0 = 8 divisions, 1 = 12 (both 10 dB/div), 2 = 10 (every finer scale)
-            ndiv: match self.int("DV?")? {
-                0 => 8.0,
-                1 => 12.0,
-                _ => 10.0,
-            },
+            ndiv: self.divisions()?,
             unit: lookup(&UNITS, self.int("UN?")?),
         })
     }
 
     // --- setters ---
+    /// Send `code` unless `query` already gives `want`: a question takes the analyzer 4 ms, but a setting
+    /// takes it 50 to 700, even if nothing changes.
+    fn ensure(&mut self, query: &str, want: f64, code: &str) -> Res<()> {
+        if self.num(query)? == want { Ok(()) } else { self.cmd(code) }
+    }
+
+    pub fn linear(&mut self) -> Res<()> {
+        self.ensure("SPM?", 0.0, "LS")
+    }
+
+    pub fn free_run(&mut self) -> Res<()> {
+        self.ensure("TM?", 0.0, "FR")
+    }
+
     pub fn set(&mut self, name: &str, v: Val) -> Res<()> {
         let code = match (name, v) {
             ("span", Val::Full) => "FS".into(),
@@ -454,6 +516,8 @@ impl R3361 {
             ("dbdiv", Val::Num(x)) => "DD".to_string() + &level_code(x),
             ("att", Val::Num(x)) => "AT".to_string() + &level_code(x),
             ("sweep", Val::Num(x)) => "SW".to_string() + &time_code(x),
+            ("tg", Val::Num(x)) if !(-50.0..=0.0).contains(&x) => return Err("the tracking generator goes from -50 to 0 dBm".into()),
+            ("tg", Val::Num(x)) => "TGL".to_string() + &level_code(x.round()),
             _ => return Err(format!("can't set {name} to {v:?}")),
         };
         // Leave a span mode that would ignore this change.
@@ -465,12 +529,16 @@ impl R3361 {
         if !ignored_in.is_empty() && ignored_in.contains(&lookup(&SPAN_MODES.map(|m| m.0), self.int("SPM?")?)) {
             self.cmd("LS")?;
         }
-        self.cmd(&code)
+        match (name, v) {
+            (_, Val::Auto) => self.ensure(&format!("{code}?"), 1.0, &code),
+            ("dbdiv", Val::Num(x)) if self.dbdiv()? == Some(x) => Ok(()),
+            _ => self.cmd(&code),
+        }
     }
 
     pub fn set_detector(&mut self, name: &str) -> Res<()> {
-        let (_, code) = DETECTORS.iter().find(|d| d.0 == name).ok_or(format!("unknown detector {name}"))?;
-        self.cmd(code)
+        let i = DETECTORS.iter().position(|d| d.0 == name).ok_or(format!("unknown detector {name}"))?;
+        self.ensure("DM?", i as f64, DETECTORS[i].1)
     }
 
     pub fn preset(&mut self) -> Res<()> {
@@ -479,8 +547,12 @@ impl R3361 {
         self.init_replies()
     }
 
+    pub fn generator_on(&mut self, on: bool) -> Res<()> {
+        self.cmd(if on { "TG" } else { "TGF" })
+    }
+
     pub fn cal_signal(&mut self, on: bool) -> Res<()> {
-        self.cmd(if on { "CLN" } else { "CLF" })
+        self.ensure("CL?", f64::from(u8::from(on)), if on { "CLN" } else { "CLF" })
     }
 
     /// Trigger one sweep and wait for the "sweep done" status bit. False on timeout.
@@ -491,6 +563,9 @@ impl R3361 {
     /// Like `single_sweep`, but gives up (returning false) as soon as `cancelled()` is true.
     pub fn single_sweep_unless(&mut self, cancelled: impl Fn() -> bool) -> Res<bool> {
         let sweep = self.num("SW?")?;
+        if self.settling.is_some() {
+            ms(300); // started right after a change of span, part of the sweep can have wrong frequencies
+        }
         self.last_status = 0;
         self.cmd("SI")?;
         self.cmd("S2")?;
@@ -501,7 +576,7 @@ impl R3361 {
             if let Some(st) = self.status()? {
                 self.last_status |= st; // keep UNCAL etc. seen during the sweep
                 if st & status::SWEEP_DONE != 0 {
-                    self.swept = true;
+                    self.settling = None;
                     return Ok(true);
                 }
             }
@@ -528,18 +603,61 @@ impl R3361 {
         Ok(raw[..2 * POINTS].as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect())
     }
 
+    /// How much longer to leave the analyzer alone until its trace is right.
+    fn settles_in(&mut self) -> Duration {
+        if self.busy {
+            match self.num("SW?") {
+                Ok(sweep) => self.sweep = sweep,
+                Err(_) => return Duration::ZERO, // `look` will tell
+            }
+        }
+        let wait = |rest| settle_time(self.sweep).saturating_sub(rest + self.idle_since.elapsed());
+        self.settling.map_or(Duration::ZERO, wait)
+    }
+
+    /// How much longer to leave the analyzer alone before the next `look`: after a change until the trace
+    /// is right, otherwise for one sweep. With slow sweeps not quite as long, to show their progress.
+    pub fn patience(&mut self) -> Duration {
+        let settles = self.settles_in();
+        let (wait, at_most) = if self.settling.is_some() { (settles, 1.5) } else {
+            let sweep = Duration::try_from_secs_f64(self.sweep + 0.05).unwrap_or(Duration::ZERO);
+            (sweep.saturating_sub(self.idle_since.elapsed()), 0.5)
+        };
+        wait.min(Duration::from_secs_f64(at_most).saturating_sub(self.waiting_since.elapsed()))
+    }
+
     /// Read a trace with its scale while the analyzer keeps sweeping, for the live view.
     pub fn look(&mut self, which: &str) -> Res<Look> {
         let scale = self.scale()?;
-        let at = Instant::now();
+        if self.scale.as_ref().is_some_and(|last| *last != scale) {
+            self.settling = Some(Duration::ZERO); // changed with the analyzer's own keys
+        }
+        if let Some(rest) = self.settling {
+            self.sweep = self.num("SW?")?;
+            // in single sweep, time alone doesn't bring a new trace
+            if rest >= settle_time(self.sweep) && self.trigger()? != "single" {
+                self.settling = None;
+            }
+        }
         let counts = self.trace_counts(which)?;
-        let (since, mut fresh) = match &self.steady {
-            Some(s) if s.scale == scale => (s.since, s.fresh),
-            _ => (at, false),
-        };
-        fresh = fresh || self.swept || at - since >= settle_time(self.num("SW?")?);
-        self.steady = Some(Steady { scale: scale.clone(), since, fresh });
-        Ok(Look { scale, counts, fresh })
+        self.scale = Some(scale.clone());
+        self.waiting_since = Instant::now();
+        Ok(Look { scale, counts, fresh: self.settling.is_none() })
+    }
+
+    /// Wait for a trace that's entirely from the present settings, while the analyzer keeps sweeping.
+    pub fn steady_look(&mut self, which: &str) -> Res<Look> {
+        let start = Instant::now();
+        loop {
+            sleep(self.settles_in());
+            let look = self.look(which)?;
+            if look.fresh {
+                return Ok(look);
+            }
+            if start.elapsed() > 3 * settle_time(self.sweep) + Duration::from_secs(10) {
+                return Err("the sweep did not finish".into());
+            }
+        }
     }
 
     /// Frequencies and levels of a trace.
@@ -614,8 +732,8 @@ mod tests {
 
     #[test]
     fn old_points_get_time_to_go() {
-        // measured on an R3361A: the last read that still had old points started this long after the change
-        for (sweep, last) in [(0.05, 0.05), (0.3, 0.49), (1.0, 0.97), (3.0, 3.41)] {
+        // measured on an R3361A: after being left alone for this long, a trace still had wrong points
+        for (sweep, last) in [(0.05, 0.75), (0.3, 1.0), (1.0, 2.2)] {
             assert!(settle_time(sweep).as_secs_f64() > last, "{sweep} s sweep");
         }
         assert_eq!(settle_time(f64::NAN), Duration::ZERO);
