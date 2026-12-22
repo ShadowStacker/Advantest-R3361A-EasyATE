@@ -1,0 +1,11 @@
+/target/
+/easyate
+/easyate.exe
+/dist/
+# your own analyzer's data
+/backups/
+*.bin
+# local only: superseded Python version, and text from the copyrighted manual
+/*.py
+__pycache__/
+/manual-ocr.txt

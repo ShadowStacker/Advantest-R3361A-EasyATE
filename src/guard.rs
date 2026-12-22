@@ -1,0 +1,215 @@
+//! Input overload guard.
+//!
+//! The manual's corrected limit (errata to p. 3-2, and spec p. 10-4) is +25 dBm with the input
+//! attenuator at 30 dB OR MORE. It gives no figure for smaller settings, so this assumes the same
+//! level behind the attenuator: 10 dB less attenuation, 10 dB less input.
+//!
+//! No software can stop an overload that is already on the connector. The guard helps by planning
+//! before a transmitter is connected, by keeping attenuation switched in, and by warning early.
+use crate::prologix::Res;
+use serde_json::{json, Value};
+
+pub const MAX_INPUT_DBM: f64 = 25.0;
+const MAX_AFTER_ATT_DBM: f64 = MAX_INPUT_DBM - 30.0;
+/// Warn and act this far below a limit.
+const MARGIN_DB: f64 = 5.0;
+/// Lowest attenuator setting the guard allows normally, and while a transmitter is connected.
+pub const FLOOR: f64 = 10.0;
+pub const TX_FLOOR: f64 = 30.0;
+pub const MAX_ATT: f64 = 50.0;
+
+pub fn limit_dbm(att: f64) -> f64 {
+    (att + MAX_AFTER_ATT_DBM).min(MAX_INPUT_DBM)
+}
+
+/// Convert a displayed level to dBm (50 Ω). None for units that can't be judged.
+fn to_dbm(level: f64, unit: &str) -> Option<f64> {
+    let offset = match unit {
+        "dBm" => 0.0,
+        "dBmV" => -47.0,
+        "dBuV" => -107.0,
+        "dBuV emf" => -113.0,
+        "dBpW" => -90.0,
+        _ => return None,
+    };
+    Some(level + offset)
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Seen {
+    /// Strongest signal, dBm.
+    Peak(f64),
+    /// Runs off the top of the screen: the analyzer shows at most 1.5 dB above the reference
+    /// level however strong the signal is, so only a lower bound is known.
+    OffScreen(f64),
+    Unknown,
+}
+
+/// Strongest external signal in a trace. Skips the analyzer's own LO feedthrough near 0 Hz.
+pub fn strongest(freqs: &[f64], levels: &[f64], reference: f64, rbw: f64, unit: &str) -> Seen {
+    let step = freqs.get(1).map_or(0.0, |f| f - freqs[0]);
+    let lo_end = (20.0 * rbw).max(6.0 * step);
+    let peak = freqs.iter().zip(levels).filter(|(f, _)| **f > lo_end).map(|(_, l)| *l).fold(f64::NEG_INFINITY, f64::max);
+    match (to_dbm(peak, unit), to_dbm(reference, unit)) {
+        (Some(p), Some(r)) if p.is_finite() => if p >= r + 1.3 { Seen::OffScreen(r) } else { Seen::Peak(p) },
+        _ => Seen::Unknown,
+    }
+}
+
+/// What to do about a signal, given the present attenuator setting.
+#[derive(Debug, PartialEq)]
+pub struct Reaction {
+    pub danger: bool,
+    pub att: f64,
+    pub text: String,
+}
+
+pub fn react(seen: Seen, att: f64) -> Option<Reaction> {
+    match seen {
+        Seen::Peak(p) if p >= limit_dbm(att) - MARGIN_DB => {
+            let danger = p >= MAX_INPUT_DBM - MARGIN_DB;
+            Some(Reaction {
+                danger,
+                att: MAX_ATT,
+                text: if danger {
+                    format!("Input is at {p:+.1} dBm. The absolute limit is +25 dBm. Stop transmitting now, then add attenuation in front of INPUT.")
+                } else {
+                    format!("Strong signal: {p:+.1} dBm at INPUT, too close to what the analyzer should get at {att:.0} dB attenuation. The attenuator was raised to 50 dB.")
+                },
+            })
+        }
+        Seen::OffScreen(r) if att < TX_FLOOR => Some(Reaction {
+            danger: false,
+            att: TX_FLOOR,
+            text: format!("A signal runs off the top of the screen, so its real level is unknown (more than {r:+.0} dBm). The attenuator was raised to 30 dB as a precaution."),
+        }),
+        _ => None,
+    }
+}
+
+/// Refuse a command that would obviously take the attenuator below `floor`. Other routes are caught
+/// afterwards by reading the setting back.
+pub fn refuse(text: &str, floor: f64) -> Option<String> {
+    text.to_uppercase().split([' ', ',', ';']).find_map(|w| {
+        let below = w.strip_prefix("AT").and_then(|n| n.trim_end_matches("DB").parse::<f64>().ok()).is_some_and(|v| v < floor);
+        let resets = floor > FLOOR && ["IP", "AL", "AA", "CLA"].contains(&w);
+        (below || resets).then(|| {
+            if floor > FLOOR {
+                format!("Blocked by input protection: {w} could lower the attenuator while a transmitter is connected. End transmitter mode first.")
+            } else {
+                format!("Blocked by input protection: it keeps the attenuator at {floor:.0} dB or more. Switch the guard off if you need less.")
+            }
+        })
+    })
+}
+
+/// A checked plan for connecting a transmitter.
+#[derive(Debug)]
+pub struct Plan {
+    pub ok: bool,
+    pub att: f64,
+    pub reference: f64,
+    pub json: Value,
+}
+
+fn ceil10(x: f64) -> f64 {
+    (x / 10.0).ceil() * 10.0
+}
+
+/// `tx_dbm`: highest transmitter power. `ext_db`: attenuation between it and INPUT.
+/// `rating_w`: power rating of the first attenuator.
+pub fn plan(tx_dbm: f64, ext_db: f64, rating_w: f64) -> Res<Plan> {
+    if !(tx_dbm.is_finite() && (-60.0..=70.0).contains(&tx_dbm)) {
+        return Err("enter the transmitter's highest power".into());
+    }
+    if !(ext_db.is_finite() && (0.0..=120.0).contains(&ext_db)) || !rating_w.is_finite() || rating_w < 0.0 {
+        return Err("enter the external attenuation (0 if none) and its power rating".into());
+    }
+    let watts = 10f64.powf((tx_dbm - 30.0) / 10.0);
+    let level = tx_dbm - ext_db;
+    // aim for +10 dBm or less at INPUT, in the 10 dB steps attenuators come in
+    let need = ceil10(tx_dbm - 10.0).max(0.0);
+    let mut problems = vec![];
+    let mut cautions = vec![];
+    if level > MAX_INPUT_DBM - MARGIN_DB {
+        problems.push(format!("INPUT would get {level:+.1} dBm. The absolute limit is +25 dBm, and this program stops at +20 dBm. Use at least {need:.0} dB of external attenuation."));
+    } else if level > 10.0 {
+        cautions.push(format!("INPUT would get {level:+.1} dBm. That's allowed, but {need:.0} dB of external attenuation would leave a comfortable margin."));
+    }
+    if ext_db > 0.0 && rating_w < watts {
+        problems.push(format!("The attenuator is rated for {} W but the transmitter makes {} W. It could burn out and let full power through.", sig(rating_w), sig(watts)));
+    } else if ext_db > 0.0 && rating_w < 1.95 * watts {
+        cautions.push("The attenuator is close to its power rating. Keep transmissions short and let it cool.".into());
+    }
+    let att = ceil10(level + 30.0).clamp(TX_FLOOR, MAX_ATT);
+    let reference = ceil10(level + 5.0).clamp(-20.0, 30.0);
+    let ok = problems.is_empty();
+    let json = json!({"ok": ok, "tx_watts": watts, "tx_dbm": tx_dbm, "input_dbm": level, "needed_db": need,
+                      "needed_w": 2.0 * watts, "att": att, "ref": reference, "problems": problems, "cautions": cautions});
+    Ok(Plan { ok, att, reference, json })
+}
+
+fn sig(x: f64) -> String {
+    crate::r3361::plain(x, if x >= 10.0 { 0 } else if x >= 1.0 { 1 } else { 3 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_follow_the_attenuator() {
+        assert_eq!([0.0, 10.0, 30.0, 50.0].map(limit_dbm), [-5.0, 5.0, 25.0, 25.0]);
+    }
+
+    #[test]
+    fn plans() {
+        let p = |w: f64, ext, rating| plan(10.0 * (w * 1000.0).log10(), ext, rating).unwrap();
+        assert!(!p(5.0, 0.0, 0.0).ok, "5 W straight in");
+        assert!(!p(1.0, 0.0, 0.0).ok, "1 W straight in");
+        assert!(!p(5.0, 30.0, 2.0).ok, "attenuator too small");
+        let hand = p(5.0, 30.0, 10.0);
+        assert!(hand.ok && hand.json["cautions"].as_array().unwrap().is_empty());
+        assert_eq!((hand.att, hand.reference), (40.0, 20.0));
+        assert_eq!(hand.json["needed_db"], 30.0);
+        assert!(p(0.001, 0.0, 0.0).ok, "1 mW needs nothing");
+        assert!(plan(f64::NAN, 0.0, 0.0).is_err() && plan(30.0, -3.0, 1.0).is_err() && plan(30.0, 30.0, f64::NAN).is_err());
+        // whatever the inputs, an approved plan never exceeds the limit at the attenuation it sets
+        for tx in -20..=60 {
+            for ext in 0..=60 {
+                let p = plan(f64::from(tx), f64::from(ext), 1e6).unwrap();
+                assert!(!p.ok || f64::from(tx - ext) <= limit_dbm(p.att) - MARGIN_DB, "{tx} dBm, {ext} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn sees_past_the_lo_feedthrough() {
+        let f: Vec<f64> = (0..701).map(|i| f64::from(i) * 2.6e9 / 700.0).collect();
+        let mut l = vec![-70.0; 701];
+        l[2] = 1.5;
+        assert_eq!(strongest(&f, &l, 0.0, 1e6, "dBm"), Seen::Peak(-70.0));
+        l[300] = -12.0;
+        assert_eq!(strongest(&f, &l, 0.0, 1e6, "dBm"), Seen::Peak(-12.0));
+        l[300] = 1.5;
+        assert_eq!(strongest(&f, &l, 0.0, 1e6, "dBm"), Seen::OffScreen(0.0));
+        assert_eq!(strongest(&f, &l, 0.0, 1e6, "V"), Seen::Unknown);
+    }
+
+    #[test]
+    fn reactions() {
+        assert_eq!(react(Seen::Peak(-12.0), 10.0), None);
+        assert_eq!(react(Seen::Peak(2.0), 10.0).map(|r| (r.danger, r.att)), Some((false, 50.0)));
+        assert_eq!(react(Seen::Peak(8.0), 40.0), None);
+        assert_eq!(react(Seen::Peak(21.0), 50.0).map(|r| r.danger), Some(true));
+        assert_eq!(react(Seen::OffScreen(0.0), 10.0).map(|r| r.att), Some(30.0));
+        assert_eq!(react(Seen::OffScreen(0.0), 30.0), None);
+    }
+
+    #[test]
+    fn refusals() {
+        assert!(refuse("at0db", FLOOR).is_some() && refuse("CF1GZ AT0", FLOOR).is_some());
+        assert!(refuse("AT10DB", FLOOR).is_none() && refuse("AL", FLOOR).is_none() && refuse("AT?", FLOOR).is_none());
+        assert!(refuse("AT20DB", TX_FLOOR).is_some() && refuse("AL", TX_FLOOR).is_some() && refuse("AT30DB", TX_FLOOR).is_none());
+    }
+}

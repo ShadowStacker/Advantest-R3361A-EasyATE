@@ -1,0 +1,92 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc, test: true }
+          - { name: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, test: true }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, test: true }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, test: true }
+          - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin, test: false }
+    env:
+      # Windows: build the C runtime in, so no Visual C++ package is needed
+      RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - if: matrix.test
+        run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Check that the program starts
+        if: matrix.test
+        run: target/${{ matrix.target }}/release/easyate --version
+      - name: Package
+        run: |
+          dir=easyate-${{ matrix.name }}
+          mkdir -p "$dir" out
+          cp README.md CHANGELOG.md "$dir"
+          cp -r docs "$dir"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/${{ matrix.target }}/release/easyate.exe "$dir"
+            7z a "out/$dir.zip" "$dir"
+          else
+            cp target/${{ matrix.target }}/release/easyate "$dir"
+            tar czf "out/$dir.tar.gz" "$dir"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: easyate-${{ matrix.name }}
+          path: out/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          v=${GITHUB_REF_NAME#v}
+          awk -v v="## $v" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ### Which file?
+
+          | System | File |
+          |---|---|
+          | Windows 10/11 | `easyate-windows-x64.zip` |
+          | Linux PC | `easyate-linux-x64.tar.gz` |
+          | Raspberry Pi (64-bit) and other ARM Linux | `easyate-linux-arm64.tar.gz` |
+          | Mac with Apple chip | `easyate-macos-arm64.tar.gz` |
+          | Mac with Intel chip | `easyate-macos-x64.tar.gz` |
+
+          Unpack it, switch the analyzer on, plug in the Prologix adapter, then run `easyate`. Tested with an analyzer on Linux only so far.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "EasyATE $v" --notes-file notes.md

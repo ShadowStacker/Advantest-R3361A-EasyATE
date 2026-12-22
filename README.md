@@ -1,0 +1,101 @@
+<h1 align="center">Advantest R3361A EasyATE</h1>
+
+<p align="center"><b>Bring a 1990s spectrum analyzer into the browser.</b><br>
+Live control, guided calibration, input protection and a GPIB terminal for the Advantest R3361A,<br>in one small program for Windows, Linux and macOS.</p>
+
+<p align="center">
+<a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ShadowStacker/Advantest-R3361A-EasyATE?label=download"></a>
+<a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml"><img alt="Build" src="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml/badge.svg"></a>
+</p>
+
+![EasyATE showing the FM broadcast band, with the terminal open](docs/images/main.jpg)
+
+## What it does
+
+- **Live view.** Traces in your browser, with markers, max hold, averaging, relative (normalized) view, and CSV and PNG export.
+- **Calibration wizard.** Runs the analyzer's self-calibration, then checks level, RBW switching, tracking generator and flatness against the factory specs. Each step says what to connect, what you'll see and which keys do the same by hand. You get a pass/fail report.
+- **Input protection.** Tells you which attenuator you need *before* you connect a radio, and keeps the analyzer's attenuator switched in.
+- **Terminal.** Every command and reply, explained in plain words. Type your own, with completion and history.
+- **EEPROM backup.** Saves the factory calibration data, which can't be recreated without lab equipment. Read-only: the program refuses every memory-write command.
+- **Command line** for scripts.
+
+| Transmitter check | Calibration wizard |
+|---|---|
+| ![The transmitter dialog approves a 5 W handheld with a 30 dB attenuator](docs/images/transmitter.jpg) | ![The wizard's results table, all checks passed](docs/images/wizard.jpg) |
+
+## You need
+
+- An Advantest **R3361A**. Other R3261/R3361 models use the same commands and will probably work, but haven't been tried.
+- A **Prologix GPIB-USB** controller.
+
+## Get started
+
+1. **Download** the file for your system from [Releases](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest) and unpack it.
+2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** The other way round, it can hang on its splash screen.
+3. **Run `easyate`.** It finds the adapter and opens the control page in your browser.
+
+| System | Notes |
+|---|---|
+| **Windows** 10/11 | Double-click `easyate.exe`. The program isn't signed, so SmartScreen may ask: *More info → Run anyway*. If no adapter is found, install the [FTDI VCP driver](https://ftdichip.com/drivers/vcp-drivers/). |
+| **Linux** | Give yourself access to the port once: `sudo usermod -aG dialout $USER` (`uucp` on Arch), then log out and in. |
+| **macOS** | The program isn't signed. If it's blocked, run `xattr -d com.apple.quarantine easyate`. |
+
+Tested on hardware so far: **Linux only**. The Windows and macOS versions pass the automated tests but haven't been used with an analyzer yet. Reports are welcome.
+
+> [!WARNING]
+> **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Click **Connect a transmitter…** first, and see [Input protection](docs/INPUT-PROTECTION.md).
+
+## Command line
+
+```bash
+easyate                          # start the control page
+easyate info                     # model and all settings
+easyate peak                     # strongest signal
+easyate trace out.csv --single   # one fresh sweep to a file
+easyate ask "MFL?"               # any query
+easyate cmd "CF100MZ"            # any command
+easyate eeprom-backup cal.bin    # save the calibration EEPROM
+easyate --help                   # all options
+```
+
+The input guard belongs to the control page. Command-line commands bypass it.
+
+## Documentation
+
+- [Calibration guide](docs/CALIBRATION.md): the wizard's steps by hand, with the specs behind them
+- [Input protection](docs/INPUT-PROTECTION.md): limits, attenuator table, what the guard can't do
+- [GPIB notes](docs/GPIB.md): command cheat sheet, trace format, traps, EEPROM layout
+- [Changelog](CHANGELOG.md)
+
+## Planned
+
+- Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
+- Guided handheld and ham radio checks: power, harmonics, frequency error
+- Antenna and SWR wizard, using the tracking generator and a return-loss bridge
+- Waterfall, limit lines and one-click band presets
+
+## Build it yourself
+
+With [Rust](https://rustup.rs) installed:
+
+```bash
+cargo test
+cargo build --release
+```
+
+The tests run the calibration wizard against a simulated analyzer, so you don't need the hardware.
+
+| File | |
+|---|---|
+| `src/prologix.rs` | GPIB adapter |
+| `src/r3361.rs` | Analyzer driver |
+| `src/calwizard.rs` | Calibration steps and limits |
+| `src/guard.rs` | Input protection rules |
+| `src/console.rs` | Traffic log for the terminal |
+| `src/server.rs`, `index.html` | Local web server and the control page |
+
+The control page is reachable only from your own computer unless you start it with `--bind`. There is no password, so don't do that on a network you don't trust.
+
+---
+
+An independent hobby project, not affiliated with Advantest or Prologix. Use it at your own risk.

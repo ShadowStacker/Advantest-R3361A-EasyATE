@@ -1,0 +1,250 @@
+mod calwizard;
+mod console;
+mod guard;
+mod prologix;
+mod r3361;
+mod server;
+
+use prologix::{Prologix, Res};
+use r3361::R3361;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Mutex;
+use std::time::Duration;
+
+const HELP: &str = "\
+Advantest R3361A EasyATE
+Control and guided calibration for Advantest R3261/R3361 spectrum analyzers
+over a Prologix GPIB-USB adapter.
+
+Usage: easyate [options] [command]
+
+With no command, starts the control page and opens it in your browser.
+
+Commands:
+  info                      model and current settings
+  trace FILE.csv [--single] save trace A (after one fresh sweep with --single)
+  peak                      peak search
+  cmd TEXT                  send a GPIB command, e.g. cmd CF100MZ
+  ask TEXT                  send a query, e.g. ask MFL?
+  local                     return the front panel to local control
+  eeprom-backup FILE.bin    read the calibration EEPROM to a file (read only)
+
+Options:
+  -a, --addr N       analyzer GPIB address (default 8)
+  -p, --port NAME    serial port, e.g. COM3 or /dev/ttyUSB0 (default: find it)
+      --http N       web page port (default 8361)
+      --bind ADDR    address to listen on (default 127.0.0.1, this computer only)
+      --backups DIR  EEPROM backup folder (default: \"backups\" next to this program)
+      --no-browser   don't open the browser
+  -h, --help
+  -V, --version";
+
+struct Opts {
+    addr: u8,
+    port: Option<String>,
+    http: u16,
+    bind: String,
+    backups: Option<PathBuf>,
+    browser: bool,
+    single: bool,
+    words: Vec<String>,
+}
+
+fn parse_args(args: impl Iterator<Item = String>) -> Res<Option<Opts>> {
+    let mut o = Opts {
+        addr: 8,
+        port: None,
+        http: 8361,
+        bind: "127.0.0.1".into(),
+        backups: None,
+        browser: true,
+        single: false,
+        words: vec![],
+    };
+    let mut args = args;
+    while let Some(a) = args.next() {
+        let mut value = || args.next().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "-a" | "--addr" => {
+                o.addr = value()?.parse().ok().filter(|n| *n <= 30).ok_or("--addr must be 0 to 30")?;
+            }
+            "-p" | "--port" => o.port = Some(value()?),
+            "--http" => o.http = value()?.parse().map_err(|_| "--http must be a port number")?,
+            "--bind" => o.bind = value()?,
+            "--backups" => o.backups = Some(value()?.into()),
+            "--no-browser" => o.browser = false,
+            "--single" => o.single = true,
+            "-h" | "--help" => {
+                println!("{HELP}");
+                return Ok(None);
+            }
+            "-V" | "--version" => {
+                println!("easyate {}", env!("CARGO_PKG_VERSION"));
+                return Ok(None);
+            }
+            _ if a.starts_with('-') => return Err(format!("unknown option {a} (try --help)")),
+            _ => o.words.push(a),
+        }
+    }
+    Ok(Some(o))
+}
+
+fn connect(o: &Opts) -> Res<R3361> {
+    R3361::new(Box::new(Prologix::open(o.port.as_deref())?), o.addr)
+}
+
+fn command(o: &Opts, words: &[&str]) -> Res<()> {
+    // check the arguments before touching the hardware
+    if !matches!(words, ["info" | "peak" | "local"] | ["trace" | "cmd" | "ask" | "eeprom-backup", _]) {
+        return Err(format!("don't understand \"{}\" (try --help)", words.join(" ")));
+    }
+    let mut sa = connect(o)?;
+    let res = match words {
+        ["info"] => info(&mut sa),
+        ["trace", file] => trace(&mut sa, file, o.single),
+        ["peak"] => sa.peak().map(|(f, l)| println!("{:.6} MHz  {l:.2}", f / 1e6)),
+        ["cmd", text] => sa.cmd(text),
+        ["ask", text] => sa.ask(text).map(|r| println!("{r}")),
+        ["eeprom-backup", file] => {
+            let sa = Mutex::new(sa);
+            let r = eeprom(&sa, file);
+            let _ = calwizard::lock(&sa).local();
+            return r;
+        }
+        _ => Ok(()),
+    };
+    sa.local()?;
+    res
+}
+
+fn info(sa: &mut R3361) -> Res<()> {
+    println!("model: {}", sa.model()?);
+    for (k, v) in sa.settings()?.to_json() {
+        println!("  {k:11} {}", v.as_str().map_or_else(|| v.to_string(), str::to_string));
+    }
+    Ok(())
+}
+
+fn trace(sa: &mut R3361, file: &str, single: bool) -> Res<()> {
+    if single && !sa.single_sweep()? {
+        return Err("the sweep did not finish".into());
+    }
+    let (f, l) = sa.trace_levels("A")?;
+    let rows: String = f.iter().zip(&l).map(|(f, l)| format!("{f:.0},{l:.2}\n")).collect();
+    save(file, format!("freq_hz,level\n{rows}").as_bytes())?;
+    println!("wrote {} points to {file}", f.len());
+    Ok(())
+}
+
+fn eeprom(sa: &Mutex<R3361>, file: &str) -> Res<()> {
+    let data = server::read_eeprom(sa, |n| {
+        print!("\r{n}/{} bytes", r3361::EEPROM_SIZE);
+        let _ = std::io::stdout().flush();
+    })?;
+    println!();
+    save(file, &data)?;
+    let rep = r3361::eeprom_report(&data);
+    let (m, c) = (&rep["model"], &rep["checksum"]);
+    println!(
+        "wrote {} bytes to {file}; model {}; checksum computed {} stored {} -> {}",
+        data.len(),
+        m.as_str().unwrap_or("?"),
+        c["computed"].as_str().unwrap_or("?"),
+        c["stored"].as_str().unwrap_or("?"),
+        c["match"].as_str().unwrap_or("MISMATCH")
+    );
+    Ok(())
+}
+
+fn save(file: &str, data: &[u8]) -> Res<()> {
+    std::fs::write(file, data).map_err(|e| format!("{file}: {e}"))
+}
+
+fn serve(o: Opts) -> Res<()> {
+    let http = tiny_http::Server::http((o.bind.as_str(), o.http))
+        .map_err(|e| format!("can't use web port {}: {e}\nIs this program already running?", o.http))?;
+    let backups = o.backups.clone().unwrap_or_else(|| {
+        std::env::current_exe().ok().as_deref().and_then(Path::parent).unwrap_or(Path::new(".")).join("backups")
+    });
+    let mut sa = connect(&o)?;
+    println!("Connected: {} at GPIB {} via {}", sa.model()?, o.addr, sa.port_name());
+    sa.local()?;
+    let app = server::App::new(sa, backups);
+
+    // Ctrl+C or closing the window: stop any calibration step and free the front panel.
+    let on_exit = app.clone();
+    let _ = ctrlc::set_handler(move || {
+        on_exit.cal.stop();
+        for _ in 0..30 {
+            if let Ok(mut sa) = on_exit.sa.try_lock() {
+                let _ = sa.local();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::process::exit(0);
+    });
+
+    let url = format!("http://localhost:{}", o.http);
+    println!("EasyATE {} is running at {url}\nPress Ctrl+C to quit.", env!("CARGO_PKG_VERSION"));
+    if o.browser {
+        open_browser(&url);
+    }
+    app.serve(http);
+    Ok(())
+}
+
+fn open_browser(url: &str) {
+    let mut c = if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let quiet = std::process::Stdio::null;
+    let _ = c.arg(url).stdin(quiet()).stdout(quiet()).stderr(quiet()).spawn();
+}
+
+fn main() -> ExitCode {
+    let mut serving = false;
+    let res = parse_args(std::env::args().skip(1)).and_then(|o| match o {
+        None => Ok(()),
+        Some(o) if o.words.is_empty() => {
+            serving = true;
+            serve(o)
+        }
+        Some(o) => command(&o, &o.words.iter().map(String::as_str).collect::<Vec<_>>()),
+    });
+    let Err(e) = res else { return ExitCode::SUCCESS };
+    eprintln!("Error: {e}");
+    if cfg!(windows) && serving {
+        // started by double-click: keep the window open so the message can be read
+        eprintln!("\nPress Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(s: &str) -> Res<Option<Opts>> {
+        parse_args(s.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn arguments() {
+        let o = parse("-a 5 --port COM3 trace x.csv --single").unwrap().unwrap();
+        assert_eq!((o.addr, o.port.as_deref(), o.single), (5, Some("COM3"), true));
+        assert_eq!(o.words, ["trace", "x.csv"]);
+        for bad in ["--addr", "--addr 31", "--http x", "--wat"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+}
