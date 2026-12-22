@@ -13,6 +13,8 @@ Live control, guided calibration, input protection and a GPIB terminal for the A
 ## What it does
 
 - **Live picture.** The analyzer's trace in your browser. Zoom with the mouse wheel, drag to move, click for a marker. With max hold, averaging, a relative (normalized) view, and CSV and PNG export.
+- **Waterfall.** Every sweep is a line of color below the plot, so you see when signals come and go. Click a moment to go back to it.
+- **Recording.** Keeps every sweep in a file, for a minute or a whole night, and plays it back.
 - **Compact.** All settings in two rows above the plot, everything else in menus with keyboard shortcuts. The plot and the terminal can move to a second screen.
 - **Explore.** Pick FM radio, aircraft, weather radio, cell towers, LoRa, Wi-Fi and more. The analyzer sets itself up, and the page names what it finds.
 - **Listen.** Turns the analyzer into a radio, using the AM/FM sound output it already has.
@@ -23,6 +25,8 @@ Live control, guided calibration, input protection and a GPIB terminal for the A
 - **Terminal.** Every command and reply, explained in plain words. Type your own, with completion and history.
 - **EEPROM backup.** Saves the factory calibration data, which can't be recreated without lab equipment. Read-only: the program refuses every memory-write command.
 - **Command line** for scripts.
+
+![The waterfall below the plot, with the test signal switched on and off](docs/images/waterfall.jpg)
 
 ![A lesson on resolution bandwidth, using the analyzer's own test signal](docs/images/learn.jpg)
 
@@ -71,6 +75,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 ## Documentation
 
 - [Explore, listen and learn](docs/EXPLORE.md): what to look for, how the sound works, how exact the frequencies are
+- [The waterfall and recordings](docs/WATERFALL.md): how to read it, how to look back and record, the file format
 - [Calibration guide](docs/CALIBRATION.md): the wizard's steps by hand, with the specs behind them
 - [Input protection](docs/INPUT-PROTECTION.md): limits, attenuator table, what the guard can't do
 - [GPIB notes](docs/GPIB.md): command cheat sheet, trace format, traps, EEPROM layout
@@ -78,13 +83,15 @@ The input guard belongs to the control page. Command-line commands bypass it.
 
 ## Planned
 
-- **Next:** a filter check with plain-language results, then the analyzer's front panel on the screen, with every key clickable
+- The analyzer's front panel on the screen, with every key clickable
+- Filter check with plain-language results
+- An event log for the waterfall: what appeared, when, and for how long
 - Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
 - Guided handheld and ham radio checks: power, harmonics, frequency error
 - Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - Cable and amplifier checks
 - More lessons
-- Waterfall and limit lines
+- Limit lines
 
 ## Build it yourself
 
@@ -104,6 +111,7 @@ The tests run the calibration wizard against a simulated analyzer, so you don't 
 | `src/calwizard.rs` | Calibration steps and limits |
 | `src/explore.rs` | Explore, Listen and lesson setups |
 | `src/guard.rs` | Input protection rules |
+| `src/history.rs` | The waterfall's memory and recordings |
 | `src/console.rs` | Traffic log for the terminal |
 | `src/server.rs` | Local web server |
 | `web/` | The control page. It's built into the program, so rebuild after changing it |

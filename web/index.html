@@ -13,6 +13,7 @@
   <nav id="menus" role="menubar" aria-label="Menus"></nav>
   <span class="gap"></span>
   <button id="prot" aria-haspopup="true" title="Input protection. Click for details.">Input protection</button>
+  <button id="recbar" hidden><i class="dot"></i><span id="rectime"></span></button>
   <span id="fps"></span>
   <button id="single" title="Make one sweep, then stand still (Enter)">Single sweep</button>
   <button id="run" class="primary" title="Pause or run the live picture (Space). The analyzer's own keys only work while it's paused.">Pause</button>
@@ -46,15 +47,33 @@
     <button id="zin" title="Zoom in (+)">Zoom in</button>
     <button id="zout" title="Zoom out (−)">Zoom out</button>
     <button id="back" title="Back to the view before (Backspace)" disabled>Back</button>
+    <span class="sep"></span>
+    <button id="fallbtn" title="The picture over time (W)">Waterfall</button>
     <span class="gap"></span>
     <span id="readout"></span>
     <button class="ico" data-pop="plotbox"></button>
   </div>
   <main>
     <canvas id="plot"></canvas>
+    <button id="when" hidden title="A moment of the past. Click for the live picture (Esc)."></button>
     <div id="banner"></div>
     <div id="alarm"><span></span><button id="findlvl">Find its level</button><button id="ackalarm">Dismiss</button></div>
   </main>
+  <section id="fall" hidden aria-label="Waterfall">
+    <div class="grip" data-grip="fall"></div>
+    <div class="tools">
+      <b>Waterfall</b>
+      <select id="fallspan" aria-label="Time on the screen" title="How much time is on the screen"><option value="30">30 s</option><option value="60" selected>1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option><option value="14400">4 h</option><option value="43200">12 h</option><option value="0">All of it</option></select>
+      <span id="tint" title="The colors. Drag: brighter or darker. Wheel: more or less contrast. Double-click: automatic."><i id="tintbar"></i><span id="tintrange"></span></span>
+      <span id="playbar" hidden><button id="play" title="Play from here (Space)">▶ Play</button><select id="speed" aria-label="Speed"><option value="1">1×</option><option value="5">5×</option><option value="20">20×</option><option value="100">100×</option><option value="500">500×</option></select></span>
+      <button id="golive" hidden title="Esc">Back to live</button>
+      <span class="gap"></span>
+      <button id="rec" title="Keep every sweep in a file, about 22 MB an hour"><i class="dot"></i><span id="rectext">Record</span></button>
+      <button id="recs" title="Show, rename or delete recordings (O)">Recordings…</button>
+      <button class="ico" id="fallclose" title="Close (W)">×</button>
+    </div>
+    <div class="fallbox"><canvas id="fallmap" aria-label="Levels over frequency and time, the newest at the top"></canvas></div>
+  </section>
   <div id="marks">
     <div class="tools">
       <b>Markers</b>
@@ -147,6 +166,15 @@
   <div class="navrow"><button data-dismiss>Close</button><button id="eeprom" class="primary">Back up now</button></div>
 </dialog>
 
+<dialog id="recdlg">
+  <h2>Recordings</h2>
+  <div id="reclist"></div>
+  <p id="recnone">There are none yet. Click <b>Record</b> above the waterfall to make one.</p>
+  <p id="recmsg" role="status"></p>
+  <p class="hint">Kept in <span id="recwhere"></span></p>
+  <div class="navrow"><button id="keep" title="They're in memory now, and gone when EasyATE is closed">Save the last minutes</button><button data-dismiss class="primary">Close</button></div>
+</dialog>
+
 <dialog id="helpdlg">
   <h2>Keyboard and mouse</h2>
   <div id="helpcard"></div>
@@ -163,6 +191,7 @@
 
 <script src="/core.js"></script>
 <script src="/plot.js"></script>
+<script src="/waterfall.js"></script>
 <script src="/terminal.js"></script>
 <script src="/explore.js"></script>
 <script src="/learn.js"></script>

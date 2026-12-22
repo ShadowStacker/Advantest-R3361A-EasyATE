@@ -11,7 +11,8 @@ let showNames = localStorage.getItem("easyate_names") !== "off";
 let geo = null, hover = null, sel = null, drag = null;
 
 const shown = () => avgOn && avg ? avg : T.levels;
-const relative = () => relOn && refTrace;
+const fits = () => !!refTrace && refTrace.start === T.start && refTrace.stop === T.stop && refTrace.unit === T.unit;
+const relative = () => relOn && fits();
 const tf = arr => relative() ? arr.map((v, i) => v - refTrace.levels[i]) : arr;
 const unit = () => relative() ? "dB" : T.unit;
 const isZero = () => T.stop <= T.start;
@@ -38,7 +39,7 @@ function draw() {
     if (!w || !h) return;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const c = canvas.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
-    geo = paint(c, r.width, r.height); readout();
+    geo = paint(c, r.width, r.height); readout(); drawFall();
   });
 }
 function ticks(a, b, most) {
@@ -51,7 +52,7 @@ function paint(c, W, H, print) {
   c.fillStyle = BACK; c.fillRect(0, 0, W, H);
   if (!T) return null;
   const zero = isZero(), R = range(), names = !zero && (showNames || panelOpen("ex")), now = ahead() ? S : T, per = now.dbdiv || 10, N = now.ndiv || 8, top = relative() ? 2 * per : now.ref;
-  const y0 = (print ? 34 : 6) + (names ? 15 : 0), g = { x: 40, y: y0, w: W - 52, h: H - y0 - (print ? 44 + 16 * marks.length : 20) };
+  const y0 = (print ? 34 : 6) + (names ? 15 : 0), left = fallOpen() ? 58 : 40, g = { x: left, y: y0, w: W - left - 12, h: H - y0 - (print ? 44 + 16 * marks.length : 20) };
   const xf = f => g.x + g.w * (f - R.start) / (R.stop - R.start);
   const X = g.X = zero ? i => g.x + g.w * i / LAST : i => xf(freqAt(i)), Y = g.Y = v => g.y + g.h * (top - v) / (N * per);
   g.tip = v => clamp(Y(v), g.y + 22, g.y + g.h);   // where a marker points, with room for its number above
@@ -111,10 +112,10 @@ function paint(c, W, H, print) {
 }
 function caption(c, g, W) {
   c.font = "600 14px system-ui, sans-serif"; c.fillStyle = INK; c.textAlign = "left"; c.textBaseline = "top"; c.fillText(S.model || "", g.x, 9);
-  c.font = "12px system-ui, sans-serif"; c.fillStyle = DIM; c.textAlign = "right"; c.fillText(new Date().toLocaleString(), W - 12, 10);
+  c.font = "12px system-ui, sans-serif"; c.fillStyle = DIM; c.textAlign = "right"; c.fillText((past ? new Date(past.at) : new Date()).toLocaleString(), W - 12, 10);
   c.textAlign = "left";
   let y = g.y + g.h + 23; const range = isZero() ? "Zero span at " + fmtF(T.start) : `Center ${fmtF((T.start + T.stop) / 2)}   Span ${fmtF(T.stop - T.start)}`;
-  c.fillText(`${range}   Ref ${fmtL(T.ref, T.unit)}   ${T.dbdiv || 10} dB/div   Atten ${S.att} dB   RBW ${fmtF(S.rbw)}   VBW ${fmtF(S.vbw)}   Sweep ${fmtT(S.sweep || 0)}${relative() ? "   relative to a stored reference" : ""}${avgOn ? "   average of " + avgN : ""}${holdOn ? "   blue: max hold" : ""}`, g.x, y);
+  c.fillText(`${range}   Ref ${fmtL(T.ref, T.unit)}   ${T.dbdiv || 10} dB/div   Atten ${S.att} dB   RBW ${fmtF(S.rbw)}   VBW ${fmtF(S.vbw)}   Sweep ${fmtT(S.sweep || 0)}${relative() ? "   relative to a stored reference" : ""}${avgOn && avg ? "   average of " + avgN : ""}${holdOn ? "   blue: max hold" : ""}`, g.x, y);
   c.fillStyle = INK;
   markRows().forEach(r => { y += 16; c.fillText([r.n, r.at, r.level, r.df, r.dl, r.name].filter(Boolean).join("   "), g.x, y); });
 }
@@ -191,7 +192,7 @@ let viewTimer;
 function goTo(start, stop, wait = 250) {
   const span = clamp(stop - start, 1e3, maxHz()), mid = clamp((start + stop) / 2, span / 2, maxHz() - span / 2);
   wish = { start: mid - span / 2, stop: mid + span / 2 }; draw(); clearTimeout(viewTimer);
-  if (live()) viewTimer = setTimeout(sendView, wait); else log("Paused: this only enlarges the picture. Click Run to measure there.");
+  if (live()) viewTimer = setTimeout(sendView, wait); else log(past ? "This only enlarges the picture. Go back to live to measure there." : "Paused: this only enlarges the picture. Click Run to measure there.");
 }
 async function sendView(now) {
   const w = wish; if (!w || !live() && !now) return;
@@ -208,6 +209,7 @@ function move(d) { if (!T || isZero()) return; const R = range(), by = d * (R.st
 function back() {
   if (S.explore?.listening) return stopListen();   // back to the band
   if (wish && !live()) { wish = null; return draw(); }
+  if (past) return backToLive();
   const v = views.pop(); $("back").disabled = !views.length;
   if (v) { goingBack = true; goTo(v.start, v.stop, 0); } else if (S.span === 0) S.span_mode === "zero" ? act("linear") : set("span", "full");
 }
@@ -228,6 +230,12 @@ function nearest(p) {
   }
   const slope = (d[best] - d[best - 1]) * (d[best] - d[best + 1]) < 0;
   return slope && dist > 25 ? at : best;   // a click far from the trace means what's straight below, unless that's a tip
+}
+// zoom into what was marked with Shift + drag
+function zoomTo() {
+  if (!sel) return;
+  const R = range(), at = x => R.start + (R.stop - R.start) * (x - geo.x) / geo.w, [a, b] = sel.sort((a, b) => a - b); sel = null;
+  if (!isZero() && b - a > 6) goTo(at(a), at(b), 0);
 }
 const overMark = p => { const d = tf(shown()); return marks.findIndex(m => { const i = idx(m); return i != null && Math.abs(geo.X(i) - p.x) < 8 && p.y < geo.tip(d[i]) + 3 && p.y > geo.tip(d[i]) - 24; }); };
 const overScale = p => p.x < geo.x;
@@ -253,10 +261,7 @@ canvas.addEventListener("pointermove", e => {
 canvas.addEventListener("pointerup", e => {
   if (!drag) return;
   const was = drag, p = pos(e); drag = null; canvas.style.cursor = "";
-  if (sel) {
-    const R = range(), at = x => R.start + (R.stop - R.start) * (x - geo.x) / geo.w, [a, b] = sel.sort((a, b) => a - b); sel = null;
-    if (!isZero() && b - a > 6) goTo(at(a), at(b), 0);
-  } else if (was.far) { if (was.mark < 0 && wish && live()) { clearTimeout(viewTimer); sendView(); } }
+  if (sel) zoomTo(); else if (was.far) { if (was.mark < 0 && wish && live()) { clearTimeout(viewTimer); sendView(); } }
   else if (was.mark >= 0) { cur = was.mark; showMarks(); }
   else { const i = nearest(p); if (i != null && !onPlotClick(i)) setMark(markAt(i), e.shiftKey && marks.length > 0); }
   draw();
@@ -273,14 +278,14 @@ canvas.addEventListener("wheel", e => {
 }, { passive: false });
 
 // ---------- max hold, average, reference ----------
-function resetHold() { hold = null; avg = null; avgN = 0; }
-function setHold(on) { holdOn = on; hold = null; $("hold").classList.toggle("on", on); draw(); }
-function setAvg(on) { avgOn = on; avg = null; avgN = 0; $("avg").classList.toggle("on", on); draw(); }
+function resetHold() { hold = null; avg = null; avgN = 0; holdFor = ""; }
+function setHold(on) { holdOn = on; hold = null; holdFor = ""; $("hold").classList.toggle("on", on); draw(); }
+function setAvg(on) { if (past) return log("Averaging works in the live picture only."); avgOn = on; avg = null; avgN = 0; $("avg").classList.toggle("on", on); draw(); }
 function setRel(on) { relOn = on; $("relref").classList.toggle("on", on); showMarks(); draw(); }
 function startOver() { resetHold(); draw(); }
 function storeRef() {
   if (!T) return;
-  refTrace = { start: T.start, stop: T.stop, levels: shown().slice() };
+  refTrace = { start: T.start, stop: T.stop, unit: T.unit, levels: shown().slice() };
   $("relref").disabled = false; setRel(true);
   log("Reference stored. The plot now shows the difference to it: 0 dB means no change.");
 }
@@ -296,10 +301,13 @@ $("which").onchange = () => { resetHold(); draw(); };
 // ---------- reading the analyzer ----------
 let frames = [];
 async function grab() {
-  const prev = T, j = await api("/api/trace?which=" + $("which").value);
+  const j = await api("/api/trace?which=" + $("which").value);
   if (j.busy) { showBusy(j.busy); return; }
   if (busyMsg) showBusy(null);
-  showGuard(j.guard); j.at = performance.now();
+  skew = j.t - Date.now(); showGuard(j.guard); showRec(j.rec); j.at = performance.now();
+  frames = [...frames.filter(t => j.at - t < 3000), j.at]; if (running) $("fps").textContent = (frames.length / 3).toFixed(1) + " traces/s";
+  if (past) return draw();   // it goes on in the waterfall
+  const prev = T;
   const moved = prev && (prev.start !== j.start || prev.stop !== j.stop);
   if (moved && !j.fresh && j.sweep < .4 && prev.stop > prev.start && j.stop > j.start) {
     // someone is turning the analyzer's own knob: its trace is nonsense until it has settled, so only move the scale
@@ -310,36 +318,36 @@ async function grab() {
   if (moved && prev.stop > prev.start && !goingBack) { views = [...views.slice(-29), { start: prev.start, stop: prev.stop }]; $("back").disabled = false; }
   if (moved) goingBack = false;
   if (moved || prev && (prev.ref !== T.ref || prev.dbdiv !== T.dbdiv)) { resetHold(); refreshSettings(); }
-  if (refTrace && (refTrace.start !== T.start || refTrace.stop !== T.stop)) {
+  if (refTrace && !fits()) {
+    log(`Stored reference cleared: the ${refTrace.unit === T.unit ? "frequency range" : "unit"} changed.`, true);
     refTrace = null; setRel(false); $("relref").disabled = true;
-    log("Stored reference cleared: the frequency range changed.", true);
   }
   if (T.fresh) accumulate();   // leftovers of the sweep before a change would stay in max hold for good
   draw(); showMarks(); afterTrace();
-  const now = performance.now(); frames = [...frames.filter(t => now - t < 3000), now];
-  if (running) $("fps").textContent = (frames.length / 3).toFixed(1) + " traces/s";
 }
 // browsers slow down timers in hidden windows, so use one of a window that's visible
 const rest = ms => new Promise(r => (docs.find(d => !d.hidden) ?? document).defaultView.setTimeout(r, ms));
 async function loop() {
   for (;;) {
-    if (live()) { try { await grab(); } catch (e) { log(e.message, true); await rest(1000); } }
-    await rest(live() && !busyMsg ? 5 : 300);   // the server leaves the analyzer time to sweep
+    if (polling()) { try { await grab(); } catch (e) { log(e.message, true); await rest(1000); } }
+    await rest(polling() && !busyMsg ? 5 : 300);   // the server leaves the analyzer time to sweep
   }
 }
 
 // ---------- saving ----------
 function savePicture() {
   if (!T) return;
-  const c = document.createElement("canvas"), x = c.getContext("2d"), W = 1200, H = 675 + 16 * marks.length;
-  c.width = 2 * W; c.height = 2 * H; x.scale(2, 2); paint(x, W, H, true); c.toBlob(b => download(b, "png"));
+  const c = document.createElement("canvas"), x = c.getContext("2d"), W = 1200, H = 675 + 16 * marks.length, F = fallOpen() ? timeView().n + 36 : 0;
+  c.width = 2 * W; c.height = 2 * (H + F); x.scale(2, 2); const g = paint(x, W, H, true);
+  if (F) { x.fillStyle = BACK; x.fillRect(0, H, W, F); paintFall(x, g.x, H + 6, g.w, F - 36); x.textAlign = "left"; x.fillText(`Waterfall, ${fallDays()}. Colors from ${minus(tint?.lo)} (dark) to ${minus(tint?.hi)} ${T.unit} (bright)`, g.x, H + F - 12); }
+  c.toBlob(b => download(b, "png"));
 }
 function saveCsv() {
   if (!T) return;
   const cols = [["freq_hz", i => isZero() ? T.start : Math.round(freqAt(i))], ...(isZero() ? [["time_s", i => ((S.sweep || 0) * i / LAST).toPrecision(5)]] : []), ["level", i => T.levels[i].toFixed(2)]];
   if (holdOn && hold) cols.push(["max_hold", i => hold[i].toFixed(2)]);
   if (avgOn && avg) cols.push(["average", i => avg[i].toFixed(2)]);
-  if (refTrace) cols.push(["reference", i => refTrace.levels[i].toFixed(2)], ["relative_db", i => (shown()[i] - refTrace.levels[i]).toFixed(2)]);
+  if (fits()) cols.push(["reference", i => refTrace.levels[i].toFixed(2)], ["relative_db", i => (shown()[i] - refTrace.levels[i]).toFixed(2)]);
   const rows = T.levels.map((_, i) => cols.map(c => c[1](i)).join(","));
   download(new Blob([`# ${S.model}  RBW ${S.rbw} VBW ${S.vbw} sweep ${S.sweep} att ${S.att} ref ${T.ref} ${T.unit}\n${cols.map(c => c[0]).join(",")}\n${rows.join("\n")}\n`], { type: "text/csv" }), "csv");
 }

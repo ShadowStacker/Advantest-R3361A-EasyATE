@@ -4,6 +4,8 @@
 /dist/
 # your own analyzer's data
 /backups/
+/recordings/
+*.easyate
 *.bin
 # local only: superseded Python version, and text from the copyrighted manual
 /*.py

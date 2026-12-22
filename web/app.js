@@ -19,9 +19,9 @@ const togglePanel = id => showPanel(panelOpen(id) ? null : id);
 document.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => togglePanel(b.dataset.panel));
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => showPanel(null));
 
-// drag the edge of the side panel or the terminal to resize it
+// drag the edge of the side panel, the terminal or the waterfall to resize it
 document.querySelectorAll("[data-grip]").forEach(g => {
-  const what = g.dataset.grip, side = what === "dock", key = "easyate_" + what, apply = v => document.documentElement.style.setProperty(side ? "--dockw" : "--termh", v + "px");
+  const what = g.dataset.grip, side = what === "dock", key = "easyate_" + what, apply = v => $(what).style.setProperty(side ? "--dockw" : "--high", v + "px");
   if (localStorage.getItem(key)) apply(localStorage.getItem(key));
   g.onpointerdown = e => { g.setPointerCapture(e.pointerId); g.classList.add("on"); };
   g.onpointermove = e => {
@@ -66,7 +66,8 @@ const visit = file => window.open("https://github.com/ShadowStacker/Advantest-R3
 // what it says, shortcut, what it does, and for things that can be on: whether they are. 0 is a line.
 const MENUS = {
   File: [
-    ["Save picture", "", savePicture], ["Save trace as CSV", "", saveCsv], ["Save command log", "", saveLog],
+    ["Record the waterfall", "", toggleRecord, () => rec.on], ["Recordings…", "O", openRecordings], 0,
+    ["Save picture", "", savePicture], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
   ],
   Measure: [
     ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Connect a transmitter…", "", transmitter], 0,
@@ -76,7 +77,7 @@ const MENUS = {
   ],
   View: [
     ["Full span", "F", () => set("span", "full")], ["Zoom in", "+", () => zoom(.5)], ["Zoom out", "−", () => zoom(2)], ["Previous view", "Backspace", back], 0,
-    ["Band names", "", toggleNames, () => showNames],
+    ["Waterfall", "W", toggleFall, fallOpen], ["Band names", "", toggleNames, () => showNames],
   ],
   Analyzer: [
     ["Live picture", "Space", toggleRun, () => running], ["Single sweep", "Enter", singleSweep], 0,
@@ -100,12 +101,13 @@ const MENUS = {
 const KEYS = {};
 for (const items of Object.values(MENUS)) for (const i of items) if (i && i[1]) KEYS[i[1].toLowerCase()] ??= i[2];
 const field = id => () => $(id).focus();
-Object.assign(KEYS, { " ": KEYS.space, "-": KEYS["−"], "=": KEYS["+"], c: field("center"), s: field("span"), r: field("ref"), b: field("rbw"),
-  arrowleft: () => move(-1), arrowright: () => move(1), arrowup: () => stepSetting("ref", 1), arrowdown: () => stepSetting("ref", -1) });
+Object.assign(KEYS, { " ": () => past ? play() : toggleRun(), escape: () => (past || topAt != null) && backToLive(), "-": KEYS["−"], "=": KEYS["+"], c: field("center"), s: field("span"), r: field("ref"), b: field("rbw"),
+  arrowleft: () => move(-1), arrowright: () => move(1), arrowup: () => past ? stepLine(1) : stepSetting("ref", 1), arrowdown: () => past ? stepLine(-1) : stepSetting("ref", -1) });
 
 function help() {
   const more = [["Type a center frequency", "C"], ["Type a span", "S"], ["Type a reference level", "R"], ["Type an RBW", "B"], ["Move left, right", "← →"], ["Reference level", "↑ ↓"],
-    ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Larger or smaller text", "Ctrl + or −"]];
+    ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Larger or smaller text", "Ctrl + or −"],
+    ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"]];
   const keys = Object.values(MENUS).flat().filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
   $("helpcard").replaceChildren(...[...keys, ...more].map(([t, key]) => { const d = el("div"); d.append(el("span", "", t), el("b", "", key)); return d; }));
   $("helpdlg").showModal();
@@ -145,7 +147,7 @@ function menuKey(e) {
 function onKey(e) {
   if (dropped) return menuKey(e);
   const t = e.target, press = t.closest?.("button, a, summary, input[type=checkbox]") && (e.key === " " || e.key === "Enter");
-  if (e.ctrlKey || e.altKey || e.metaKey || press || t.closest?.("input:not([type=checkbox]), select, textarea, dialog")) return;
+  if (e.ctrlKey || e.altKey || e.metaKey || press || t.closest?.("input:not([type=checkbox]), select, textarea") || (t.ownerDocument ?? t).querySelector("dialog[open]")) return;
   const run = KEYS[e.key.toLowerCase()]; if (run) { e.preventDefault(); run(); }
 }
 // for every window that holds a part of the page
@@ -163,9 +165,10 @@ document.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => b.clo
 
 // ---------- start ----------
 if (localStorage.getItem("easyate_term")) setTerm(true);
+if (localStorage.getItem("easyate_fallopen")) showFall(true);
 eepromPoll();
 refreshSettings().then(() => {
   // analyzer left in single-sweep mode: start paused rather than re-reading a frozen trace
-  if (S.trigger === "single") { setRunning(false); grab().catch(() => {}); }
+  setRunning(S.trigger !== "single"); if (!running) grab().catch(() => {});
   loop();
 });

@@ -2,6 +2,7 @@ mod calwizard;
 mod console;
 mod explore;
 mod guard;
+mod history;
 mod prologix;
 mod r3361;
 mod server;
@@ -38,6 +39,8 @@ Options:
       --http N       web page port (default 8361)
       --bind ADDR    address to listen on (default 127.0.0.1, this computer only)
       --backups DIR  EEPROM backup folder (default: \"backups\" next to this program)
+      --recordings DIR
+                     folder for recordings (default: \"recordings\" next to this program)
       --no-browser   don't open the browser
   -h, --help
   -V, --version";
@@ -48,6 +51,7 @@ struct Opts {
     http: u16,
     bind: String,
     backups: Option<PathBuf>,
+    recordings: Option<PathBuf>,
     browser: bool,
     single: bool,
     words: Vec<String>,
@@ -60,6 +64,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Res<Option<Opts>> {
         http: 8361,
         bind: "127.0.0.1".into(),
         backups: None,
+        recordings: None,
         browser: true,
         single: false,
         words: vec![],
@@ -75,6 +80,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Res<Option<Opts>> {
             "--http" => o.http = value()?.parse().map_err(|_| "--http must be a port number")?,
             "--bind" => o.bind = value()?,
             "--backups" => o.backups = Some(value()?.into()),
+            "--recordings" => o.recordings = Some(value()?.into()),
             "--no-browser" => o.browser = false,
             "--single" => o.single = true,
             "-h" | "--help" => {
@@ -165,13 +171,14 @@ fn save(file: &str, data: &[u8]) -> Res<()> {
 fn serve(o: Opts) -> Res<()> {
     let http = tiny_http::Server::http((o.bind.as_str(), o.http))
         .map_err(|e| format!("can't use web port {}: {e}\nIs this program already running?", o.http))?;
-    let backups = o.backups.clone().unwrap_or_else(|| {
-        std::env::current_exe().ok().as_deref().and_then(Path::parent).unwrap_or(Path::new(".")).join("backups")
-    });
+    let here = std::env::current_exe().ok().as_deref().and_then(Path::parent).unwrap_or(Path::new(".")).to_path_buf();
+    let backups = o.backups.clone().unwrap_or_else(|| here.join("backups"));
+    let recordings = o.recordings.clone().unwrap_or_else(|| here.join("recordings"));
     let mut sa = connect(&o)?;
-    println!("Connected: {} at GPIB {} via {}", sa.model()?, o.addr, sa.port_name());
+    let model = sa.model()?;
+    println!("Connected: {model} at GPIB {} via {}", o.addr, sa.port_name());
     sa.local()?;
-    let app = server::App::new(sa, backups);
+    let app = server::App::new(sa, backups, history::History::new(recordings, model));
 
     // Ctrl+C or closing the window: stop any calibration step and free the front panel.
     let on_exit = app.clone();
@@ -240,8 +247,8 @@ mod tests {
 
     #[test]
     fn arguments() {
-        let o = parse("-a 5 --port COM3 trace x.csv --single").unwrap().unwrap();
-        assert_eq!((o.addr, o.port.as_deref(), o.single), (5, Some("COM3"), true));
+        let o = parse("-a 5 --port COM3 --recordings r trace x.csv --single").unwrap().unwrap();
+        assert_eq!((o.addr, o.port.as_deref(), o.single, o.recordings), (5, Some("COM3"), true, Some("r".into())));
         assert_eq!(o.words, ["trace", "x.csv"]);
         for bad in ["--addr", "--addr 31", "--http x", "--wat"] {
             assert!(parse(bad).is_err(), "{bad}");

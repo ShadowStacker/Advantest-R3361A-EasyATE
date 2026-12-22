@@ -11,8 +11,8 @@ pub const POINTS: usize = 701;
 pub const TOP: f64 = 400.0;
 
 const DB_PER_DIV: [f64; 7] = [10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1];
-const UNITS: [&str; 7] = ["dBm", "dBmV", "dBuV", "dBuV emf", "dBpW", "dB", "V"];
-const DETECTORS: [(&str, &str); 4] = [("normal", "DTN"), ("posi", "DTP"), ("nega", "DTG"), ("sample", "DTS")];
+pub const UNITS: [&str; 7] = ["dBm", "dBmV", "dBuV", "dBuV emf", "dBpW", "dB", "V"];
+pub const DETECTORS: [(&str, &str); 4] = [("normal", "DTN"), ("posi", "DTP"), ("nega", "DTG"), ("sample", "DTS")];
 /// SPM? reply -> name and the code that selects it. Only LINEAR accepts every frequency change; the
 /// analyzer silently ignores CF/SP/FA/FB in FULL and SP in LOG and ZERO.
 const SPAN_MODES: [(&str, &str); 4] = [("linear", "LS"), ("full", "FS"), ("log", "LG"), ("zero", "ZS")];
@@ -215,12 +215,27 @@ impl Scale {
     }
 }
 
+/// Settings that belong to a record of a trace, although its numbers can be read without them.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Details {
+    pub rbw: f64,
+    pub vbw: f64,
+    pub sweep: f64,
+    pub att: f64,
+    pub detector: &'static str,
+}
+
 /// One look at the screen.
 pub struct Look {
     pub scale: Scale,
     pub counts: Vec<u16>,
     /// False while the trace may still hold points from before the last change.
     pub fresh: bool,
+    /// There was time for a whole sweep since the last look that was both this and fresh. With a slow
+    /// sweep, most looks show the same one, a little further on.
+    pub whole: bool,
+    /// The analyzer has reported the end of this sweep. That's only so after `single_sweep`.
+    pub done: bool,
 }
 
 /// How long the analyzer must be left alone until every point of the trace is right, from its first answer
@@ -228,6 +243,9 @@ pub struct Look {
 pub fn settle_time(sweep: f64) -> Duration {
     Duration::try_from_secs_f64(0.8 + 2.2 * sweep).unwrap_or(Duration::ZERO)
 }
+
+/// Time the analyzer needs from one sweep to the next, in seconds.
+const BREAK: f64 = 0.05;
 
 /// Commands that don't change what the trace shows. `FR` is not one of them: the first sweep after a
 /// single one starts with wrong frequencies too.
@@ -243,6 +261,10 @@ pub struct R3361 {
     /// How long the analyzer was left alone since the last change. None once the trace has caught up with it.
     settling: Option<Duration>,
     idle_since: Instant,
+    /// How long the analyzer was left alone since the last whole sweep that was read.
+    swept: Duration,
+    /// When they were read, until something is sent that could change them.
+    details: Option<(Instant, Details)>,
     /// A command may still be keeping the analyzer busy: up to 0.7 s for a change of scale. It answers when it's done.
     busy: bool,
     /// The last trace, or the first change after it.
@@ -268,7 +290,7 @@ impl R3361 {
     pub fn new(bus: Box<dyn Bus>, addr: u8) -> Res<Self> {
         let now = Instant::now();
         let mut sa = Self {
-            bus, addr, scale: None, settling: None, idle_since: now, busy: false, waiting_since: now, sweep: 0.0,
+            bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
             last_status: 0, console: Arc::default(), source: Source::App,
         };
         sa.init_replies()?;
@@ -303,7 +325,7 @@ impl R3361 {
             sa.bus.write(s)
         }, |()| None);
         if !harmless {
-            (self.settling, self.busy) = (Some(Duration::ZERO), true);
+            (self.settling, self.busy, self.details) = (Some(Duration::ZERO), true, None);
         }
         sent
     }
@@ -311,8 +333,10 @@ impl R3361 {
     /// Do some I/O and record it for the terminal window.
     fn logged<T>(&mut self, tx: &str, io: impl FnOnce(&mut Self) -> Res<T>, show: impl FnOnce(&T) -> Option<String>) -> Res<T> {
         let t = Instant::now();
+        let idle = t - self.idle_since;
+        self.swept = self.swept.saturating_add(idle);
         if let Some(rest) = &mut self.settling {
-            *rest += t - self.idle_since;
+            *rest += idle;
         }
         let res = io(self);
         self.idle_since = Instant::now();
@@ -379,9 +403,10 @@ impl R3361 {
 
     pub fn settings(&mut self) -> Res<Settings> {
         let model = self.model()?;
-        self.sweep = self.num("SW?")?;
+        self.details = None;
+        let details = self.details()?;
         Ok(Settings {
-            sweep: self.sweep,
+            sweep: details.sweep,
             generator: if model.starts_with("R3361") { Some((self.num("TGL?")?, self.flag("TG?")?)) } else { None },
             model,
             center: self.num("CF?")?,
@@ -393,14 +418,14 @@ impl R3361 {
             dbdiv: self.dbdiv()?,
             ndiv: self.divisions()?,
             unit: lookup(&UNITS, self.int("UN?")?),
-            rbw: self.num("RB?")?,
-            vbw: self.num("VB?")?,
-            att: self.num("AT?")?,
+            rbw: details.rbw,
+            vbw: details.vbw,
+            att: details.att,
             rbw_auto: self.flag("BA?")?,
             vbw_auto: self.flag("VA?")?,
             sweep_auto: self.flag("AS?")?,
             att_auto: self.flag("AA?")?,
-            detector: lookup(&DETECTORS.map(|d| d.0), self.int("DM?")?),
+            detector: details.detector,
             trigger: self.trigger()?,
             cal: self.flag("CL?")?,
         })
@@ -457,6 +482,11 @@ impl R3361 {
         }
         if s.trigger == "single" { self.cmd("SI")? } else { self.free_run()? }
         self.cal_signal(s.cal)
+    }
+
+    /// Whether the analyzer makes one sweep after the other. Otherwise, it waits for something.
+    pub fn sweeps(&mut self) -> Res<bool> {
+        Ok(matches!(self.trigger()?, "free run" | "line"))
     }
 
     fn trigger(&mut self) -> Res<&'static str> {
@@ -576,7 +606,7 @@ impl R3361 {
             if let Some(st) = self.status()? {
                 self.last_status |= st; // keep UNCAL etc. seen during the sweep
                 if st & status::SWEEP_DONE != 0 {
-                    self.settling = None;
+                    (self.settling, self.swept) = (None, Duration::MAX);
                     return Ok(true);
                 }
             }
@@ -620,17 +650,39 @@ impl R3361 {
     pub fn patience(&mut self) -> Duration {
         let settles = self.settles_in();
         let (wait, at_most) = if self.settling.is_some() { (settles, 1.5) } else {
-            let sweep = Duration::try_from_secs_f64(self.sweep + 0.05).unwrap_or(Duration::ZERO);
-            (sweep.saturating_sub(self.idle_since.elapsed()), 0.5)
+            // a slow sweep is read in parts of about 0.5 s, the last one just as it ends
+            let sweep = self.one_sweep();
+            let part = sweep.div_f64((sweep.as_secs_f64() / 0.5).round().max(1.0));
+            (part.saturating_sub(self.idle_since.elapsed()), 0.8)
         };
         wait.min(Duration::from_secs_f64(at_most).saturating_sub(self.waiting_since.elapsed()))
+    }
+
+    fn one_sweep(&self) -> Duration {
+        Duration::try_from_secs_f64(self.sweep + BREAK).unwrap_or(Duration::ZERO)
+    }
+
+    /// What `Details` says about the trace that was just read.
+    pub fn details(&mut self) -> Res<Details> {
+        // someone may have used the analyzer's own keys
+        if let Some((_, d)) = self.details.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(5)) {
+            return Ok(d.clone());
+        }
+        let d = Details { rbw: self.num("RB?")?, vbw: self.num("VB?")?, sweep: self.num("SW?")?, att: self.num("AT?")?, detector: self.detector()? };
+        self.sweep = d.sweep;
+        self.details = Some((Instant::now(), d.clone()));
+        Ok(d)
+    }
+
+    fn detector(&mut self) -> Res<&'static str> {
+        Ok(lookup(&DETECTORS.map(|d| d.0), self.int("DM?")?))
     }
 
     /// Read a trace with its scale while the analyzer keeps sweeping, for the live view.
     pub fn look(&mut self, which: &str) -> Res<Look> {
         let scale = self.scale()?;
         if self.scale.as_ref().is_some_and(|last| *last != scale) {
-            self.settling = Some(Duration::ZERO); // changed with the analyzer's own keys
+            (self.settling, self.details) = (Some(Duration::ZERO), None); // changed with the analyzer's own keys
         }
         if let Some(rest) = self.settling {
             self.sweep = self.num("SW?")?;
@@ -639,10 +691,14 @@ impl R3361 {
                 self.settling = None;
             }
         }
+        let (fresh, whole, done) = (self.settling.is_none(), self.swept >= self.one_sweep(), self.swept == Duration::MAX);
         let counts = self.trace_counts(which)?;
         self.scale = Some(scale.clone());
         self.waiting_since = Instant::now();
-        Ok(Look { scale, counts, fresh: self.settling.is_none() })
+        if fresh && whole && which == "A" {
+            self.swept = Duration::ZERO;
+        }
+        Ok(Look { scale, counts, fresh, whole, done })
     }
 
     /// Wait for a trace that's entirely from the present settings, while the analyzer keeps sweeping.

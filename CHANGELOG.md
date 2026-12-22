@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+- **Waterfall** (press **W**): every sweep is a line of color below the plot, so you see when signals come and go. Scroll back, click a moment to see it in the plot, or play it again
+- **Recording:** keeps every sweep in a file, for a minute or a whole night, even with the page closed. Open a recording to look around in it and play it back. The last 40 minutes can also be saved afterwards
+- Saved pictures include the waterfall if it's open, and its lines can be saved as CSV
+- Names of saved pictures and CSV files now have the local time
+
+Fixed:
+
+- While a dialog was open, keys still worked on the page behind it
+
 ## 1.2.0
 
 - **New layout:** all settings in two compact rows, everything else in menus, and far more room for the plot. Explore, Learn and the calibration wizard open at the side

@@ -6,7 +6,7 @@
 
 Connect an antenna to INPUT, click **Explore** at the right edge of the page (or press **E**) and pick a band. A piece of wire is enough for strong stations. AM and shortwave need a long one.
 
-- **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark.
+- **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark. The [waterfall](WATERFALL.md) (press **W**) shows when they were.
 - **Found so far** lists what stands at least 10 dB above the noise.
 - Something much wider than a channel is marked "interference?". Chargers, LED lamps and solar inverters are common causes.
 - Band names and channels follow the **US band plan**. Elsewhere, the frequencies are still right but some names won't be.

@@ -6,7 +6,8 @@ let S = {};                 // last settings
 let T = null;               // last trace {start, stop, ref, dbdiv, ndiv, unit, levels}
 let running = true;
 let keysOut = false;        // someone is using the analyzer's own keys: they're locked while we talk to it, so keep quiet
-const live = () => running && !keysOut;
+let past = null;            // set while the plot shows a moment of the past, see waterfall.js. S and T are from then
+const polling = () => running && !keysOut, live = () => polling() && !past;
 const maxHz = () => /D$/.test(S.model || "") ? 3.6e9 : 2.6e9;
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -63,28 +64,31 @@ async function readSettings() {
   try {
     const j = await api("/api/settings");
     if (j.busy) return;
-    const before = S.trigger; S = j; S.at = performance.now(); showGuard(j.guard); fill(); if (T) draw();
+    const before = (past?.S ?? S).trigger; j.at = performance.now();
+    if (past) past.S = j; else S = j;
+    showGuard(j.guard); fill(); if (T) draw();
     // someone switched it with the analyzer's keys or a command: nothing moves until the next sweep is asked for
-    if (S.trigger === "single" && before && before !== "single" && running) { setRunning(false); log("The analyzer is in single sweep. Click Run for a live picture."); }
+    if (j.trigger === "single" && before && before !== "single" && running) { setRunning(false); log("The analyzer is in single sweep. Click Run for a live picture."); }
     $("conn").textContent = `${S.model} · GPIB ${S.addr}`; $("conn").className = "ok"; $("conn").title = "Connected through " + S.port;
   } catch (e) { $("conn").textContent = "not connected"; $("conn").className = "bad"; log(e.message, true); }
 }
 async function set(name, value) {
   try {
-    if (S.explore?.listening && ["span", "start", "stop"].includes(name)) await stopListen();
+    leavePast(); if (S.explore?.listening && ["span", "start", "stop"].includes(name)) await stopListen();
     const r = await api("/api/set", { name, value });
     if (r.busy) return log("Busy: wait for the calibration step to finish.", true);
     log(`${LABEL[name] || name} → ${typeof value === "number" && SHOW[name] ? SHOW[name](value) : value}`); resetHold(); await refreshSettings();
   } catch (e) { log(e.message, true); await refreshSettings(); }
 }
 async function act(name, arg) {
+  leavePast();
   try {
     const r = await api("/api/action", { name, arg });
     if (r.busy) { log("Busy: wait for the calibration step to finish.", true); return; }
     await refreshSettings(); return r;
   } catch (e) { log(e.message, true); }
 }
-setInterval(() => live() && refreshSettings(), 4000);
+setInterval(() => polling() && refreshSettings(), 4000);
 
 // ---------- settings strip ----------
 const SHOW = { center: fmtF, span: fmtF, start: fmtF, stop: fmtF, rbw: fmtF, vbw: fmtF, sweep: fmtT, ref: v => fmtL(v, S.unit), att: v => v + " dB", tg: v => fmtL(v, "dBm", 0) };
@@ -125,6 +129,7 @@ function stepSetting(name, d) {
 // Send a typed or stepped value. There's nothing to see below 0 Hz or above the top, so a range that would reach there
 // is made to fit: a new center makes the span smaller, a new span moves the center.
 function apply(name, v) {
+  leavePast();
   const top = maxHz(), { center, span, start, stop } = S;
   let c = center, s = span;
   if (name === "center" && v > 0 && v < top) { c = v; s = Math.min(span, 2 * v, 2 * (top - v)); }
@@ -161,10 +166,15 @@ function showHint(text = HINT) { $("hint").textContent = text; }
 showHint();
 
 // ---------- running and pausing ----------
-function setRunning(on) { running = on; $("run").textContent = on ? "Pause" : "Run"; $("fps").textContent = on ? "" : "paused"; }
-async function toggleRun() { setRunning(!running); if (running) { log(""); await act("continuous"); sendView(); } }
+const RUN_TIP = $("run").title;
+function showRun() { $("run").textContent = past ? "Back to live" : running ? "Pause" : "Run"; $("run").title = past ? "Show what the analyzer sees now (Esc)" : RUN_TIP; }
+function setRunning(on) {
+  running = on; showRun(); $("fps").textContent = on ? "" : "paused";
+  recordings({ do: on ? "run" : "pause" }).catch(() => {});   // while recording, the program reads the analyzer itself
+}
+async function toggleRun() { if (past) return backToLive(); setRunning(!running); if (running) { log(""); await act("continuous"); sendView(); } }
 async function singleSweep() {
-  setRunning(false); log("Single sweep…"); await sendView(true);
+  leavePast(); setRunning(false); log("Single sweep…"); await sendView(true);
   const r = await act("single"); await grab(); log(r?.done ? "Single sweep done." : "The sweep didn't finish in time.", !r?.done);
 }
 $("run").onclick = toggleRun; $("single").onclick = singleSweep;
@@ -172,7 +182,7 @@ $("run").onclick = toggleRun; $("single").onclick = singleSweep;
 // ---------- saving files ----------
 function download(blob, ext) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `easyate-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.${ext}`; a.click();
+  const now = new Date(); a.download = `easyate-${new Date(now - now.getTimezoneOffset() * 6e4).toISOString().replace(/[:.]/g, "-").slice(0, 19)}.${ext}`; a.click();
 }
 
 // ---------- EEPROM backup ----------
@@ -198,11 +208,11 @@ $("eeprom").onclick = backupEeprom;
 // ---------- input protection ----------
 function showGuard(g) {
   if (!g) return;
-  const limit = Math.min(25, (S.att ?? 10) - 5);
+  const { att } = past?.S ?? S, limit = Math.min(25, (att ?? 10) - 5);
   $("prot").className = g.tx ? "tx" : g.on ? "" : "off";
   $("prot").textContent = g.tx ? "Transmitter mode" : g.on ? "Input protected" : "Protection off";
   $("gstat").textContent = g.tx ? `Transmitter mode: the attenuator stays at ${g.floor} dB or more. Connect the external attenuator to INPUT first, then the radio.`
-    : g.on ? `The guard is on. At ${S.att ?? "?"} dB attenuation, keep INPUT below about ${plus(limit)} dBm.`
+    : g.on ? `The guard is on. At ${att ?? "?"} dB attenuation, keep INPUT below about ${plus(limit)} dBm.`
     : "The guard is OFF. Nothing stops the attenuator from being set too low.";
   $("guardbtn").textContent = g.on ? "Turn guard off" : "Turn guard on";
   $("guardbtn").disabled = g.tx; $("guardbtn").dataset.on = g.on ? "1" : "";

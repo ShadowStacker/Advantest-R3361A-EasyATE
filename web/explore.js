@@ -27,11 +27,11 @@ const BANDS = [
   { id: "cell", name: "Cell towers", lo: 600e6, hi: 900e6, rbw: 300e3, about: "4G and 5G downlinks. Often the strongest signals in town.",
     see: "Flat-topped blocks 5–20 MHz wide, for example at 617–652, 728–768 and 869–894 MHz." },
   { id: "ism", name: "LoRa / Meshtastic", lo: 902e6, hi: 928e6, rbw: 100e3, about: "Mesh nodes, smart meters and other gadgets share this band.",
-    see: "Bursts at changing frequencies. Meshtastic's US default sits at 906.875 MHz, 250 kHz wide. Give it a few minutes." },
+    see: "Bursts at changing frequencies. The waterfall (W) shows them one by one: give it a few minutes. Meshtastic's US default sits at 906.875 MHz, 250 kHz wide." },
   { id: "adsb", name: "Aircraft beacons", lo: 1085e6, hi: 1095e6, rbw: 1e6, about: "Planes report their position on 1090 MHz.",
     see: "A hump at 1090 MHz that builds up slowly from very short pulses." },
   { id: "wifi", name: "Wi-Fi / Bluetooth", lo: 2400e6, hi: 2500e6, rbw: 300e3, about: "Wi-Fi, Bluetooth, and your microwave oven.",
-    see: "Humps 20 MHz wide near 2412, 2437 and 2462 MHz. Run the microwave and look again." },
+    see: "Humps 20 MHz wide near 2412, 2437 and 2462 MHz. In the waterfall (W), Bluetooth is a scatter of dots. Run the microwave and look again." },
 ];
 const ALLOC = [
   [0.53, 1.7, "AM radio"], [3.5, 4, "80 m ham"], [5.9, 6.2, "Shortwave"], [7, 7.3, "40 m ham"], [9.4, 9.9, "Shortwave"], [11.6, 12.1, "Shortwave"], [14, 14.35, "20 m ham"], [21, 21.45, "15 m ham"], [26.965, 27.405, "CB"], [28, 29.7, "10 m ham"],
@@ -132,7 +132,7 @@ function renderFound() {
   box.innerHTML = found.map(s => `<button class="sig ${tuned && Math.abs(tuned.from - s.f) < 1 ? "on" : ""}" data-f="${s.f}"><b>${rough(band) ? "≈ " : ""}${fmtF(s.f)}</b><span>${odd(s) ? fmtF(+s.width.toPrecision(2)) + " wide: interference?" : (s.wide && !band.full ? fmtF(+s.width.toPrecision(2)) + " wide · " : "") + (band.full ? namesNear(s.f) : nameOf(s.f, s.wide))}</span><i>${fmtL(s.level, "dBm", 0)}</i>${listenable(s.f) && !s.wide ? "<em>▶ Listen</em>" : "<em></em>"}</button>`).join("");
 }
 setInterval(() => {
-  if (!panelOpen("ex") || !band || !hold || !T || T.stop <= T.start || S.explore?.listening) return;
+  if (past || !panelOpen("ex") || !band || !hold || !T || T.stop <= T.start || S.explore?.listening) return;
   const next = findSignals(hold, T.start, T.stop, band, S.rbw || 0).sort((a, b) => a.f - b.f), key = l => l.map(s => s.f + ":" + Math.round(s.level)).join();
   if (key(next) !== key(found) && !$("ex-found")?.matches(":active")) { found = next; renderFound(); draw(); }
 }, 1000);

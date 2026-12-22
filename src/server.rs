@@ -3,27 +3,29 @@ use crate::calwizard::{lock, CalJob};
 use crate::console::{Console, Source};
 use crate::explore::Explorer;
 use crate::guard::{self, Seen};
+use crate::history::{self, History, Line, Lines};
 use crate::prologix::Res;
 use crate::r3361::{eeprom_report, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tiny_http::{Header, Method, Request, Response};
+use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 10] = [
+const PAGE: [(&str, &str, &str); 11] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
     ("/core.js", "text/javascript", include_str!("../web/core.js")),
     ("/plot.js", "text/javascript", include_str!("../web/plot.js")),
+    ("/waterfall.js", "text/javascript", include_str!("../web/waterfall.js")),
     ("/terminal.js", "text/javascript", include_str!("../web/terminal.js")),
     ("/explore.js", "text/javascript", include_str!("../web/explore.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
@@ -32,7 +34,8 @@ const PAGE: [(&str, &str, &str); 10] = [
 ];
 const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
 
-type Reply = Response<std::io::Cursor<Vec<u8>>>;
+/// JSON with its status code.
+type Answer = (Value, u16);
 
 pub struct App {
     pub sa: Arc<Mutex<R3361>>,
@@ -46,6 +49,7 @@ pub struct App {
     console: Arc<Console>,
     guard: Mutex<GuardState>,
     explorer: Mutex<Explorer>,
+    history: Mutex<History>,
     /// When a page last asked for a single setting because someone is using the analyzer's own keys.
     glanced: Mutex<Option<Instant>>,
     /// The last answer of each kind and when it was ready, for `share`.
@@ -78,13 +82,14 @@ impl GuardState {
 }
 
 impl App {
-    pub fn new(sa: R3361, backups: PathBuf) -> Arc<Self> {
+    pub fn new(sa: R3361, backups: PathBuf, history: History) -> Arc<Self> {
         let console = sa.console.clone();
         let sa = Arc::new(Mutex::new(sa));
         Arc::new(Self {
             console,
             guard: Mutex::new(GuardState { on: true, tx: false, alarm: None, strong_since: None }),
             explorer: Mutex::default(),
+            history: Mutex::new(history),
             glanced: Mutex::default(),
             answers: Mutex::default(),
             cal: CalJob::new(sa.clone()),
@@ -107,14 +112,14 @@ impl App {
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         let reply = match req.method() {
             Method::Get => self.get(path, query),
-            Method::Post if from_other_site(&req) => json_reply(json!({"error": "request from another website refused"}), 403),
+            Method::Post if from_other_site(&req) => json_reply((json!({"error": "request from another website refused"}), 403)),
             Method::Post => {
                 let mut body = String::new();
                 let read = req.as_reader().take(1 << 20).read_to_string(&mut body);
                 let body = if body.trim().is_empty() { "{}" } else { &body };
                 match (read, serde_json::from_str(body)) {
                     (Ok(_), Ok(data)) => self.post(path, &data),
-                    _ => json_reply(json!({"error": "bad json"}), 400),
+                    _ => json_reply((json!({"error": "bad json"}), 400)),
                 }
             }
             _ => not_found(),
@@ -122,13 +127,11 @@ impl App {
         let _ = req.respond(reply); // fails only if the browser went away
     }
 
-    fn get(&self, path: &str, query: &str) -> Reply {
+    fn get(&self, path: &str, query: &str) -> ResponseBox {
+        let arg = |name: &str| query.split('&').find_map(|kv| kv.split_once('=').filter(|kv| kv.0 == name)).map(|kv| kv.1);
+        let num = |name: &str| arg(name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
         match path {
-            // the analyzer locks its keys while it's being talked to, so every open page has to wait
-            "/api/settings" | "/api/trace" if lock(&self.glanced).is_some_and(|t| t.elapsed() < Duration::from_secs(2)) => {
-                json_reply(json!({"busy": "Paused: the analyzer's own keys are being used."}), 200)
-            }
-            "/api/settings" => self.share("settings", |_| Duration::ZERO, |sa| {
+            "/api/settings" => json_reply(self.share("settings", |_| Duration::ZERO, |sa| {
                 self.hold_attenuator(sa)?;
                 let mut m = obj(json!({"version": env!("CARGO_PKG_VERSION"), "addr": sa.addr(), "port": sa.port_name(),
                                        "auto_local": self.auto_local.load(Ordering::Relaxed)}));
@@ -136,53 +139,150 @@ impl App {
                 m.insert("guard".into(), lock(&self.guard).json());
                 m.insert("explore".into(), lock(&self.explorer).json());
                 Ok(m.into())
-            }),
-            "/api/trace" => {
-                let which = query.split('&').find_map(|kv| kv.strip_prefix("which=")).unwrap_or("A");
-                self.share(which, R3361::patience, |sa| {
-                    let look = sa.look(which)?;
-                    self.watch(sa, &look)?;
-                    let (sc, counts) = (look.scale, look.counts);
-                    let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-                    Ok(json!({"start": sc.start, "stop": sc.stop, "ref": sc.reference, "dbdiv": sc.dbdiv,
-                              "ndiv": sc.ndiv, "unit": sc.unit, "levels": sc.levels(&counts), "counts": counts, "t": t, "fresh": look.fresh, "sweep": sa.sweep,
-                              "guard": lock(&self.guard).json()}))
-                })
+            })),
+            "/api/trace" => json_reply(self.trace(arg("which").unwrap_or("A"))),
+            // rows of the waterfall, from memory or from a recording
+            "/api/waterfall" => {
+                let n = num("rows").clamp(0.0, 4000.0) as usize;
+                let unit = arg("unit").map(decode).unwrap_or_default();
+                match self.with_lines(arg("rec"), |lines| history::picture(lines, num("from"), num("step").max(1.0), n, &unit, now())) {
+                    Ok(b) => Response::from_data(b).with_header(header("Content-Type", "application/octet-stream")).boxed(),
+                    Err(e) => json_reply((json!({"error": e}), 404)),
+                }
             }
+            // what one of its rows shows, as a trace, and when the next lines before and after it are. With `f`,
+            // only the line that has the strongest signal there
+            "/api/line" => {
+                let (from, step) = (num("from"), num("step").max(1.0));
+                let line = self.with_lines(arg("rec"), |lines| {
+                    let one = if arg("f").is_some() { history::strongest(lines, from, step, num("f"), num("reach"))? } else { None };
+                    let from = one.as_ref().map_or(from, |l| l.t);
+                    let row = if one.is_some() { one } else { history::rows(lines, from, step, 1)?.remove(0) };
+                    let mut res = row.as_ref().map_or(json!({}), Line::json);
+                    res["prev"] = json!(history::around(lines, from)?[0]);
+                    res["next"] = json!(history::around(lines, row.map_or(from, |l| l.t + 0.5))?[1]);
+                    Ok(res)
+                });
+                json_reply(line.map_or_else(|e| (json!({"error": e}), 404), |v| (v, 200)))
+            }
+            "/api/recordings" => json_reply((lock(&self.history).list(), 200)),
+            "/api/recording" => json_reply((lock(&self.history).status(), 200)),
             // for while someone uses the analyzer's own keys: one setting, with as little traffic as possible
             "/api/glance" => {
-                let name = query.strip_prefix("name=").unwrap_or("");
+                let name = arg("name").unwrap_or("");
                 *lock(&self.glanced) = Some(Instant::now());
-                self.with_analyzer(Source::Poll, |sa| {
+                json_reply(self.with_analyzer(Source::Poll, |sa| {
                     if name == "att" {
                         self.hold_attenuator(sa)?;
                     }
                     Ok(json!({name: sa.glance(name)?}))
-                })
+                }))
             }
-            "/api/console" => {
-                let arg = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k)).and_then(|v| v.parse::<u64>().ok());
-                json_reply(self.console.since(arg("since=").unwrap_or(0), arg("all=") == Some(1)), 200)
-            }
-            "/api/eeprom" => json_reply(lock(&self.eeprom).clone().into(), 200),
+            "/api/console" => json_reply((self.console.since(num("since") as u64, num("all") == 1.0), 200)),
+            "/api/eeprom" => json_reply((lock(&self.eeprom).clone().into(), 200)),
             "/api/cal" => {
                 let mut m = self.cal.status();
                 m.insert("backups".into(), self.list_backups().into());
                 m.insert("eeprom_running".into(), json!(lock(&self.eeprom)["state"] == "running"));
-                json_reply(m.into(), 200)
+                json_reply((m.into(), 200))
             }
             _ => match PAGE.iter().find(|p| p.0 == path) {
                 Some((_, kind, text)) => Response::from_data(*text)
                     .with_header(header("Content-Type", &format!("{kind}; charset=utf-8")))
-                    .with_header(header("Cache-Control", "no-cache")), // so that an update shows at once
-                None => path.strip_prefix("/backups/").map_or_else(not_found, |n| self.backup_file(n)),
+                    .with_header(header("Cache-Control", "no-cache")).boxed(), // so that an update shows at once
+                None => {
+                    let backup = path.strip_prefix("/backups/").filter(|n| is_backup(n, &[".bin", ".json"])).map(|n| self.backups.join(n));
+                    let file = backup.or_else(|| lock(&self.history).path(&decode(path.strip_prefix("/recordings/")?)).ok());
+                    file.and_then(|f| send(&f)).unwrap_or_else(not_found)
+                }
             },
         }
     }
 
-    fn post(self: &Arc<Self>, path: &str, data: &Value) -> Reply {
+    /// The live trace. It also goes into the history.
+    fn trace(&self, which: &str) -> Answer {
+        self.share(which, R3361::patience, |sa| {
+            let look = sa.look(which)?;
+            self.watch(sa, &look)?;
+            let t = now();
+            // in zero span, there's nothing to draw a line of
+            if which == "A" && look.fresh && look.whole && look.scale.stop > look.scale.start {
+                let line = Line { t, scale: look.scale.clone(), details: sa.details()?, counts: look.counts.clone() };
+                // The same picture again is still the same sweep: the analyzer stands still. But if the noise is
+                // below the bottom line, all sweeps look the same, and only the analyzer knows.
+                let again = lock(&self.history).repeats(&line);
+                if !again || look.done || line.quiet() && sa.sweeps()? {
+                    lock(&self.history).push(line);
+                }
+            }
+            let sc = look.scale;
+            Ok(json!({"start": sc.start, "stop": sc.stop, "ref": sc.reference, "dbdiv": sc.dbdiv,
+                      "ndiv": sc.ndiv, "unit": sc.unit, "levels": sc.levels(&look.counts), "counts": look.counts, "t": t, "fresh": look.fresh, "sweep": sa.sweep,
+                      "guard": lock(&self.guard).json(), "rec": lock(&self.history).status()}))
+        })
+    }
+
+    /// The traces of a recording, or else the last ones: from memory, or from the running recording if
+    /// that has more.
+    fn with_lines<T>(&self, rec: Option<&str>, f: impl FnOnce(&mut dyn Lines) -> Res<T>) -> Res<T> {
+        let mut h = lock(&self.history);
+        match rec.map(decode).filter(|r| !r.is_empty()).or_else(|| h.longer().map(String::from)) {
+            Some(name) => {
+                let mut tape = h.open(&name)?;
+                drop(h);
+                f(&mut tape)
+            }
+            None => f(&mut h.ring),
+        }
+    }
+
+    fn recordings(self: &Arc<Self>, data: &Value) -> Res<Value> {
+        let mut h = lock(&self.history);
+        let name = text(data, "name");
+        let mut res = json!({});
+        match text(data, "do")? {
+            "start" if h.recording().is_none() => {
+                h.start(now())?;
+                let (app, name) = (self.clone(), h.recording().map(String::from));
+                std::thread::spawn(move || app.feed(name));
+            }
+            "start" => {}
+            "stop" => h.stop(),
+            "save" => res = json!({"name": h.save()?}),
+            "rename" => res = json!({"name": h.rename(name?, text(data, "to")?)?}),
+            "delete" => h.delete(name?)?,
+            "pause" => h.paused = true,
+            "run" => h.paused = false,
+            other => return Err(format!("unknown request {other}")),
+        }
+        res["rec"] = h.status();
+        Ok(res)
+    }
+
+    /// While recording, read traces no matter whether a page does: it may be closed, or slowed down in the
+    /// background. Open pages get the same readings, so this doesn't make them slower.
+    fn feed(&self, name: Option<String>) {
+        loop {
+            let paused = {
+                let h = lock(&self.history);
+                if h.recording() != name.as_deref() {
+                    return;
+                }
+                h.paused
+            };
+            let res = if paused { json!({}) } else { self.trace("A").0 };
+            if res["levels"].is_null() {
+                sleep(Duration::from_millis(if res["error"].is_null() { 500 } else { 3000 }));
+            }
+        }
+    }
+
+    fn post(self: &Arc<Self>, path: &str, data: &Value) -> ResponseBox {
+        if path == "/api/recordings" {
+            return json_reply(self.recordings(data).map_or_else(|e| (json!({"error": e}), 409), |v| (v, 200)));
+        }
         *lock(&self.glanced) = None;
-        match path {
+        json_reply(match path {
             "/api/cal/run" => {
                 let step = data["step"].as_str().unwrap_or("");
                 let eeprom = lock(&self.eeprom);
@@ -194,17 +294,17 @@ impl App {
                     self.cal.run(step)
                 };
                 match started {
-                    Ok(()) => json_reply(json!({"started": step}), 200),
-                    Err(e) => json_reply(json!({"error": e}), 409),
+                    Ok(()) => (json!({"started": step}), 200),
+                    Err(e) => (json!({"error": e}), 409),
                 }
             }
             "/api/cal/stop" => {
                 self.cal.stop();
-                json_reply(json!({}), 200)
+                (json!({}), 200)
             }
             "/api/cal/reset" => {
                 self.cal.reset();
-                json_reply(json!({}), 200)
+                (json!({}), 200)
             }
             "/api/set" => self.with_analyzer(Source::App, |sa| {
                 let (name, v) = (text(data, "name")?, parse_val(&data["value"])?);
@@ -229,14 +329,18 @@ impl App {
                 self.hold_attenuator(sa)?;
                 Ok(json!({"reply": reply}))
             }),
-            _ => not_found(),
-        }
+            _ => return not_found(),
+        })
     }
 
     /// Read something for the live view. Several open pages share one reading: a request that had to wait
     /// while the same thing was being read gets that answer, so every page is as fast as a single one.
     /// `patience`: how long to wait before reading. Commands don't wait for that.
-    fn share(&self, what: &str, patience: impl Fn(&mut R3361) -> Duration, f: impl FnOnce(&mut R3361) -> Res<Value>) -> Reply {
+    fn share(&self, what: &str, patience: impl Fn(&mut R3361) -> Duration, f: impl FnOnce(&mut R3361) -> Res<Value>) -> Answer {
+        // the analyzer locks its keys while it's being talked to
+        if lock(&self.glanced).is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+            return (json!({"busy": "Paused: the analyzer's own keys are being used."}), 200);
+        }
         let asked = Instant::now();
         let ready = || lock(&self.answers).get(what).filter(|(at, _)| *at > asked).map(|(_, v)| v.clone());
         self.run(Source::Poll, ready, patience, |sa| {
@@ -247,21 +351,21 @@ impl App {
     }
 
     /// Run `f` with exclusive use of the analyzer, unless a calibration step has it.
-    fn with_analyzer(&self, source: Source, f: impl FnOnce(&mut R3361) -> Res<Value>) -> Reply {
+    fn with_analyzer(&self, source: Source, f: impl FnOnce(&mut R3361) -> Res<Value>) -> Answer {
         self.run(source, || None, |_| Duration::ZERO, f)
     }
 
     /// Like `with_analyzer`, but waits as `share` describes, and leaves the analyzer alone if `ready` has
     /// an answer by then.
     fn run(&self, source: Source, ready: impl Fn() -> Option<Value>, patience: impl Fn(&mut R3361) -> Duration,
-           f: impl FnOnce(&mut R3361) -> Res<Value>) -> Reply {
+           f: impl FnOnce(&mut R3361) -> Res<Value>) -> Answer {
         let mut sa = loop {
             if self.cal.running() {
-                return json_reply(json!({"busy": BUSY}), 200);
+                return (json!({"busy": BUSY}), 200);
             }
             let free = self.sa.try_lock();
             if let Some(v) = ready() {
-                return json_reply(v, 200);
+                return (v, 200);
             }
             let wait = match free {
                 Ok(mut sa) => match patience(&mut sa) {
@@ -283,10 +387,10 @@ impl App {
         });
         drop(sa);
         match out {
-            Ok(v) => json_reply(v, 200),
+            Ok(v) => (v, 200),
             Err(e) => {
                 eprintln!("error: {e}");
-                json_reply(json!({"error": e}), 500)
+                (json!({"error": e}), 500)
             }
         }
     }
@@ -532,18 +636,6 @@ impl App {
         };
         files.iter().filter(|p| p.file_name().is_some_and(|n| is_backup(&n.to_string_lossy(), &[".json"]))).filter_map(|p| entry(p)).collect()
     }
-
-    fn backup_file(&self, name: &str) -> Reply {
-        if !is_backup(name, &[".bin", ".json"]) {
-            return not_found();
-        }
-        match fs::read(self.backups.join(name)) {
-            Ok(body) => Response::from_data(body)
-                .with_header(header("Content-Type", "application/octet-stream"))
-                .with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\""))),
-            Err(_) => not_found(),
-        }
-    }
 }
 
 /// Read the whole EEPROM, letting other requests use the analyzer between blocks.
@@ -602,12 +694,39 @@ fn header(k: &str, v: &str) -> Header {
     Header::from_bytes(k, v).expect("valid header")
 }
 
-fn json_reply(v: Value, code: u16) -> Reply {
-    Response::from_data(v.to_string()).with_status_code(code).with_header(header("Content-Type", "application/json"))
+fn json_reply((v, code): Answer) -> ResponseBox {
+    Response::from_data(v.to_string()).with_status_code(code).with_header(header("Content-Type", "application/json")).boxed()
 }
 
-fn not_found() -> Reply {
-    Response::from_string("not found").with_status_code(404)
+fn not_found() -> ResponseBox {
+    Response::from_string("not found").with_status_code(404).boxed()
+}
+
+/// A file for the browser to save. The page's link gives it its name.
+fn send(file: &Path) -> Option<ResponseBox> {
+    let file = File::open(file).ok()?;
+    let len = file.metadata().ok()?.len();
+    let headers = vec![header("Content-Type", "application/octet-stream"), header("Content-Disposition", "attachment")];
+    // not a byte more than announced, even if it's a recording that's still growing
+    Some(Response::new(StatusCode(200), headers, file.take(len), Some(len as usize), None).boxed())
+}
+
+/// Undo what `encodeURIComponent` does to a name.
+fn decode(s: &str) -> String {
+    let mut parts = s.split('%');
+    let mut out = parts.next().unwrap_or("").as_bytes().to_vec();
+    for p in parts {
+        match p.get(..2).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            Some(b) => out.extend(std::iter::once(b).chain(p.bytes().skip(2))),
+            None => out.extend(p.bytes()),
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Time in ms since 1970.
+fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| (d.as_secs_f64() * 1e3).round())
 }
 
 #[cfg(test)]
@@ -621,7 +740,9 @@ mod tests {
         range: (f64, f64),
         trace: Vec<u16>,
         att: f64,
+        sweep: f64,
         single: bool,
+        frozen: bool,
         sent: Vec<String>,
     }
 
@@ -648,7 +769,7 @@ mod tests {
                 "FB?" => s.range.1,
                 "AT?" => s.att,
                 "RB?" => 1e6,
-                "SW?" => 0.05,
+                "SW?" => s.sweep,
                 "DD?" => 1.0,
                 "SPM?" => 3.0,
                 "MF?" => 30e6,
@@ -657,7 +778,13 @@ mod tests {
             }.to_string())
         }
         fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> {
-            Ok(lock(&self.0).trace.iter().flat_map(|c| c.to_be_bytes()).collect())
+            let mut s = lock(&self.0);
+            // no two sweeps are the same, except where the noise is below the bottom line
+            let changes = !s.frozen;
+            if let Some(last) = s.trace.last_mut().filter(|l| changes && **l > 0) {
+                *last = 20 + (*last - 19) % 5;
+            }
+            Ok(s.trace.iter().flat_map(|c| c.to_be_bytes()).collect())
         }
     }
 
@@ -667,9 +794,13 @@ mod tests {
     }
 
     fn app(range: (f64, f64), trace: Vec<u16>) -> (Arc<App>, Arc<Mutex<Screen>>) {
-        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, single: false, sent: vec![] }));
+        app_with_folder(range, trace, PathBuf::new())
+    }
+
+    fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
+        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
-        (App::new(sa, PathBuf::new()), screen)
+        (App::new(sa, PathBuf::new(), History::new(recordings, "R3361A".into())), screen)
     }
 
     fn get(app: &App, path: &str, query: &str) -> Value {
@@ -749,6 +880,100 @@ mod tests {
     }
 
     #[test]
+    fn a_sweep_of_a_quiet_band_is_a_line_as_well() {
+        let (app, screen) = app((9e8, 9.1e8), vec![0; 701]);
+        let more = |n: usize| {
+            let before = lock(&app.history).ring.len();
+            for _ in 0..n { get(&app, "/api/trace", "which=A"); }
+            lock(&app.history).ring.len() - before
+        };
+        let act = |name: &str| app.post("/api/action", &json!({"name": name}));
+        assert_eq!(more(3), 3);
+        // a single sweep is one line, and then the analyzer stands still
+        act("single");
+        assert_eq!(more(4), 1);
+        act("continuous");
+        assert_eq!(more(3), 3);
+        // a picture with noise in it that never changes isn't a new sweep
+        lock(&screen).trace = off_the_top(&[]);
+        assert_eq!(more(2), 2);
+        lock(&screen).frozen = true;
+        assert!(more(3) <= 1);
+    }
+
+    #[test]
+    fn every_sweep_is_one_line_of_the_waterfall() {
+        let (app, screen) = app((0.0, 1e9), off_the_top(&[]));
+        let line = |from: f64, step: f64| get(&app, "/api/line", &format!("from={from}&step={step}"));
+        let start = now();
+        assert!(line(start, 1e5)["next"].is_null());
+        for _ in 0..3 { get(&app, "/api/trace", "which=A"); }
+        assert_eq!(lock(&app.history).ring.len(), 3);
+        // a slow sweep: the live picture shows its progress, but it's a line only once it's through
+        lock(&screen).sweep = 0.8;
+        app.post("/api/action", &json!({"name": "view", "arg": {"center": 5e8, "span": 1e6}}));
+        while get(&app, "/api/trace", "which=A")["fresh"] == false {}
+        let before = (lock(&app.history).ring.len(), Instant::now());
+        for _ in 0..6 { get(&app, "/api/trace", "which=A"); }
+        let lines = lock(&app.history).ring.len() - before.0;
+        assert!(lines >= 2 && lines as f64 <= before.1.elapsed().as_secs_f64() / 0.8, "{lines} lines in {:?}", before.1.elapsed());
+
+        // the page gets what it draws, and the trace behind it
+        let all = line(start, 1e5);
+        assert_eq!((all["levels"].as_array().unwrap().len(), &all["sweep"], &all["prev"], &all["next"]), (701, &json!(0.8), &Value::Null, &Value::Null));
+        let times: Vec<f64> = lock(&app.history).ring.iter().map(|l| l.t).collect();
+        assert_eq!(line(start - 1e4, 1.0), json!({"prev": null, "next": times[0]}));
+        let second = line(times[1], 1.0);
+        assert_eq!((&second["t"], &second["prev"], &second["next"]), (&json!(times[1]), &json!(times[0]), &json!(times[2])));
+        let one = get(&app, "/api/line", &format!("from={start}&step={}&f=5e8&reach=1e6", times[2] - start + 1.0));
+        assert!(times[..3].contains(&one["t"].as_f64().unwrap()) && one["prev"].as_f64() < one["t"].as_f64());
+        let mut b = vec![];
+        app.get("/api/waterfall", &format!("from={start}&step=1000&rows=20")).into_reader().read_to_end(&mut b).unwrap();
+        assert_eq!(b.len(), 24 + 20 * (32 + 2 * 701));
+    }
+
+    #[test]
+    fn a_recording_goes_on_without_a_page() {
+        let folder = std::env::temp_dir().join(format!("easyate-test-{}-server", std::process::id()));
+        let (app, screen) = app_with_folder((0.0, 1e9), off_the_top(&[]), folder.clone());
+        let ask = |v: Value| {
+            let r = app.post("/api/recordings", &v);
+            let code = r.status_code();
+            (code, serde_json::from_reader::<_, Value>(r.into_reader()).unwrap())
+        };
+        let size = || get(&app, "/api/recordings", "")["rec"]["bytes"].as_u64().unwrap();
+        let (_, r) = ask(json!({"do": "start"}));
+        let name = r["rec"]["name"].as_str().unwrap().to_string();
+        sleep(Duration::from_millis(2000));
+        let first = size();
+        assert!(first > 4000, "{first} bytes");
+        // paused, so that the analyzer's own keys work
+        ask(json!({"do": "pause"}));
+        sleep(Duration::from_millis(300));
+        let (then, sent) = (size(), lock(&screen).sent.len());
+        sleep(Duration::from_millis(700));
+        assert_eq!((size(), lock(&screen).sent.len()), (then, sent));
+        ask(json!({"do": "run"}));
+        sleep(Duration::from_millis(1200));
+        assert!(size() > then);
+        assert_eq!(ask(json!({"do": "delete", "name": name})).0, 409);
+        assert!(ask(json!({"do": "stop"})).1["rec"]["on"] == false);
+
+        let list = get(&app, "/api/recordings", "");
+        assert_eq!((list["list"].as_array().unwrap().len(), &list["list"][0]["name"]), (1, &json!(name)));
+        assert_eq!(ask(json!({"do": "rename", "name": name, "to": "Näheres 1%"})).1["name"], "Näheres 1%.easyate");
+        let file = "N%C3%A4heres%201%25.easyate";
+        assert_eq!(app.get(&format!("/recordings/{file}"), "").status_code(), 200);
+        assert!(get(&app, "/api/line", &format!("rec={file}&from=0&step=1e15"))["levels"].is_array());
+        for bad in ["..%2Fsecret", "..%2F..%2Fetc%2Fpasswd", "/etc/passwd", ""] {
+            assert_eq!(app.get(&format!("/recordings/{bad}"), "").status_code(), 404, "{bad}");
+        }
+        assert_eq!(app.get("/api/line", "rec=nope&from=0&step=1").status_code(), 404);
+        assert_eq!(ask(json!({"do": "delete", "name": "Näheres 1%.easyate"})).0, 200);
+        let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
     fn the_page_is_complete() {
         let (app, _) = app((0.0, 1e9), vec![]);
         for p in PAGE {
@@ -785,6 +1010,13 @@ mod tests {
         for bad in ["eeprom-/../../x.bin", "eeprom-..\\x.json", "other.bin", "eeprom-x.exe", "eeprom-%2e%2e/x.bin"] {
             assert!(!is_backup(bad, &[".bin", ".json"]), "{bad}");
         }
+    }
+
+    #[test]
+    fn names_in_addresses() {
+        assert_eq!(decode("Night%20915%20MHz.easyate"), "Night 915 MHz.easyate");
+        assert_eq!(decode("%C3%A4%"), "ä");
+        assert_eq!(decode("50%zz%é"), "50zzé");
     }
 
     #[test]
