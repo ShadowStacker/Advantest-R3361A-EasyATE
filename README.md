@@ -1,7 +1,7 @@
 <h1 align="center">Advantest R3361A EasyATE</h1>
 
 <p align="center"><b>Bring a 1990s spectrum analyzer into the browser.</b><br>
-Live control, guided calibration, input protection and a GPIB terminal for the Advantest R3361A,<br>in one small program for Windows, Linux and macOS.</p>
+Live control, guided calibration, input protection and a GPIB terminal for the Advantest R3361A,<br>in one small program for Windows and Linux.</p>
 
 <p align="center">
 <a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ShadowStacker/Advantest-R3361A-EasyATE?label=download"></a>
@@ -45,9 +45,8 @@ While the page shows a live picture, the analyzer's own keys are locked. Click *
 |---|---|
 | **Windows** 10/11 | Double-click `easyate.exe`. The program isn't signed, so SmartScreen may ask: *More info → Run anyway*. If no adapter is found, install the [FTDI VCP driver](https://ftdichip.com/drivers/vcp-drivers/). |
 | **Linux** | Give yourself access to the port once: `sudo usermod -aG dialout $USER` (`uucp` on Arch), then log out and in. |
-| **macOS** | The program isn't signed. If it's blocked, run `xattr -d com.apple.quarantine easyate`. |
 
-Tested on hardware so far: **Linux only**. The Windows and macOS versions pass the automated tests but haven't been used with an analyzer yet. Reports are welcome.
+Tested on hardware so far: **Linux only**. The Windows version passes the automated tests but hasn't been used with an analyzer yet. Reports are welcome.
 
 > [!WARNING]
 > **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Click **Connect a transmitter…** first, and see [Input protection](docs/INPUT-PROTECTION.md).

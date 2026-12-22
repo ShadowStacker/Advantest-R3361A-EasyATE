@@ -14,6 +14,8 @@ Fixed:
 - Max hold and average no longer pick up a leftover sweep from before a change
 - The page now says that the analyzer's own keys only work while the live view is paused
 
+There are no Mac downloads for now. [1.0.0](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/tag/v1.0.0) still has them.
+
 ## 1.0.0
 
 First public release.
