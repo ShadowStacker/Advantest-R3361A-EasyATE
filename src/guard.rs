@@ -78,11 +78,14 @@ pub fn react(seen: Seen, att: f64) -> Option<Reaction> {
                 },
             })
         }
-        Seen::OffScreen(r) if att < TX_FLOOR => Some(Reaction {
-            danger: false,
-            att: TX_FLOOR,
-            text: format!("A signal runs off the top of the screen, so its real level is unknown (more than {r:+.0} dBm). The attenuator was raised to 30 dB as a precaution."),
-        }),
+        Seen::OffScreen(r) if att < TX_FLOOR => {
+            let top = if r.round() == 0.0 { "0".into() } else { format!("{r:+.0}") };
+            Some(Reaction {
+                danger: false,
+                att: TX_FLOOR,
+                text: format!("A signal runs off the top of the screen, so its real level is unknown (more than {top} dBm). The attenuator was raised to 30 dB as a precaution."),
+            })
+        }
         _ => None,
     }
 }

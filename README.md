@@ -13,11 +13,16 @@ Live control, guided calibration, input protection and a GPIB terminal for the A
 ## What it does
 
 - **Live view.** Traces in your browser, with markers, max hold, averaging, relative (normalized) view, and CSV and PNG export.
+- **Explore.** Pick FM radio, aircraft, weather radio, cell towers, LoRa, Wi-Fi and more. The analyzer sets itself up, and the page names what it finds.
+- **Listen.** Turns the analyzer into a radio, using the AM/FM sound output it already has.
+- **Learn.** Four short lessons on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step.
 - **Calibration wizard.** Runs the analyzer's self-calibration, then checks level, RBW switching, tracking generator and flatness against the factory specs. Each step says what to connect, what you'll see and which keys do the same by hand. You get a pass/fail report.
 - **Input protection.** Tells you which attenuator you need *before* you connect a radio, and keeps the analyzer's attenuator switched in.
 - **Terminal.** Every command and reply, explained in plain words. Type your own, with completion and history.
 - **EEPROM backup.** Saves the factory calibration data, which can't be recreated without lab equipment. Read-only: the program refuses every memory-write command.
 - **Command line** for scripts.
+
+![A lesson on resolution bandwidth, using the analyzer's own test signal](docs/images/learn.jpg)
 
 | Transmitter check | Calibration wizard |
 |---|---|
@@ -33,6 +38,8 @@ Live control, guided calibration, input protection and a GPIB terminal for the A
 1. **Download** the file for your system from [Releases](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest) and unpack it.
 2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** The other way round, it can hang on its splash screen.
 3. **Run `easyate`.** It finds the adapter and opens the control page in your browser.
+
+While the page shows a live picture, the analyzer's own keys are locked. Click **Pause** to use them.
 
 | System | Notes |
 |---|---|
@@ -62,6 +69,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 
 ## Documentation
 
+- [Explore, listen and learn](docs/EXPLORE.md): what to look for, how the sound works, how exact the frequencies are
 - [Calibration guide](docs/CALIBRATION.md): the wizard's steps by hand, with the specs behind them
 - [Input protection](docs/INPUT-PROTECTION.md): limits, attenuator table, what the guard can't do
 - [GPIB notes](docs/GPIB.md): command cheat sheet, trace format, traps, EEPROM layout
@@ -72,7 +80,9 @@ The input guard belongs to the control page. Command-line commands bypass it.
 - Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
 - Guided handheld and ham radio checks: power, harmonics, frequency error
 - Antenna and SWR wizard, using the tracking generator and a return-loss bridge
-- Waterfall, limit lines and one-click band presets
+- Filter, cable and amplifier checks with plain-language results
+- More lessons, and a virtual front panel
+- Waterfall and limit lines
 
 ## Build it yourself
 
@@ -90,6 +100,7 @@ The tests run the calibration wizard against a simulated analyzer, so you don't 
 | `src/prologix.rs` | GPIB adapter |
 | `src/r3361.rs` | Analyzer driver |
 | `src/calwizard.rs` | Calibration steps and limits |
+| `src/explore.rs` | Explore, Listen and lesson setups |
 | `src/guard.rs` | Input protection rules |
 | `src/console.rs` | Traffic log for the terminal |
 | `src/server.rs`, `index.html` | Local web server and the control page |

@@ -1,6 +1,6 @@
 [package]
 name = "easyate"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 repository = "https://github.com/ShadowStacker/Advantest-R3361A-EasyATE"
 description = "Advantest R3361A EasyATE: control and guided calibration for Advantest R3261/R3361 spectrum analyzers over a Prologix GPIB-USB adapter"

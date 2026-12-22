@@ -14,9 +14,12 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 
 ## Traps
 
-- In **full span** (`FS`) the analyzer silently ignores `CF`, `SP`, `FA` and `FB`. Send `LS` (linear span) first. `SPM?` tells you the mode.
+- In **full span** (`FS`) the analyzer silently ignores `CF`, `SP`, `FA` and `FB`, and its CENTER FREQ and FREQ SPAN keys do nothing either. Send `LS` (linear span) first; it brings back the center and span from before full span. `SPM?` tells you the mode.
+- **The sweep doesn't restart when a setting changes.** For up to one more sweep, plus about 0.4 s, the trace still holds points from before the change. On the new scale they mean nothing: an old LO spike can look like a strong signal. To be sure, take a single sweep (`SI`, `S2`, `SR`, then poll for bit 2) or wait 1.25 × sweep time + 0.4 s.
+- **The analyzer's keys are locked while it's in REMOTE**, and every command puts it there. `++loc` frees them. Asking for one setting takes a few ms and doesn't disturb a half-typed number, so a program can watch what someone does on the front panel.
 - **Never send `SM?`.** It switches on *manual sweep* and sweeps stop finishing. `SN` goes back to normal. The query you want is `SWM?`.
 - A signal above the top of the screen reads about 1.5 dB over the reference level, however strong it really is.
+- Over a wide span, the fastest sweep reads frequencies too high: 0.15 MHz over a 21 MHz span at 50 ms, enough to name the wrong FM channel. At 200 ms the error stayed within 0.06 MHz.
 - A full-span sweep shows a tall spike at the far left. That's the analyzer's own LO feedthrough at 0 Hz, widened by the 1 MHz RBW.
 - Codes are matched longest first. If two could run together, put a space between them: `MF LC`, not `MFLC`.
 
@@ -49,6 +52,9 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 | `PS`, `NXP`, `MC` | `MFL?`, `MF?`, `ML?` | peak, next peak, marker→center |
 | `AW AV AB AM` | `TA?` | trace A write / view / blank / max hold |
 | `CLN` / `CLF` | `CL?` | 30 MHz CAL signal on/off |
+| `SAM` / `SFM` | | sound: AM / FM (PHONE jack) |
+| `VX` `VD` `VN` | | sound volume: loud / medium / quiet, about 8 dB apart. Also switches the sound on |
+| `SON` / `SOF` | | sound on / off. Plays while the sweep stands still: zero span, or a marker pause |
 | `IP` | | preset |
 | `S0` / `S1` / `S2` | serial poll | SRQ on / off / clear status |
 | | `TYP?`, `VER?` | model |

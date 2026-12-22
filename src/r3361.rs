@@ -187,6 +187,7 @@ impl Settings {
 }
 
 /// What is needed to convert trace counts to levels.
+#[derive(Clone, PartialEq, Debug)]
 pub struct Scale {
     pub start: f64,
     pub stop: f64,
@@ -208,9 +209,34 @@ impl Scale {
     }
 }
 
+/// One look at the screen.
+pub struct Look {
+    pub scale: Scale,
+    pub counts: Vec<u16>,
+    /// False while the trace may still hold points from before the scale changed.
+    pub fresh: bool,
+}
+
+/// How long a change takes to reach every point of the trace. The analyzer doesn't restart its sweep
+/// when a setting changes, so old points stay for up to one more sweep (measured: 3.4 s at a 3 s
+/// sweep, 0.5 s at 0.3 s). Read on the new scale they mean nothing.
+pub fn settle_time(sweep: f64) -> Duration {
+    Duration::try_from_secs_f64(1.25 * sweep + 0.4).unwrap_or(Duration::ZERO)
+}
+
+/// Since when `look` has seen this scale, and whether the trace has caught up with it.
+struct Steady {
+    scale: Scale,
+    since: Instant,
+    fresh: bool,
+}
+
 pub struct R3361 {
     bus: Box<dyn Bus>,
     addr: u8,
+    steady: Option<Steady>,
+    /// Nothing was sent since a complete single sweep, so the trace is entirely from the present settings.
+    swept: bool,
     /// All status bits seen during the last `single_sweep`.
     pub last_status: u8,
     /// Everything sent and received, labelled with `source`.
@@ -228,7 +254,7 @@ fn lookup(table: &[&'static str], i: i64) -> &'static str {
 
 impl R3361 {
     pub fn new(bus: Box<dyn Bus>, addr: u8) -> Res<Self> {
-        let mut sa = Self { bus, addr, last_status: 0, console: Arc::default(), source: Source::App };
+        let mut sa = Self { bus, addr, steady: None, swept: false, last_status: 0, console: Arc::default(), source: Source::App };
         sa.init_replies()?;
         Ok(sa)
     }
@@ -247,6 +273,7 @@ impl R3361 {
 
     // --- raw access ---
     pub fn cmd(&mut self, s: &str) -> Res<()> {
+        self.swept = false;
         self.logged(s, |sa| {
             check_safe(s)?;
             sa.bus.addr(sa.addr)?;
@@ -336,6 +363,34 @@ impl R3361 {
             detector: lookup(&DETECTORS.map(|d| d.0), self.int("DM?")?),
             trigger: lookup(&TRIGGERS, self.int("TM?")?),
             cal: self.flag("CL?")?,
+        })
+    }
+
+    /// One setting by the name it has in `Settings`, or `marker`: its frequency, 0 if it's off.
+    /// The analyzer locks its keys while it's being talked to. This takes a few ms, so they keep
+    /// working even if it's called often, and it doesn't disturb a half-typed number.
+    pub fn glance(&mut self, name: &str) -> Res<Value> {
+        let code = match name {
+            "center" => "CF?",
+            "span" => "SP?",
+            "span_mode" => "SPM?",
+            "ref" => "RL?",
+            "dbdiv" => "DD?",
+            "rbw" => "RB?",
+            "rbw_auto" => "BA?",
+            "att" => "AT?",
+            "marker" => "MF?",
+            _ => return Err(format!("unknown setting {name}")),
+        };
+        let v = parse_num(&self.logged(code, |sa| {
+            sa.bus.addr(sa.addr)?;
+            sa.bus.query_and_release(code)
+        }, |r| Some(r.clone()))?)?;
+        Ok(match name {
+            "span_mode" => json!(lookup(&SPAN_MODES.map(|m| m.0), v as i64)),
+            "dbdiv" => json!(DB_PER_DIV.get(v as usize)),
+            "rbw_auto" => json!(v == 1.0),
+            _ => json!(v),
         })
     }
 
@@ -446,6 +501,7 @@ impl R3361 {
             if let Some(st) = self.status()? {
                 self.last_status |= st; // keep UNCAL etc. seen during the sweep
                 if st & status::SWEEP_DONE != 0 {
+                    self.swept = true;
                     return Ok(true);
                 }
             }
@@ -470,6 +526,20 @@ impl R3361 {
             return Err(format!("short trace read: {} bytes", raw.len()));
         }
         Ok(raw[..2 * POINTS].as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect())
+    }
+
+    /// Read a trace with its scale while the analyzer keeps sweeping, for the live view.
+    pub fn look(&mut self, which: &str) -> Res<Look> {
+        let scale = self.scale()?;
+        let at = Instant::now();
+        let counts = self.trace_counts(which)?;
+        let (since, mut fresh) = match &self.steady {
+            Some(s) if s.scale == scale => (s.since, s.fresh),
+            _ => (at, false),
+        };
+        fresh = fresh || self.swept || at - since >= settle_time(self.num("SW?")?);
+        self.steady = Some(Steady { scale: scale.clone(), since, fresh });
+        Ok(Look { scale, counts, fresh })
     }
 
     /// Frequencies and levels of a trace.
@@ -540,6 +610,15 @@ mod tests {
         (sc.dbdiv, sc.ndiv, sc.reference) = (Some(1.0), 10.0, -4.0);
         assert_eq!(sc.levels(&[400, 360]), [-4.0, -5.0]);
         assert_eq!(sc.freqs()[700], 700.0);
+    }
+
+    #[test]
+    fn old_points_get_time_to_go() {
+        // measured on an R3361A: the last read that still had old points started this long after the change
+        for (sweep, last) in [(0.05, 0.05), (0.3, 0.49), (1.0, 0.97), (3.0, 3.41)] {
+            assert!(settle_time(sweep).as_secs_f64() > last, "{sweep} s sweep");
+        }
+        assert_eq!(settle_time(f64::NAN), Duration::ZERO);
     }
 
     #[test]

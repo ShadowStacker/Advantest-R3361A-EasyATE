@@ -1,0 +1,354 @@
+//! Explore, Listen and lessons: set up a view in one go, play a signal's sound, and put things back.
+//!
+//! Sound (manual 4.1.6 and 9.3): the analyzer demodulates AM or FM to its PHONE jack. It only plays
+//! while the sweep stands still; zero span keeps it still, so the sound is continuous.
+use crate::guard::{strongest, Seen};
+use crate::prologix::Res;
+use crate::r3361::{Settings, Val, R3361};
+use serde_json::{json, Value};
+
+const MAX_HZ: f64 = 2.6e9;
+
+#[derive(Default)]
+pub struct Explorer {
+    /// Settings from before the lesson, to put back afterwards.
+    before: Option<Settings>,
+    /// The view to return to when listening stops. Set while listening.
+    view: Option<Settings>,
+}
+
+/// Bands: no lower than this, so a burst doesn't run off the top (which would alarm the guard). The
+/// noise is still on the screen.
+const VIEW_REF: f64 = -20.0;
+const LISTEN_REF: f64 = -50.0;
+
+/// Reference level that puts the strongest signal in the top two divisions.
+fn pick_ref(seen: Seen, lowest: f64) -> f64 {
+    match seen {
+        Seen::Peak(p) => (((p + 3.0) / 10.0).ceil() * 10.0).clamp(lowest, 0.0),
+        _ => 0.0,
+    }
+}
+
+fn volume_code(v: &str) -> Res<&'static str> {
+    match v {
+        "max" => Ok("VX"),
+        "mid" => Ok("VD"),
+        "min" => Ok("VN"),
+        _ => Err(format!("unknown volume {v}")),
+    }
+}
+
+fn sound_code(mode: &str) -> Res<&'static str> {
+    match mode {
+        "am" => Ok("SAM"),
+        "fm" => Ok("SFM"),
+        _ => Err(format!("unknown sound mode {mode}")),
+    }
+}
+
+impl Explorer {
+    pub fn json(&self) -> Value {
+        json!({"listening": self.view.is_some(), "saved": self.before.is_some()})
+    }
+
+    /// Set up a view: `start`+`stop` or `"full": true`, and optionally `rbw`, `sweep`, `ref`,
+    /// `detector`, `cal`.
+    /// Without `ref`, measures once and picks a level that fits. `save` remembers the present settings
+    /// for `put_back`, unless it already has some: lessons can follow one another.
+    pub fn prepare(&mut self, sa: &mut R3361, a: &Value) -> Res<Value> {
+        // "full" isn't the analyzer's FULL SPAN mode: in that one its CENTER FREQ and FREQ SPAN keys do nothing
+        let range = if a["full"] == true { (0.0, MAX_HZ) } else { (a["start"].as_f64().unwrap_or(f64::NAN), a["stop"].as_f64().unwrap_or(f64::NAN)) };
+        if !(range.0 >= 0.0 && range.0 < range.1 && range.1 <= MAX_HZ) {
+            return Err("the frequency range must be between 0 and 2.6 GHz".into());
+        }
+        if a["save"] == true && self.before.is_none() {
+            self.before = Some(sa.settings()?);
+        }
+        if self.view.take().is_some() {
+            sa.cmd("SOF")?;
+        }
+        sa.cmd("MO")?; // an old marker means nothing in the new view
+        sa.cmd("LS")?;
+        sa.set("center", Val::Num((range.0 + range.1) / 2.0))?;
+        sa.set("span", Val::Num(range.1 - range.0))?;
+        sa.cal_signal(a["cal"] == true)?;
+        sa.set("rbw", a["rbw"].as_f64().map_or(Val::Auto, Val::Num))?;
+        for auto in ["vbw", "att"] {
+            sa.set(auto, Val::Auto)?;
+        }
+        // Over a wide span the fastest sweep reads up to 0.7% of the span too high (measured on FM
+        // stations); a slower one names channels correctly.
+        sa.set("sweep", a["sweep"].as_f64().map_or(Val::Auto, Val::Num))?;
+        sa.set_detector(a["detector"].as_str().unwrap_or("posi"))?;
+        sa.set("dbdiv", Val::Num(10.0))?;
+        match a["ref"].as_f64() {
+            Some(r) => {
+                sa.set("ref", Val::Num(r))?;
+                sa.single_sweep()?; // so the next trace is entirely from these settings
+            }
+            None => {
+                sa.set("ref", Val::Num(VIEW_REF))?;
+                fit_ref(sa, VIEW_REF)?;
+            }
+        }
+        sa.cmd("FR")?;
+        Ok(self.json())
+    }
+
+    /// Stay on one frequency and play it. `seek`: first look this far to either side (Hz) for the
+    /// signal's exact frequency, and round it to the channel grid `base` + n * `step`.
+    pub fn listen(&mut self, sa: &mut R3361, a: &Value) -> Res<Value> {
+        let f = a["freq"].as_f64().filter(|f| (9e3..=MAX_HZ).contains(f)).ok_or("that frequency is outside 9 kHz to 2.6 GHz")?;
+        let sound = sound_code(a["mode"].as_str().unwrap_or("fm"))?;
+        let volume = volume_code(a["volume"].as_str().unwrap_or("min"))?;
+        let first = self.view.is_none();
+        if first {
+            self.view = Some(sa.settings()?);
+        }
+        let f = match a["seek"].as_f64() {
+            Some(d) => find_center(sa, f, d.clamp(5e3, 1e6))?.map_or(f, |found| match (a["base"].as_f64(), a["step"].as_f64()) {
+                (Some(base), Some(step)) if step > 0.0 => base + ((found - base) / step).round() * step,
+                _ => found,
+            }),
+            None => f,
+        };
+        sa.set("center", Val::Num(f))?;
+        sa.cmd("ZS")?;
+        sa.set("rbw", Val::Num(a["rbw"].as_f64().unwrap_or(30e3)))?;
+        sa.set("vbw", Val::Auto)?;
+        sa.set("sweep", Val::Auto)?;
+        sa.set_detector("sample")?;
+        sa.cmd(sound)?;
+        sa.cmd(volume)?;
+        sa.cmd("SON")?;
+        // the sound chain needs the signal near the top of the screen
+        if first {
+            sa.set("ref", Val::Num(-20.0))?;
+        }
+        fit_ref(sa, LISTEN_REF)?;
+        sa.cmd("FR")?;
+        let mut r = self.json();
+        r["freq"] = json!(f);
+        Ok(r)
+    }
+
+    /// Change volume or AM/FM without retuning.
+    pub fn sound(&mut self, sa: &mut R3361, a: &Value) -> Res<Value> {
+        if let Some(m) = a["mode"].as_str() {
+            sa.cmd(sound_code(m)?)?;
+        }
+        if let Some(v) = a["volume"].as_str() {
+            sa.cmd(volume_code(v)?)?;
+        }
+        Ok(self.json())
+    }
+
+    pub fn listen_stop(&mut self, sa: &mut R3361) -> Res<Value> {
+        if let Some(view) = &self.view {
+            sa.cmd("SOF")?;
+            sa.restore(view)?;
+            self.view = None;
+        }
+        Ok(self.json())
+    }
+
+    /// Back to the settings from before the lesson.
+    pub fn put_back(&mut self, sa: &mut R3361) -> Res<Value> {
+        if let Some(s) = &self.before {
+            sa.cmd("SOF")?; // also if it was switched on with the analyzer's own keys
+            sa.restore(s)?;
+        }
+        *self = Self::default();
+        Ok(self.json())
+    }
+
+    /// Stop the sound and forget the saved views, because something else takes over the analyzer.
+    pub fn abandon(&mut self, sa: &mut R3361) -> Res<()> {
+        if self.view.take().is_some() {
+            sa.cmd("SOF")?;
+        }
+        self.before = None;
+        Ok(())
+    }
+}
+
+/// Zoom in on `f` and return the middle of the strongest signal within `d` of it, if there is one now.
+fn find_center(sa: &mut R3361, f: f64, d: f64) -> Res<Option<f64>> {
+    let span = 4.0 * d;
+    sa.cmd("SOF")?;
+    sa.cmd("LS")?;
+    sa.set("center", Val::Num(f))?;
+    sa.set("span", Val::Num(span))?;
+    let rbw = [300e3, 100e3, 30e3, 10e3, 3e3].into_iter().find(|r| *r <= span / 30.0).unwrap_or(1e3);
+    sa.set("rbw", Val::Num(rbw))?;
+    sa.set("vbw", Val::Auto)?;
+    sa.set("sweep", Val::Auto)?;
+    sa.set_detector("posi")?;
+    let mut hold = vec![f64::NEG_INFINITY; crate::r3361::POINTS];
+    let mut freqs = vec![];
+    for _ in 0..4 {
+        if !sa.single_sweep()? {
+            return Err("the sweep did not finish".into());
+        }
+        let (fr, l) = sa.trace_levels("A")?;
+        hold.iter_mut().zip(l).for_each(|(h, v)| *h = h.max(v));
+        freqs = fr;
+    }
+    Ok(middle(&freqs, &hold, f, d))
+}
+
+fn middle(freqs: &[f64], levels: &[f64], f: f64, d: f64) -> Option<f64> {
+    let mut sorted = levels.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let floor = *sorted.get(sorted.len() / 4)?;
+    let (peak, &top) = levels.iter().enumerate().filter(|(i, _)| (freqs[*i] - f).abs() <= d).max_by(|a, b| a.1.total_cmp(b.1))?;
+    if top < floor + 10.0 {
+        return None;
+    }
+    let edge = (top - 10.0).max(floor + 4.0);
+    let lo = levels[..peak].iter().rposition(|l| *l < edge).map_or(0, |i| i + 1);
+    let hi = levels[peak..].iter().position(|l| *l < edge).map_or(levels.len(), |i| peak + i) - 1;
+    Some((freqs[lo] + freqs[hi]) / 2.0)
+}
+
+/// Measure once and move the reference level to fit the strongest signal.
+fn fit_ref(sa: &mut R3361, lowest: f64) -> Res<()> {
+    for _ in 0..2 {
+        if !sa.single_sweep()? {
+            return Err("the sweep did not finish".into());
+        }
+        let sc = sa.scale()?;
+        let levels = sc.levels(&sa.trace_counts("A")?);
+        let rbw = sa.num("RB?")?;
+        let r = pick_ref(strongest(&sc.freqs(), &levels, sc.reference, rbw, sc.unit), lowest);
+        if r == sc.reference {
+            return Ok(());
+        }
+        sa.set("ref", Val::Num(r))?;
+    }
+    sa.single_sweep().map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calwizard::lock;
+    use crate::prologix::Bus;
+    use crate::r3361::{status, POINTS};
+    use std::sync::{Arc, Mutex};
+
+    /// Remembers settings; shows a constant level everywhere.
+    struct Sim {
+        level: f64,
+        reference: f64,
+        mode: f64,
+        sent: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Bus for Sim {
+        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
+        fn local(&mut self) -> Res<()> { Ok(()) }
+        fn name(&self) -> String { "sim".into() }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(Some(status::SWEEP_DONE)) }
+        fn write(&mut self, c: &str) -> Res<()> {
+            lock(&self.sent).push(c.into());
+            match c {
+                "LS" => self.mode = 0.0,
+                "FS" => self.mode = 1.0,
+                "ZS" => self.mode = 3.0,
+                _ => if let Some(r) = c.strip_prefix("RE") { self.reference = r.trim_end_matches("DB").parse().unwrap() }
+            }
+            Ok(())
+        }
+        fn query(&mut self, q: &str) -> Res<String> {
+            Ok(match q {
+                "RL?" => self.reference,
+                "SPM?" => self.mode,
+                "FA?" => 88e6,
+                "FB?" => 108e6,
+                "SP?" => 20e6,
+                "RB?" => 1e5,
+                "SW?" => 0.05,
+                _ => 0.0,
+            }.to_string())
+        }
+        fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> {
+            // 1.5 dB over the top is all the analyzer can show
+            let c = (400.0 + (self.level - self.reference).min(1.5) * 5.0).max(0.0) as u16;
+            Ok(c.to_be_bytes().repeat(POINTS))
+        }
+    }
+
+    fn sim(level: f64) -> (R3361, Arc<Mutex<Vec<String>>>) {
+        let sent = Arc::new(Mutex::new(vec![]));
+        let bus = Sim { level, reference: 0.0, mode: 1.0, sent: sent.clone() };
+        (R3361::new(Box::new(bus), 8).unwrap(), sent)
+    }
+
+    #[test]
+    fn view_fits_weak_and_strong_signals() {
+        for (level, want) in [(-34.6, -20.0), (-61.0, -20.0), (-20.5, -10.0), (-4.0, 0.0)] {
+            let (mut sa, _) = sim(level);
+            Explorer::default().prepare(&mut sa, &json!({"start": 88e6, "stop": 108e6})).unwrap();
+            assert_eq!(sa.num("RL?").unwrap(), want, "{level} dBm");
+        }
+    }
+
+    #[test]
+    fn sound_goes_off_and_settings_come_back() {
+        let (mut sa, sent) = sim(-35.0);
+        let mut e = Explorer::default();
+        e.prepare(&mut sa, &json!({"start": 88e6, "stop": 108e6, "save": true})).unwrap();
+        let on = e.listen(&mut sa, &json!({"freq": 100.1e6, "mode": "fm", "rbw": 3e5})).unwrap();
+        assert_eq!(on["listening"], true);
+        assert_eq!(sa.num("SPM?").unwrap(), 3.0);
+        assert_eq!(sa.num("RL?").unwrap(), -30.0, "sound needs the signal near the top");
+        e.listen(&mut sa, &json!({"freq": 101.1e6, "mode": "fm"})).unwrap();
+        assert_eq!(e.listen_stop(&mut sa).unwrap(), json!({"listening": false, "saved": true}));
+        assert_eq!(sa.num("SPM?").unwrap(), 0.0, "back to the band, not to the first station");
+        e.put_back(&mut sa).unwrap();
+        assert_eq!(sa.num("SPM?").unwrap(), 1.0, "back to full span");
+        let sent = lock(&sent);
+        assert!(sent.iter().rposition(|c| c == "SOF") > sent.iter().rposition(|c| c == "SON"));
+        assert!(sent.contains(&"VN".to_string()), "starts quietly");
+    }
+
+    #[test]
+    fn a_lesson_puts_back_what_was_there_just_before_it() {
+        let (mut sa, _) = sim(-35.0);
+        let mut e = Explorer::default();
+        e.prepare(&mut sa, &json!({"start": 88e6, "stop": 108e6})).unwrap(); // exploring
+        sa.set("ref", Val::Num(-42.0)).unwrap(); // then working by hand
+        e.prepare(&mut sa, &json!({"full": true, "ref": 0, "save": true})).unwrap(); // a lesson
+        e.prepare(&mut sa, &json!({"start": 27.5e6, "stop": 32.5e6, "ref": -15, "save": true})).unwrap(); // the next one
+        e.put_back(&mut sa).unwrap();
+        assert_eq!(sa.num("RL?").unwrap(), -42.0);
+    }
+
+    #[test]
+    fn finds_the_middle_of_a_signal() {
+        let freqs: Vec<f64> = (0..701).map(|i| 122.0e6 + f64::from(i) * 1e3).collect();
+        let mut l = vec![-90.0; 701];
+        l[340..=360].fill(-50.0);
+        l[352] = -45.0; // a lopsided peak must not pull the result
+        l[600] = -20.0; // stronger, but too far away
+        assert_eq!(middle(&freqs, &l, 122.36e6, 60e3), Some(122.35e6));
+        assert_eq!(middle(&freqs, &l, 122.2e6, 60e3), None);
+        l[690..].fill(-30.0); // cut off by the edge of the screen
+        assert_eq!(middle(&freqs, &l, 122.7e6, 50e3), Some(122.695e6));
+    }
+
+    #[test]
+    fn nonsense_is_refused_before_touching_the_analyzer() {
+        let (mut sa, sent) = sim(-35.0);
+        lock(&sent).clear();
+        let mut e = Explorer::default();
+        assert!(e.prepare(&mut sa, &json!({"start": 108e6, "stop": 88e6})).is_err());
+        assert!(e.prepare(&mut sa, &json!({"start": 1e6, "stop": 5e9})).is_err());
+        assert!(e.prepare(&mut sa, &json!({})).is_err());
+        assert!(e.listen(&mut sa, &json!({"freq": 3e9})).is_err());
+        assert!(e.listen(&mut sa, &json!({"freq": 1e8, "mode": "ssb"})).is_err());
+        assert!(lock(&sent).is_empty());
+    }
+}

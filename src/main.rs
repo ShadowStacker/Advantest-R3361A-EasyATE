@@ -1,5 +1,6 @@
 mod calwizard;
 mod console;
+mod explore;
 mod guard;
 mod prologix;
 mod r3361;

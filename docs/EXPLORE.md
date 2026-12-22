@@ -1,0 +1,58 @@
+# Explore, listen and learn
+
+[← Back to the README](../README.md)
+
+## Explore
+
+Connect an antenna to INPUT, click **Explore** and pick a band. A piece of wire is enough for strong stations. AM and shortwave need a long one.
+
+- **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark.
+- **Found so far** lists what stands at least 10 dB above the noise.
+- Something much wider than a channel is marked "interference?". Chargers, LED lamps and solar inverters are common causes.
+- Band names and channels follow the **US band plan**. Elsewhere, the frequencies are still right but some names won't be.
+
+### How exact are the frequencies?
+
+A wide sweep is only good to about 0.4% of its span. That's enough to name FM channels, but not aircraft or ham channels. Those are marked **≈**. When you listen to one, EasyATE first zooms in and finds the exact channel.
+
+## Listen
+
+The analyzer can turn AM and FM into sound at its **PHONE** jack. EasyATE parks it on one frequency (zero span), so the sound is continuous.
+
+1. Plug headphones or a small speaker into PHONE. **Set the volume before you put headphones on.**
+2. In Explore, click **Listen** next to a signal, or click anywhere on the plot.
+3. ◀ ▶ step one channel. **Next found** jumps to the next signal.
+
+Good first picks: FM radio, then Weather radio, which is on air around the clock.
+
+The sound is mono, so stereo headphones may play on one side only. Single sideband (most HF ham voice) and digital signals won't be understandable.
+
+### Through your computer's speakers
+
+Run a cable from PHONE to the computer's **line in**, then click **Play through this computer** and allow the microphone. That's what browsers call any audio input.
+
+- "Distorted" means the input level is too high. Lower it in your computer's sound settings.
+- Don't use a microphone input if you have a line input: PHONE is much louder than a microphone.
+- This works only when the page is open on the computer that runs EasyATE (`localhost`). The sound isn't recorded or sent anywhere.
+
+## Learn
+
+| Lesson | You need | You learn |
+|---|---|---|
+| Find a signal | nothing | the screen, center, span, marker |
+| See smaller signals | nothing | resolution bandwidth, noise, sweep time |
+| Get the level right | nothing | reference level, scale, attenuator |
+| Hear a real signal | antenna, headphones or speaker | putting it together, zero span |
+
+The first three use the analyzer's built-in 30 MHz test signal. Leaving a lesson puts your settings back.
+
+Each step can be done two ways:
+
+- **Do it for me:** the page does it, and you watch what happens.
+- **Use the analyzer's keys:** the page shows which keys to press, and notices when you've done it. Meanwhile its picture is paused, so watch the analyzer's own screen.
+
+Explore, Listen and Learn are switched off in transmitter mode, because they lower the attenuator.
+
+## Using the analyzer's own keys
+
+The analyzer locks its keys while a program talks to it, and the live picture does that several times a second. To work on the front panel, click **Pause** first. In a lesson, click **Use the analyzer's keys** instead.

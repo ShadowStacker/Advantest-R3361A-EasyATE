@@ -1,9 +1,10 @@
 //! Local web server: serves the page and the JSON API it uses.
 use crate::calwizard::{lock, CalJob};
 use crate::console::{Console, Source};
+use crate::explore::Explorer;
 use crate::guard::{self, Seen};
 use crate::prologix::Res;
-use crate::r3361::{eeprom_report, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
+use crate::r3361::{eeprom_report, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::thread::sleep;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response};
 
 const PAGE: &str = include_str!("../index.html");
@@ -31,6 +32,9 @@ pub struct App {
     eeprom: Mutex<Map<String, Value>>,
     console: Arc<Console>,
     guard: Mutex<GuardState>,
+    explorer: Mutex<Explorer>,
+    /// When a page last asked for a single setting because someone is using the analyzer's own keys.
+    glanced: Mutex<Option<Instant>>,
 }
 
 /// Input overload guard: on by default at every start.
@@ -40,6 +44,8 @@ struct GuardState {
     tx: bool,
     /// Stays until acknowledged.
     alarm: Option<Value>,
+    /// Since when every look at the screen showed a signal that's too strong.
+    strong_since: Option<Instant>,
 }
 
 impl GuardState {
@@ -62,7 +68,9 @@ impl App {
         let sa = Arc::new(Mutex::new(sa));
         Arc::new(Self {
             console,
-            guard: Mutex::new(GuardState { on: true, tx: false, alarm: None }),
+            guard: Mutex::new(GuardState { on: true, tx: false, alarm: None, strong_since: None }),
+            explorer: Mutex::default(),
+            glanced: Mutex::default(),
             cal: CalJob::new(sa.clone()),
             sa,
             backups,
@@ -101,23 +109,39 @@ impl App {
     fn get(&self, path: &str, query: &str) -> Reply {
         match path {
             "/" | "/index.html" => Response::from_data(PAGE).with_header(header("Content-Type", "text/html; charset=utf-8")),
+            // the analyzer locks its keys while it's being talked to, so every open page has to wait
+            "/api/settings" | "/api/trace" if lock(&self.glanced).is_some_and(|t| t.elapsed() < Duration::from_secs(2)) => {
+                json_reply(json!({"busy": "Paused: the analyzer's own keys are being used."}), 200)
+            }
             "/api/settings" => self.with_analyzer(Source::Poll, |sa| {
                 self.hold_attenuator(sa)?;
                 let mut m = obj(json!({"model": sa.model()?, "auto_local": self.auto_local.load(Ordering::Relaxed)}));
                 m.extend(sa.settings()?.to_json());
                 m.insert("guard".into(), lock(&self.guard).json());
+                m.insert("explore".into(), lock(&self.explorer).json());
                 Ok(m.into())
             }),
             "/api/trace" => {
                 let which = query.split('&').find_map(|kv| kv.strip_prefix("which=")).unwrap_or("A");
                 self.with_analyzer(Source::Poll, |sa| {
-                    let sc = sa.scale()?;
-                    let counts = sa.trace_counts(which)?;
-                    self.watch(sa, &sc, &counts)?;
+                    let look = sa.look(which)?;
+                    self.watch(sa, &look)?;
+                    let (sc, counts) = (look.scale, look.counts);
                     let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
                     Ok(json!({"start": sc.start, "stop": sc.stop, "ref": sc.reference, "dbdiv": sc.dbdiv,
-                              "ndiv": sc.ndiv, "unit": sc.unit, "levels": sc.levels(&counts), "counts": counts, "t": t,
+                              "ndiv": sc.ndiv, "unit": sc.unit, "levels": sc.levels(&counts), "counts": counts, "t": t, "fresh": look.fresh,
                               "guard": lock(&self.guard).json()}))
+                })
+            }
+            // for while someone uses the analyzer's own keys: one setting, with as little traffic as possible
+            "/api/glance" => {
+                let name = query.strip_prefix("name=").unwrap_or("");
+                *lock(&self.glanced) = Some(Instant::now());
+                self.with_analyzer(Source::Poll, |sa| {
+                    if name == "att" {
+                        self.hold_attenuator(sa)?;
+                    }
+                    Ok(json!({name: sa.glance(name)?}))
                 })
             }
             "/api/console" => {
@@ -136,6 +160,7 @@ impl App {
     }
 
     fn post(self: &Arc<Self>, path: &str, data: &Value) -> Reply {
+        *lock(&self.glanced) = None;
         match path {
             "/api/cal/run" => {
                 let step = data["step"].as_str().unwrap_or("");
@@ -237,6 +262,19 @@ impl App {
                 sa.set("att", Val::Auto)?;
             }
             "find_level" => return self.find_level(sa),
+            "prepare" | "listen" | "sound" | "listen_stop" | "put_back" => {
+                if lock(&self.guard).tx {
+                    return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first".into());
+                }
+                let mut e = lock(&self.explorer);
+                return match name {
+                    "prepare" => e.prepare(sa, arg),
+                    "listen" => e.listen(sa, arg),
+                    "sound" => e.sound(sa, arg),
+                    "listen_stop" => e.listen_stop(sa),
+                    _ => e.put_back(sa),
+                };
+            }
             "preset" => {
                 self.allow("IP")?;
                 sa.preset()?;
@@ -302,22 +340,35 @@ impl App {
     }
 
     /// Look for dangerously strong signals in a trace that was just read.
-    fn watch(&self, sa: &mut R3361, sc: &crate::r3361::Scale, counts: &[u16]) -> Res<()> {
+    fn watch(&self, sa: &mut R3361, look: &Look) -> Res<()> {
         {
             let g = lock(&self.guard);
             if !g.on && !g.tx {
                 return Ok(());
             }
         }
-        // the resolution bandwidth only matters when something is strong, so don't ask every time
-        let (f, l) = (sc.freqs(), sc.levels(counts));
+        let sc = &look.scale;
+        let (f, l) = (sc.freqs(), sc.levels(&look.counts));
         let strong = |s| matches!(s, Seen::OffScreen(_)) || matches!(s, Seen::Peak(p) if p > guard::limit_dbm(0.0) - 5.0);
-        if !strong(guard::strongest(&f, &l, sc.reference, 0.0, sc.unit)) {
+        let (mut reaction, mut att) = (None, 0.0);
+        // these settings only matter when something is strong, so don't ask every time
+        if strong(guard::strongest(&f, &l, sc.reference, 0.0, sc.unit)) {
+            let rbw = sa.num("RB?")?;
+            att = sa.num("AT?")?;
+            reaction = guard::react(guard::strongest(&f, &l, sc.reference, rbw, sc.unit), att);
+        }
+        let strong_for = {
+            let mut g = lock(&self.guard);
+            g.strong_since = reaction.as_ref().map(|_| g.strong_since.unwrap_or_else(Instant::now));
+            g.strong_since.map_or(Duration::ZERO, |t| t.elapsed())
+        };
+        let Some(r) = reaction else { return Ok(()) };
+        // Leftovers of the sweep before a change can look like a strong signal on the new scale, and
+        // so can a trace from after a change that was made between reading the scale and the trace.
+        // The next look tells. But don't wait forever for someone who keeps turning a knob.
+        if (!look.fresh || sa.scale()? != *sc) && strong_for < settle_time(sa.num("SW?")?).max(Duration::from_secs(2)) {
             return Ok(());
         }
-        let rbw = sa.num("RB?")?;
-        let att = sa.num("AT?")?;
-        let Some(r) = guard::react(guard::strongest(&f, &l, sc.reference, rbw, sc.unit), att) else { return Ok(()) };
         sa.source = Source::Guard;
         if r.att > att {
             sa.set("att", Val::Num(r.att))?;
@@ -337,6 +388,7 @@ impl App {
         if !p.ok || arg["go"] != true {
             return Ok(p.json);
         }
+        lock(&self.explorer).abandon(sa)?;
         sa.set("att", Val::Num(p.att))?;
         sa.set("ref", Val::Num(p.reference))?;
         sa.set("dbdiv", Val::Num(10.0))?;
@@ -514,6 +566,122 @@ fn not_found() -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The analyzer's screen: the range it's set to, and the points in the trace, which only change
+    /// when a sweep passes.
+    #[derive(Default)]
+    struct Screen {
+        range: (f64, f64),
+        trace: Vec<u16>,
+        att: f64,
+        sent: Vec<String>,
+    }
+
+    struct Sim(Arc<Mutex<Screen>>);
+
+    impl crate::prologix::Bus for Sim {
+        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
+        fn local(&mut self) -> Res<()> { Ok(()) }
+        fn name(&self) -> String { "sim".into() }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(Some(crate::r3361::status::SWEEP_DONE)) }
+        fn write(&mut self, c: &str) -> Res<()> {
+            let mut s = lock(&self.0);
+            if let Some(a) = c.strip_prefix("AT").and_then(|a| a.strip_suffix("DB")) {
+                s.att = a.parse().unwrap();
+            }
+            s.sent.push(c.into());
+            Ok(())
+        }
+        fn query(&mut self, q: &str) -> Res<String> {
+            let s = lock(&self.0);
+            Ok(match q {
+                "FA?" => s.range.0,
+                "FB?" => s.range.1,
+                "AT?" => s.att,
+                "RB?" => 1e6,
+                "SW?" => 0.05,
+                "DD?" => 1.0,
+                "SPM?" => 3.0,
+                "MF?" => 30e6,
+                _ => 0.0, // reference level 0 dBm, 8 divisions
+            }.to_string())
+        }
+        fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> {
+            Ok(lock(&self.0).trace.iter().flat_map(|c| c.to_be_bytes()).collect())
+        }
+    }
+
+    /// A trace at the noise floor, except for signals that run off the top at these points.
+    fn off_the_top(at: &[usize]) -> Vec<u16> {
+        (0..701).map(|i| if at.contains(&i) { 415 } else { 20 }).collect()
+    }
+
+    fn app(range: (f64, f64), trace: Vec<u16>) -> (Arc<App>, Arc<Mutex<Screen>>) {
+        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sent: vec![] }));
+        let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
+        (App::new(sa, PathBuf::new()), screen)
+    }
+
+    fn get(app: &App, path: &str, query: &str) -> Value {
+        serde_json::from_reader(app.get(path, query).into_reader()).unwrap()
+    }
+
+    #[test]
+    fn leftovers_of_an_old_sweep_are_no_alarm() {
+        let second_look = || sleep(settle_time(0.05) + Duration::from_millis(20));
+        // everything from 0 Hz, with the analyzer's own spike at the left edge
+        let (app, screen) = app((0.0, 2.6e9), off_the_top(&[0, 1, 2]));
+        let look = || get(&app, "/api/trace", "which=A");
+        assert_eq!(look()["fresh"], false);
+        second_look();
+        assert_eq!(look()["fresh"], true);
+
+        // zoom in: until a sweep has passed, that spike seems to be at 1.3 GHz
+        lock(&screen).range = (1.2975e9, 1.3025e9);
+        let t = look();
+        assert!(t["fresh"] == false && t["guard"]["alarm"].is_null(), "{t}");
+        lock(&screen).trace = off_the_top(&[]);
+        second_look();
+        let t = look();
+        assert!(t["fresh"] == true && t["guard"]["alarm"].is_null(), "{t}");
+        assert_eq!(lock(&screen).att, 10.0);
+
+        // a real signal gets through at once
+        lock(&screen).trace = off_the_top(&[350]);
+        assert_eq!(look()["guard"]["alarm"]["danger"], false);
+        assert_eq!(lock(&screen).att, 30.0);
+    }
+
+    #[test]
+    fn a_real_signal_gets_through_while_the_view_keeps_changing() {
+        let (app, screen) = app((1e9, 1.1e9), off_the_top(&[350]));
+        let start = Instant::now();
+        while lock(&screen).att < 30.0 {
+            assert!(start.elapsed() < Duration::from_secs(4), "never noticed");
+            lock(&screen).range.0 += 1e5; // someone is turning the knob
+            get(&app, "/api/trace", "which=A");
+            sleep(Duration::from_millis(100));
+        }
+        assert!(start.elapsed() >= Duration::from_secs(2));
+    }
+
+    #[test]
+    fn one_setting_at_a_time() {
+        let (app, screen) = app((0.0, 1e9), off_the_top(&[]));
+        assert_eq!(get(&app, "/api/glance", "name=dbdiv"), json!({"dbdiv": 5.0}));
+        assert_eq!(get(&app, "/api/glance", "name=span_mode"), json!({"span_mode": "zero"}));
+        assert_eq!(get(&app, "/api/glance", "name=marker"), json!({"marker": 30e6}));
+        assert!(get(&app, "/api/glance", "name=IP")["error"].is_string());
+        // the attenuator's floor holds for the analyzer's own keys as well
+        lock(&screen).att = 0.0;
+        assert_eq!(get(&app, "/api/glance", "name=att"), json!({"att": 10.0}));
+        // meanwhile other pages leave the analyzer alone, until this one is done
+        let sent = lock(&screen).sent.len();
+        assert!(get(&app, "/api/trace", "which=A")["busy"].is_string());
+        assert_eq!(lock(&screen).sent.len(), sent);
+        app.post("/api/action", &json!({"name": "local"}));
+        assert!(get(&app, "/api/trace", "which=A")["levels"].is_array());
+    }
 
     #[test]
     fn backup_names_cannot_escape_the_folder() {

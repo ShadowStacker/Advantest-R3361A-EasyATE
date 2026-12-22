@@ -11,6 +11,12 @@ pub trait Bus: Send {
     fn addr(&mut self, a: u8) -> Res<()>;
     fn write(&mut self, s: &str) -> Res<()>;
     fn query(&mut self, s: &str) -> Res<String>;
+    /// Like `query`, then hands the front panel back as fast as possible.
+    fn query_and_release(&mut self, s: &str) -> Res<String> {
+        let r = self.query(s)?;
+        self.local()?;
+        Ok(r)
+    }
     fn read_raw(&mut self, n: usize) -> Res<Vec<u8>>;
     fn spoll(&mut self) -> Res<Option<u8>>;
     fn local(&mut self) -> Res<()>;
@@ -215,6 +221,14 @@ impl Bus for Prologix {
         self.drain()?;
         self.write(s)?;
         self.send(b"++read eoi")?;
+        self.read_line()
+    }
+
+    fn query_and_release(&mut self, s: &str) -> Res<String> {
+        self.drain()?;
+        self.write(s)?;
+        self.send(b"++read eoi")?;
+        self.send(b"++loc")?; // done in order, so there's no need to wait for the reply to reach us
         self.read_line()
     }
 
