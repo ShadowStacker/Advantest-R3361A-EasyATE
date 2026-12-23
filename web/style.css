@@ -69,7 +69,7 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .sep { width: 1px; height: 14px; background: var(--line2); margin: 0 5px; }
 .ico { min-width: 22px; padding: 1px 4px !important; color: var(--dim); } .ico svg { display: block; margin: auto; }
 .which { display: flex; align-items: center; } .which select { appearance: none; width: auto; border: 0; background: none; padding: 1px 6px 1px 0; cursor: pointer; } .which option { background: var(--pane); }
-.key { display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: 3px; } .key.now { background: var(--accent); } .key.hold { background: var(--hold); }
+.key { display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: 3px; } .key.now { background: var(--accent); } .key.hold { background: var(--hold); } #sv-new .key.hold { margin-left: 14px; }
 #hold:not(.on) .key { opacity: .5; } .tools #hold.on { color: var(--text); background: #16262f; border-color: #2c5468; }
 #readout { font-family: var(--mono); color: var(--dim); margin-right: 6px; overflow: hidden; } #readout b { color: var(--text); font-weight: 400; margin: 0 4px 0 0; }
 main { position: relative; flex: 1; min-height: 0; background: var(--plot); } main:has(~ #fall:not([hidden])) { min-height: min(120px, 40%); }
@@ -91,10 +91,6 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #b8474b; } .on > .dot, #recbar:not(.still) > .dot { background: var(--err); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { opacity: .35; } } @media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
 #rec.on { color: var(--text); background: #35191c; border-color: #6d3035; font-variant-numeric: tabular-nums; } #recbar { font-variant-numeric: tabular-nums; }
-#recdlg { width: 760px; } #reclist { max-height: 50vh; overflow-y: auto; margin: 10px 0 14px; border-bottom: 1px solid var(--line); } #reclist:empty { display: none; }
-.recrow { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--line); } .recrow button, .recrow a { border-color: transparent; background: none; color: var(--dim); padding: 3px 7px; text-decoration: none; } .recrow button:hover, .recrow a:hover { color: var(--text); background: var(--raise); }
-.recrow .open { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 96px 84px 158px 58px; gap: 8px; text-align: left; color: var(--dim); font-variant-numeric: tabular-nums; } .recrow b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; } .recrow span { overflow: hidden; text-overflow: ellipsis; } .recrow span:last-child { text-align: right; }
-.recrow input { flex: 1; } #recmsg:empty { display: none; } #recwhere { user-select: all; overflow-wrap: anywhere; }
 
 /* ---------- markers ---------- */
 #marks { flex: none; border-top: 1px solid var(--line); background: var(--pane); }
@@ -165,6 +161,12 @@ body.fronted #plotbox, body.fronted > .away { display: none !important; }
 .meter { height: 6px; background: var(--raise); border-radius: 3px; overflow: hidden; margin-top: 6px; } .meter div { height: 100%; width: 0; background: var(--ok); transition: width .3s; }
 .row { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 6px; margin-top: 6px; } .row label { color: var(--dim); }
 
+/* Survey */
+.files .sv { display: flex; width: 100%; gap: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; padding: 4px 6px; } .files .sv b { font-weight: 500; } .files .sv span { flex: 1; text-align: right; }
+.side .files { max-height: none; margin: 4px 0 8px; border-bottom: 0; } .side .files .filerow { border: 0; flex-wrap: wrap; } .side .files .open { flex: 1 0 100%; padding: 3px 0; } .side .files .open b { font-size: 13px; } .side .files a, .side .files .open ~ button { padding: 0 10px 0 0; font-size: 11px; background: none !important; }
+.sv-bands button { align-items: center; padding: 2px 8px; } .sv-bands b { overflow: hidden; text-overflow: ellipsis; } .sv-bands i { width: 54px; height: 6px; background: var(--raise); border-radius: 1px; overflow: hidden; } .sv-bands u { display: block; height: 100%; background: var(--accent); } .sv-bands em { font-style: normal; width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.sig.sv { grid-template-columns: minmax(96px, auto) 1fr auto; } .names { margin: 2px 0 0; line-height: 1.7; } .names button { border: 0; background: none; padding: 0 8px 0 0; color: var(--dim); } .names button:hover { color: var(--text); }
+
 /* Learn */
 .lessons button { display: block; width: 100%; white-space: normal; text-align: left; padding: 6px 9px; margin-bottom: 6px; background: var(--bg); border-color: var(--line); }
 .lessons button:hover { border-color: var(--dim); } .lessons span { float: right; color: var(--dim); font-size: 11px; } .lessons small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
@@ -200,9 +202,16 @@ dialog .f { display: grid; grid-template-columns: 165px 1fr 80px; gap: 8px; alig
 #eeprom-bar { height: 4px; background: var(--line2); border-radius: 2px; margin: 10px 0 6px; } #eeprom-fill { height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
 #helpcard { columns: 2; column-gap: 28px; } #helpcard div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; break-inside: avoid; } #helpcard div span { color: var(--dim); }
 
+/* ---------- lists of files ---------- */
+.files { max-height: 50vh; overflow-y: auto; margin: 10px 0 14px; border-bottom: 1px solid var(--line); } .files:empty, dialog [role=status]:empty { display: none; } .where { user-select: all; overflow-wrap: anywhere; }
+.filerow { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--line); } .filerow button, .filerow a { border-color: transparent; background: none; color: var(--dim); padding: 3px 7px; text-decoration: none; white-space: nowrap; } .filerow button:not(:disabled):hover, .filerow a:hover { color: var(--text); background: var(--raise); }
+.filerow .open { flex: 1; min-width: 0; display: grid; gap: 8px; text-align: left; color: var(--dim); font-variant-numeric: tabular-nums; } .filerow b { color: var(--text); font-weight: 500; } .filerow b, .filerow span { overflow: hidden; text-overflow: ellipsis; } .filerow input { flex: 1; }
+#recdlg { width: 760px; } #recdlg .open { grid-template-columns: minmax(0, 1fr) 96px 84px 158px 58px; } #recdlg .open span:last-child { text-align: right; }
+#setdlg { width: 760px; } #setdlg .open { grid-template-columns: minmax(0, 1fr) 176px 92px 96px; } #setdlg .new { display: flex; gap: 6px; }
+
 /* ---------- parts in a window of their own ---------- */
 body.popped { display: flex; flex-direction: column; }
-body.popped > * { position: static !important; flex: 1 !important; width: auto !important; max-width: none !important; height: auto !important; min-height: 0; border: 0 !important; } body.popped > * > .grip, body.popped [data-pop], body.popped [data-close], body.popped #termclose { display: none; }
+body.popped > :not(dialog) { position: static !important; flex: 1 !important; width: auto !important; max-width: none !important; height: auto !important; min-height: 0; border: 0 !important; } body.popped > * > .grip, body.popped [data-pop], body.popped [data-close], body.popped #termclose { display: none; }
 .away { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--dim); background: var(--pane); padding: 12px; text-align: center; }
 
 /* ---------- small windows ---------- */

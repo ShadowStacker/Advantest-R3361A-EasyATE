@@ -5,7 +5,10 @@
 # your own analyzer's data
 /backups/
 /recordings/
+/settings/
+/surveys/
 *.easyate
+*.survey
 *.bin
 # local only: superseded Python version, and text from the copyrighted manual
 /*.py

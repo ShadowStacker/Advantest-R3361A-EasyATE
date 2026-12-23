@@ -37,7 +37,7 @@ jobs:
         run: |
           dir=easyate-${{ matrix.name }}
           mkdir -p "$dir" out
-          cp README.md CHANGELOG.md "$dir"
+          cp README.md CHANGELOG.md LICENSE THIRD-PARTY-LICENSES.txt "$dir"
           cp -r docs "$dir"
           if [ "$RUNNER_OS" = Windows ]; then
             cp target/${{ matrix.target }}/release/easyate.exe "$dir"

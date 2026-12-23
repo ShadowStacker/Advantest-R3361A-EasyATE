@@ -4,9 +4,9 @@
 
 The plot shows one sweep. The **waterfall** (press **W**) shows all of them, one below the other. Each sweep is a line, the newest is at the top, and the color is the level: dark is noise, bright is strong. So you see not only which signals there are, but when they come and go.
 
-![The waterfall below the plot, with the analyzer's own test signal switched on and off](images/waterfall.jpg)
+![The waterfall below the plot, from 902 to 928 MHz: stripes, dots and dashes](images/waterfall.jpg)
 
-*Here, the analyzer's own test signal goes on and off. From the bottom up, it spells EASYATE in Morse code.*
+*A band full of short signals. The bright dashes at 919 MHz spell EASYATE in Morse code, from the bottom up. The pictures on this page come from a simulated analyzer with invented signals.*
 
 | It looks like | It's probably |
 |---|---|
@@ -22,7 +22,7 @@ The plot shows one sweep. The **waterfall** (press **W**) shows all of them, one
 
 Click anywhere in the waterfall. The plot then shows that moment, with a marker on the signal you clicked, and the settings show how it was measured. The analyzer goes on in the meantime.
 
-![A moment two minutes ago: a line marks it in the waterfall, and the plot shows it with a marker](images/waterfall-past.jpg)
+![A moment 22 seconds ago: a line marks it in the waterfall, and the plot shows it with a marker](images/waterfall-past.jpg)
 
 | | |
 |---|---|

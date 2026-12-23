@@ -82,6 +82,7 @@ impl Explorer {
         // stations); a slower one names channels correctly.
         sa.set("sweep", a["sweep"].as_f64().map_or(Val::Auto, Val::Num))?;
         sa.set_detector(a["detector"].as_str().unwrap_or("posi"))?;
+        sa.set_unit("dBm")?;
         sa.set("dbdiv", Val::Num(10.0))?;
         let level = a["ref"].as_f64();
         sa.set("ref", Val::Num(level.unwrap_or(VIEW_REF)))?;
@@ -100,6 +101,7 @@ impl Explorer {
         let first = self.view.is_none();
         if first {
             self.view = Some(sa.settings()?);
+            sa.set_unit("dBm")?;
         }
         let f = match a["seek"].as_f64() {
             Some(d) => find_center(sa, f, d.clamp(5e3, 1e6))?.map_or(f, |found| match (a["base"].as_f64(), a["step"].as_f64()) {
@@ -234,6 +236,7 @@ mod tests {
         level: f64,
         reference: f64,
         mode: f64,
+        marker: f64,
         sent: Arc<Mutex<Vec<String>>>,
     }
 
@@ -248,6 +251,8 @@ mod tests {
                 "LS" => self.mode = 0.0,
                 "FS" => self.mode = 1.0,
                 "ZS" => self.mode = 3.0,
+                "VX" | "VD" | "VN" => self.marker = 1.0, // the real one does that, too
+                "MO" => self.marker = 0.0,
                 _ => if let Some(r) = c.strip_prefix("RE") { self.reference = r.trim_end_matches("DB").parse().unwrap() }
             }
             Ok(())
@@ -261,6 +266,7 @@ mod tests {
                 "SP?" => 20e6,
                 "RB?" => 1e5,
                 "SW?" => 0.05,
+                "MN?" => self.marker,
                 _ => 0.0,
             }.to_string())
         }
@@ -273,7 +279,7 @@ mod tests {
 
     fn sim(level: f64) -> (R3361, Arc<Mutex<Vec<String>>>) {
         let sent = Arc::new(Mutex::new(vec![]));
-        let bus = Sim { level, reference: 0.0, mode: 1.0, sent: sent.clone() };
+        let bus = Sim { level, reference: 0.0, mode: 1.0, marker: 0.0, sent: sent.clone() };
         (R3361::new(Box::new(bus), 8).unwrap(), sent)
     }
 
@@ -298,6 +304,7 @@ mod tests {
         e.listen(&mut sa, &json!({"freq": 101.1e6, "mode": "fm"})).unwrap();
         assert_eq!(e.listen_stop(&mut sa).unwrap(), json!({"listening": false, "saved": true}));
         assert_eq!(sa.num("SPM?").unwrap(), 0.0, "back to the band, not to the first station");
+        assert_eq!(sa.num("MN?").unwrap(), 0.0, "no marker left behind");
         e.put_back(&mut sa).unwrap();
         assert_eq!(sa.num("SPM?").unwrap(), 1.0, "back to full span");
         let sent = lock(&sent);

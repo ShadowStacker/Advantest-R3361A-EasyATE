@@ -5,12 +5,15 @@ mod guard;
 mod history;
 mod prologix;
 mod r3361;
+mod saved;
 mod server;
+mod store;
+mod survey;
 
 use prologix::{Prologix, Res};
 use r3361::R3361;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -38,9 +41,10 @@ Options:
   -p, --port NAME    serial port, e.g. COM3 or /dev/ttyUSB0 (default: find it)
       --http N       web page port (default 8361)
       --bind ADDR    address to listen on (default 127.0.0.1, this computer only)
-      --backups DIR  EEPROM backup folder (default: \"backups\" next to this program)
-      --recordings DIR
-                     folder for recordings (default: \"recordings\" next to this program)
+      --data DIR     folder for your files (default: next to this program). In it are
+                     the folders backups, recordings, settings and surveys
+      --backups DIR, --recordings DIR
+                     other places for these two
       --no-browser   don't open the browser
   -h, --help
   -V, --version";
@@ -50,6 +54,7 @@ struct Opts {
     port: Option<String>,
     http: u16,
     bind: String,
+    data: Option<PathBuf>,
     backups: Option<PathBuf>,
     recordings: Option<PathBuf>,
     browser: bool,
@@ -63,6 +68,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Res<Option<Opts>> {
         port: None,
         http: 8361,
         bind: "127.0.0.1".into(),
+        data: None,
         backups: None,
         recordings: None,
         browser: true,
@@ -79,6 +85,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Res<Option<Opts>> {
             "-p" | "--port" => o.port = Some(value()?),
             "--http" => o.http = value()?.parse().map_err(|_| "--http must be a port number")?,
             "--bind" => o.bind = value()?,
+            "--data" => o.data = Some(value()?.into()),
             "--backups" => o.backups = Some(value()?.into()),
             "--recordings" => o.recordings = Some(value()?.into()),
             "--no-browser" => o.browser = false,
@@ -171,20 +178,26 @@ fn save(file: &str, data: &[u8]) -> Res<()> {
 fn serve(o: Opts) -> Res<()> {
     let http = tiny_http::Server::http((o.bind.as_str(), o.http))
         .map_err(|e| format!("can't use web port {}: {e}\nIs this program already running?", o.http))?;
-    let here = std::env::current_exe().ok().as_deref().and_then(Path::parent).unwrap_or(Path::new(".")).to_path_buf();
-    let backups = o.backups.clone().unwrap_or_else(|| here.join("backups"));
-    let recordings = o.recordings.clone().unwrap_or_else(|| here.join("recordings"));
+    let data = o.data.clone().or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_path_buf())).unwrap_or_else(|| ".".into());
+    let folders = server::Folders {
+        backups: o.backups.clone().unwrap_or_else(|| data.join("backups")),
+        recordings: o.recordings.clone().unwrap_or_else(|| data.join("recordings")),
+        settings: data.join("settings"),
+        surveys: data.join("surveys"),
+    };
     let mut sa = connect(&o)?;
     let model = sa.model()?;
     println!("Connected: {model} at GPIB {} via {}", o.addr, sa.port_name());
     sa.local()?;
-    let app = server::App::new(sa, backups, history::History::new(recordings, model));
+    let app = server::App::new(sa, model, folders);
 
-    // Ctrl+C or closing the window: stop any calibration step and free the front panel.
+    // Ctrl+C or closing the window: stop any calibration step or survey and free the front panel. A survey
+    // still puts the settings back, and saves what it has.
     let on_exit = app.clone();
     let _ = ctrlc::set_handler(move || {
         on_exit.cal.stop();
-        for _ in 0..30 {
+        on_exit.survey.stop();
+        for _ in 0..if on_exit.survey.running() { 150 } else { 30 } {
             if let Ok(mut sa) = on_exit.sa.try_lock() {
                 let _ = sa.local();
                 break;
@@ -247,8 +260,8 @@ mod tests {
 
     #[test]
     fn arguments() {
-        let o = parse("-a 5 --port COM3 --recordings r trace x.csv --single").unwrap().unwrap();
-        assert_eq!((o.addr, o.port.as_deref(), o.single, o.recordings), (5, Some("COM3"), true, Some("r".into())));
+        let o = parse("-a 5 --port COM3 --recordings r --data d trace x.csv --single").unwrap().unwrap();
+        assert_eq!((o.addr, o.port.as_deref(), o.single, o.recordings, o.data), (5, Some("COM3"), true, Some("r".into()), Some("d".into())));
         assert_eq!(o.words, ["trace", "x.csv"]);
         for bad in ["--addr", "--addr 31", "--http x", "--wat"] {
             assert!(parse(bad).is_err(), "{bad}");

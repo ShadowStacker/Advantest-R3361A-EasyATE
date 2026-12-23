@@ -124,7 +124,7 @@ $("raw").addEventListener("keydown", async e => {
   inp.value = ""; suggest();
   try {
     const r = await api("/api/raw", { text });
-    if (r.busy) { inp.value = text; return log("Busy: wait for the calibration step to finish.", true); }
+    if (r.busy) { inp.value = text; return log(r.busy, true); }
     log(r.reply != null ? `${text} → ${r.reply}` : `sent ${text}`); tpoll(); refreshSettings();
   } catch (err) { log(err.message, true); tpoll(); }
 });

@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Who caused some traffic. `Poll` and `Eeprom` are high-volume and hidden by default.
+/// Who caused some traffic. `Survey`, `Poll` and `Eeprom` are high-volume and hidden by default.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Source {
     You,
@@ -13,6 +13,7 @@ pub enum Source {
     Panel,
     Guard,
     Wizard,
+    Survey,
     Poll,
     Eeprom,
 }
@@ -25,13 +26,14 @@ impl Source {
             Source::Panel => "panel",
             Source::Guard => "guard",
             Source::Wizard => "wizard",
+            Source::Survey => "survey",
             Source::Poll => "poll",
             Source::Eeprom => "eeprom",
         }
     }
 
     fn background(self) -> bool {
-        matches!(self, Source::Poll | Source::Eeprom)
+        matches!(self, Source::Poll | Source::Eeprom | Source::Survey)
     }
 }
 

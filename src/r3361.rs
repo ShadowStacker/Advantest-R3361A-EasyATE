@@ -12,11 +12,19 @@ pub const TOP: f64 = 400.0;
 
 const DB_PER_DIV: [f64; 7] = [10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1];
 pub const UNITS: [&str; 7] = ["dBm", "dBmV", "dBuV", "dBuV emf", "dBpW", "dB", "V"];
+/// The codes for the first ones. Volts have scales of their own, and dB is only for the difference to a stored trace.
+const UNIT_CODES: [&str; 5] = ["UB", "UM", "UU", "UE", "UW"];
 pub const DETECTORS: [(&str, &str); 4] = [("normal", "DTN"), ("posi", "DTP"), ("nega", "DTG"), ("sample", "DTS")];
+
+/// The highest frequency a model goes to.
+pub fn max_hz(model: &str) -> f64 {
+    if model.ends_with('D') { 3.6e9 } else { 2.6e9 }
+}
+
 /// SPM? reply -> name and the code that selects it. Only LINEAR accepts every frequency change; the
 /// analyzer silently ignores CF/SP/FA/FB in FULL and SP in LOG and ZERO.
 const SPAN_MODES: [(&str, &str); 4] = [("linear", "LS"), ("full", "FS"), ("log", "LG"), ("zero", "ZS")];
-const TRIGGERS: [&str; 6] = ["free run", "line", "video", "TV", "ext", "single"];
+const TRIGGERS: [(&str, &str); 6] = [("free run", "FR"), ("line", "LI"), ("video", "VI"), ("TV", "TV"), ("ext", "EX"), ("single", "SI")];
 
 /// Calibration EEPROM (frequency-response data + option flags). Read-only: memory writes are refused.
 pub const EEPROM_BASE: u32 = 0x1A0000;
@@ -60,7 +68,7 @@ fn check_no_list(line: &str) -> Res<()> {
     let (before, title) = line.split_once("LON/").unwrap_or((&line, "")); // a title may say anything
     let after = title.split_once('/').map_or("", |t| t.1);
     if before.contains("RC") || after.contains("RC") {
-        return Err("RC (RECALL) makes the analyzer hang until it's switched off and on, and SHRC (SAVE) opens the same list. Use the analyzer's own keys for both. If you mean two commands that only look like RC together, put a space between them".into());
+        return Err("RC (RECALL) makes the analyzer hang until it's switched off and on, and SHRC (SAVE) opens the same list. The control page can save and recall settings itself: Save/Recall in the menu. If you mean two commands that only look like RC together, put a space between them".into());
     }
     Ok(())
 }
@@ -145,6 +153,23 @@ fn level_code(db: f64) -> String {
     plain(db, 3) + "DB"
 }
 
+/// A level in the unit the analyzer uses now.
+pub fn level_in(unit: &str, level: f64) -> String {
+    if unit == "V" { plain(level * 1e3, 6) + "MV" } else { level_code(level) }
+}
+
+/// How much higher the number for a level is in this unit than in dBm, at 50 Ω. None for volts.
+pub fn above_dbm(unit: &str) -> Option<f64> {
+    match unit {
+        "dBm" => Some(0.0),
+        "dBmV" => Some(47.0),
+        "dBuV" => Some(107.0),
+        "dBuV emf" => Some(113.0),
+        "dBpW" => Some(90.0),
+        _ => None,
+    }
+}
+
 /// A setting that is either a number or left to the analyzer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Val {
@@ -159,7 +184,7 @@ impl Val {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub model: String,
     pub center: f64,
@@ -182,7 +207,7 @@ pub struct Settings {
     pub detector: &'static str,
     pub trigger: &'static str,
     pub cal: bool,
-    /// The tracking generator's level and whether it's on. Only the R3361 models have one.
+    /// The tracking generator's level in dBm and whether it's on. Only the R3361 models have one.
     pub generator: Option<(f64, bool)>,
 }
 
@@ -202,6 +227,37 @@ impl Settings {
             m.insert("tg_on".into(), json!(on));
         }
         m
+    }
+
+    pub fn from_json(v: &Value) -> Res<Self> {
+        let number = |k: &str| v[k].as_f64().filter(|x| x.abs() < 1e12).ok_or(format!("\"{k}\" isn't a number"));
+        let yes = |k: &str| v[k] == true;
+        // "?" stands for something this program doesn't know, and is left alone
+        let one_of = |k: &str, all: &[&'static str]| all.iter().chain(&["?"]).find(|x| v[k] == **x).copied().ok_or(format!("\"{k}\" is {}", v[k]));
+        Ok(Self {
+            model: v["model"].as_str().unwrap_or("?").into(),
+            center: number("center")?,
+            span: number("span")?,
+            span_mode: one_of("span_mode", &SPAN_MODES.map(|m| m.0))?,
+            start: number("start")?,
+            stop: number("stop")?,
+            reference: number("ref")?,
+            dbdiv: v["dbdiv"].as_f64().filter(|d| DB_PER_DIV.contains(d)),
+            ndiv: number("ndiv")?,
+            unit: one_of("unit", &UNITS)?,
+            rbw: number("rbw")?,
+            vbw: number("vbw")?,
+            sweep: number("sweep")?,
+            att: number("att")?,
+            rbw_auto: yes("rbw_auto"),
+            vbw_auto: yes("vbw_auto"),
+            sweep_auto: yes("sweep_auto"),
+            att_auto: yes("att_auto"),
+            detector: one_of("detector", &DETECTORS.map(|d| d.0))?,
+            trigger: one_of("trigger", &TRIGGERS.map(|t| t.0))?,
+            cal: yes("cal"),
+            generator: v["tg"].as_f64().map(|level| (level, yes("tg_on"))),
+        })
     }
 }
 
@@ -420,7 +476,7 @@ impl R3361 {
         Ok(self.num(s)?.round() as i64)
     }
 
-    fn flag(&mut self, s: &str) -> Res<bool> {
+    pub fn flag(&mut self, s: &str) -> Res<bool> {
         Ok(self.int(s)? == 1)
     }
 
@@ -451,6 +507,17 @@ impl R3361 {
         Ok(m)
     }
 
+    pub fn unit(&mut self) -> Res<&'static str> {
+        Ok(lookup(&UNITS, self.int("UN?")?))
+    }
+
+    /// The tracking generator's level in dBm, and whether it's on. The analyzer tells the level in the unit of its screen.
+    pub fn generator(&mut self, unit: &str) -> Res<(f64, bool)> {
+        let level = self.num("TGL?")?;
+        let dbm = if unit == "V" { 20.0 * level.log10() + 13.0 } else { level - above_dbm(unit).unwrap_or(0.0) };
+        Ok((dbm.round(), self.flag("TG?")?))
+    }
+
     fn dbdiv(&mut self) -> Res<Option<f64>> {
         let i = self.int("DD?")?;
         Ok(usize::try_from(i).ok().and_then(|i| DB_PER_DIV.get(i)).copied())
@@ -459,10 +526,10 @@ impl R3361 {
     pub fn settings(&mut self) -> Res<Settings> {
         let model = self.model()?;
         self.details = None;
-        let details = self.details()?;
+        let (details, unit) = (self.details()?, self.unit()?);
         Ok(Settings {
             sweep: details.sweep,
-            generator: if model.starts_with("R3361") { Some((self.num("TGL?")?, self.flag("TG?")?)) } else { None },
+            generator: if model.starts_with("R3361") { Some(self.generator(unit)?) } else { None },
             model,
             center: self.num("CF?")?,
             span: self.num("SP?")?,
@@ -472,7 +539,7 @@ impl R3361 {
             reference: self.num("RL?")?,
             dbdiv: self.dbdiv()?,
             ndiv: self.divisions()?,
-            unit: lookup(&UNITS, self.int("UN?")?),
+            unit,
             rbw: details.rbw,
             vbw: details.vbw,
             att: details.att,
@@ -514,20 +581,25 @@ impl R3361 {
         })
     }
 
-    /// Put back what `settings()` returned.
+    /// Put back what `settings()` returned, except for the generator. There's no marker afterwards.
     pub fn restore(&mut self, s: &Settings) -> Res<()> {
+        self.set_unit(s.unit)?;
         self.linear()?;
         self.set("center", Val::Num(s.center))?;
-        if s.span > 0.0 {
+        if s.span > 0.0 || s.span_mode == "linear" {
             self.set("span", Val::Num(s.span))?;
         }
         if let Some((_, code)) = SPAN_MODES.iter().find(|m| m.0 == s.span_mode && m.0 != "linear") {
             self.cmd(code)?;
         }
-        self.set("ref", Val::Num(s.reference))?;
-        if let Some(d) = s.dbdiv {
+        if let Some(d) = s.dbdiv.filter(|_| s.unit != "V") {
             self.set("dbdiv", Val::Num(d))?;
+            if d == 10.0 {
+                let twelve = s.ndiv == 12.0;
+                self.ensure("DV?", f64::from(u8::from(twelve)), if twelve { "DV1" } else { "DV0" })?;
+            }
         }
+        self.set("ref", Val::Num(s.reference))?;
         self.set("att", Val::or_auto(s.att_auto, s.att))?;
         self.set("rbw", Val::or_auto(s.rbw_auto, s.rbw))?;
         self.set("vbw", Val::or_auto(s.vbw_auto, s.vbw))?;
@@ -535,8 +607,27 @@ impl R3361 {
         if s.detector != "?" {
             self.set_detector(s.detector)?;
         }
-        if s.trigger == "single" { self.cmd("SI")? } else { self.free_run()? }
+        if let Some(i) = TRIGGERS.iter().position(|t| t.0 == s.trigger) {
+            self.ensure("TM?", i as f64, TRIGGERS[i].1)?;
+        }
+        self.ensure("MN?", 0.0, "MO")?; // the sound and the peak search leave a marker behind
         self.cal_signal(s.cal)
+    }
+
+    pub fn set_unit(&mut self, unit: &str) -> Res<()> {
+        let code = match UNITS.iter().position(|u| *u == unit) {
+            Some(i) if i < UNIT_CODES.len() => UNIT_CODES[i],
+            _ if unit == "V" => "LL1",
+            _ => return Ok(()),
+        };
+        let now = self.unit()?;
+        if now == unit {
+            return Ok(());
+        }
+        if now == "V" {
+            self.cmd("DD10DB")?; // the other units don't fit the scale for volts
+        }
+        self.cmd(code)
     }
 
     /// Whether the analyzer makes one sweep after the other. Otherwise, it waits for something.
@@ -545,7 +636,7 @@ impl R3361 {
     }
 
     fn trigger(&mut self) -> Res<&'static str> {
-        Ok(lookup(&TRIGGERS, self.int("TM?")?))
+        Ok(lookup(&TRIGGERS.map(|t| t.0), self.int("TM?")?))
     }
 
     /// 8 or 12 at 10 dB each, 10 at every finer scale.
@@ -564,14 +655,14 @@ impl R3361 {
             reference: self.num("RL?")?,
             dbdiv: self.dbdiv()?,
             ndiv: self.divisions()?,
-            unit: lookup(&UNITS, self.int("UN?")?),
+            unit: self.unit()?,
         })
     }
 
     // --- setters ---
     /// Send `code` unless `query` already gives `want`: a question takes the analyzer 4 ms, but a setting
     /// takes it 50 to 700, even if nothing changes.
-    fn ensure(&mut self, query: &str, want: f64, code: &str) -> Res<()> {
+    pub fn ensure(&mut self, query: &str, want: f64, code: &str) -> Res<()> {
         if self.num(query)? == want { Ok(()) } else { self.cmd(code) }
     }
 
@@ -597,12 +688,13 @@ impl R3361 {
             ("stop", Val::Num(x)) => "FB".to_string() + &freq_code(x),
             ("rbw", Val::Num(x)) => "RB".to_string() + &freq_code(x),
             ("vbw", Val::Num(x)) => "VB".to_string() + &freq_code(x),
-            ("ref", Val::Num(x)) => "RE".to_string() + &level_code(x),
+            ("ref", Val::Num(x)) => "RE".to_string() + &level_in(self.unit()?, x),
             ("dbdiv", Val::Num(x)) => "DD".to_string() + &level_code(x),
             ("att", Val::Num(x)) => "AT".to_string() + &level_code(x),
             ("sweep", Val::Num(x)) => "SW".to_string() + &time_code(x),
             ("tg", Val::Num(x)) if !(-50.0..=0.0).contains(&x) => return Err("the tracking generator goes from -50 to 0 dBm".into()),
-            ("tg", Val::Num(x)) => "TGL".to_string() + &level_code(x.round()),
+            // it goes by the unit of the screen, and in volts it comes out wrong
+            ("tg", Val::Num(x)) => "TGL".to_string() + &level_code(x.round() + above_dbm(self.unit()?).ok_or("the generator's level can't be set while the screen is in volts. Choose dBm first")?),
             _ => return Err(format!("can't set {name} to {v:?}")),
         };
         // Leave a span mode that would ignore this change.
@@ -642,6 +734,10 @@ impl R3361 {
         self.init_replies()
     }
 
+    pub fn has_generator(&mut self) -> Res<bool> {
+        Ok(self.model()?.starts_with("R3361"))
+    }
+
     pub fn generator_on(&mut self, on: bool) -> Res<()> {
         self.cmd(if on { "TG" } else { "TGF" })
     }
@@ -666,18 +762,38 @@ impl R3361 {
         self.cmd("S2")?;
         self.status()?; // clears stale bits, and returns once all earlier commands are done
         self.cmd("SR")?;
+        self.sweep_ends(sweep, 50, cancelled)
+    }
+
+    /// Wait for the "sweep done" status bit, asking every so many ms. False if it doesn't come, or when `cancelled()`.
+    fn sweep_ends(&mut self, sweep: f64, every: u64, cancelled: impl Fn() -> bool) -> Res<bool> {
         let end = Instant::now() + Duration::from_secs_f64((sweep * 1.5 + 3.0).clamp(3.0, 3600.0));
         while Instant::now() < end && !cancelled() {
             if let Some(st) = self.status()? {
                 self.last_status |= st; // keep UNCAL etc. seen during the sweep
                 if st & status::SWEEP_DONE != 0 {
+                    ms(40); // the last points come a little after it
                     (self.settling, self.swept) = (None, Duration::MAX);
                     return Ok(true);
                 }
             }
-            ms(50);
+            ms(every);
         }
         Ok(false)
+    }
+
+    /// One sweep around another frequency, as fast as the analyzer can: 0.5 s and the sweep time itself. It must be in
+    /// single sweep already. Measured: with the start of the sweep in the same line, every point is right from the first
+    /// sweep on. None if the sweep didn't end, or when `cancelled()`.
+    pub fn sweep_at(&mut self, center: f64, cancelled: impl Fn() -> bool) -> Res<Option<Vec<u16>>> {
+        self.last_status = 0;
+        self.cmd("S2")?;
+        self.status()?;
+        self.cmd(&format!("CF{} SR", freq_code(center)))?;
+        if !self.sweep_ends(self.sweep, 10, cancelled)? {
+            return Ok(None);
+        }
+        self.trace_counts("A").map(Some)
     }
 
     // --- trace / markers ---
@@ -922,6 +1038,33 @@ mod tests {
         sa.trace_counts("A").unwrap();
         assert_eq!(sent(), "TBA? DL4 HD0 TBA?");
         assert!(sa.settling.is_some()); // its settings are new, so the picture isn't to be trusted yet
+    }
+
+    /// Always gives the same answers, and notes what it's told.
+    struct Fixed(Vec<(&'static str, &'static str)>, std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl Bus for Fixed {
+        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
+        fn local(&mut self) -> Res<()> { Ok(()) }
+        fn name(&self) -> String { "sim".into() }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(None) }
+        fn write(&mut self, s: &str) -> Res<()> { self.1.lock().unwrap().push(s.into()); Ok(()) }
+        fn query(&mut self, q: &str) -> Res<String> { Ok(self.0.iter().find(|a| a.0 == q).map_or("0", |a| a.1).into()) }
+        fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> { Ok(vec![]) }
+    }
+
+    #[test]
+    fn the_generators_level_is_in_dbm_whatever_the_screen_shows() {
+        // what an R3361A says about -10 dBm, and what it needs for -20 dBm
+        for (unit, says, needs) in [("0", "-00000010E+0", Some("-20DB")), ("1", "00000037E+0", Some("27DB")), ("2", "00000097E+0", Some("87DB")),
+                                    ("3", "00000103E+0", Some("93DB")), ("4", "00000080E+0", Some("70DB")), ("6", "00070.71E-3", None)] {
+            let sent = std::sync::Arc::default();
+            let mut sa = R3361::new(Box::new(Fixed(vec![("UN?", unit), ("TGL?", says)], std::sync::Arc::clone(&sent))), 8).unwrap();
+            let name = sa.unit().unwrap();
+            assert_eq!(sa.generator(name).unwrap(), (-10.0, false), "{name}");
+            assert_eq!(sa.set("tg", Val::Num(-20.0)).is_ok(), needs.is_some(), "{name}");
+            assert_eq!(sent.lock().unwrap().iter().find(|s| s.starts_with("TGL")).cloned(), needs.map(|n| format!("TGL{n} TGF")), "{name}");
+        }
     }
 
     #[test]

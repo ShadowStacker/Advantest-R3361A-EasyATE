@@ -5,7 +5,9 @@ use crate::explore::Explorer;
 use crate::guard::{self, Seen};
 use crate::history::{self, History, Line, Lines};
 use crate::prologix::Res;
-use crate::r3361::{eeprom_report, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
+use crate::r3361::{eeprom_report, max_hz, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
+use crate::saved::{Saved, Setup};
+use crate::survey::{Plan, Survey};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -19,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 13] = [
+const PAGE: [(&str, &str, &str); 15] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -30,6 +32,8 @@ const PAGE: [(&str, &str, &str); 13] = [
     ("/panelkeys.js", "text/javascript", include_str!("../web/panelkeys.js")),
     ("/panel.js", "text/javascript", include_str!("../web/panel.js")),
     ("/explore.js", "text/javascript", include_str!("../web/explore.js")),
+    ("/survey.js", "text/javascript", include_str!("../web/survey.js")),
+    ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
     ("/app.js", "text/javascript", include_str!("../web/app.js")),
@@ -37,23 +41,35 @@ const PAGE: [(&str, &str, &str); 13] = [
 /// What the front panel may ask for to show which softkeys are chosen. None of these changes anything (`SM?` would).
 const STATES: [&str; 33] = ["AA", "AL", "AS", "BA", "CA", "CC", "CL", "CN", "CP", "CR", "DC", "DL", "DM", "DV", "FC", "FO", "FX", "LL", "MN", "MPA", "NI", "PU", "QP", "RO", "SG", "SPM", "SWM", "TA", "TB", "TG", "TM", "UN", "VA"];
 const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
+const SURVEYING: &str = "A survey is running. The live picture comes back when it's done.";
 
 /// JSON with its status code.
 type Answer = (Value, u16);
 
+/// Where files go.
+pub struct Folders {
+    pub backups: PathBuf,
+    pub recordings: PathBuf,
+    pub settings: PathBuf,
+    pub surveys: PathBuf,
+}
+
 pub struct App {
     pub sa: Arc<Mutex<R3361>>,
     pub cal: Arc<CalJob>,
+    pub survey: Survey,
     backups: PathBuf,
+    model: String,
     /// Give the front panel back after every request.
     auto_local: AtomicBool,
-    /// Progress of the EEPROM backup. Also held while starting a backup or a calibration step,
-    /// so the two can't start at the same time.
+    /// Progress of the EEPROM backup. Also held while starting a backup, a calibration step or a survey,
+    /// so that no two of them can start at the same time.
     eeprom: Mutex<Map<String, Value>>,
     console: Arc<Console>,
     guard: Mutex<GuardState>,
     explorer: Mutex<Explorer>,
     history: Mutex<History>,
+    saved: Mutex<Saved>,
     /// When a page last asked for a single setting because someone is using the analyzer's own keys.
     glanced: Mutex<Option<Instant>>,
     /// The last answer of each kind and when it was ready, for `share`.
@@ -86,19 +102,22 @@ impl GuardState {
 }
 
 impl App {
-    pub fn new(sa: R3361, backups: PathBuf, history: History) -> Arc<Self> {
+    pub fn new(sa: R3361, model: String, folders: Folders) -> Arc<Self> {
         let console = sa.console.clone();
         let sa = Arc::new(Mutex::new(sa));
         Arc::new(Self {
             console,
             guard: Mutex::new(GuardState { on: true, tx: false, alarm: None, strong_since: None }),
             explorer: Mutex::default(),
-            history: Mutex::new(history),
+            history: Mutex::new(History::new(folders.recordings, model.clone())),
+            saved: Mutex::new(Saved::new(folders.settings)),
+            survey: Survey::new(folders.surveys),
+            model,
             glanced: Mutex::default(),
             answers: Mutex::default(),
             cal: CalJob::new(sa.clone()),
             sa,
-            backups,
+            backups: folders.backups,
             auto_local: AtomicBool::new(true),
             eeprom: Mutex::new(obj(json!({"state": "idle"}))),
         })
@@ -176,6 +195,10 @@ impl App {
             }
             "/api/recordings" => json_reply((lock(&self.history).list(), 200)),
             "/api/recording" => json_reply((lock(&self.history).status(), 200)),
+            "/api/saved" => json_reply((lock(&self.saved).list(), 200)),
+            "/api/surveys" => json_reply((self.survey.list(), 200)),
+            // how far the survey is, and with `from` its levels from that point on
+            "/api/survey" => json_reply((self.survey.progress(arg("from").map(|_| num("from") as usize)), 200)),
             // for while someone uses the analyzer's own keys: one setting, with as little traffic as possible
             "/api/glance" => {
                 let name = arg("name").unwrap_or("");
@@ -201,7 +224,9 @@ impl App {
                     .with_header(header("Cache-Control", "no-cache")).boxed(), // so that an update shows at once
                 None => {
                     let backup = path.strip_prefix("/backups/").filter(|n| is_backup(n, &[".bin", ".json"])).map(|n| self.backups.join(n));
-                    let file = backup.or_else(|| lock(&self.history).path(&decode(path.strip_prefix("/recordings/")?)).ok());
+                    let named = |folder: &str| path.strip_prefix(folder).map(decode);
+                    let file = backup.or_else(|| lock(&self.history).path(&named("/recordings/")?).ok())
+                        .or_else(|| lock(&self.saved).path(&named("/settings/")?).ok()).or_else(|| self.survey.store.path(&named("/surveys/")?).ok());
                     file.and_then(|f| send(&f)).unwrap_or_else(not_found)
                 }
             },
@@ -287,16 +312,19 @@ impl App {
     }
 
     fn post(self: &Arc<Self>, path: &str, data: &Value) -> ResponseBox {
-        if path == "/api/recordings" {
-            return json_reply(self.recordings(data).map_or_else(|e| (json!({"error": e}), 409), |v| (v, 200)));
+        let files = |res: Res<Value>| json_reply(res.map_or_else(|e| (json!({"error": e}), 409), |v| (v, 200)));
+        match path {
+            "/api/recordings" => return files(self.recordings(data)),
+            "/api/surveys" => return files(self.surveys(data)),
+            _ => {}
         }
         *lock(&self.glanced) = None;
         json_reply(match path {
             "/api/cal/run" => {
                 let step = data["step"].as_str().unwrap_or("");
                 let eeprom = lock(&self.eeprom);
-                let started = if eeprom["state"] == "running" {
-                    Err("wait for the EEPROM backup to finish first".into())
+                let started = if let Some(what) = self.at_work(&eeprom) {
+                    Err(format!("{what} first"))
                 } else if lock(&self.guard).tx && step != "finish" {
                     Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: calibration lowers the attenuator".into())
                 } else {
@@ -341,6 +369,7 @@ impl App {
                 sa.source = Source::Poll;
                 sa.screen(&states(ask))
             }),
+            "/api/saved" => self.settings(data),
             "/api/raw" => self.with_analyzer(Source::You, |sa| {
                 let t = text(data, "text")?.trim();
                 self.allow(t)?;
@@ -381,6 +410,9 @@ impl App {
         let mut sa = loop {
             if self.cal.running() {
                 return (json!({"busy": BUSY}), 200);
+            }
+            if self.survey.running() {
+                return (json!({"busy": SURVEYING, "survey": true}), 200);
             }
             let free = self.sa.try_lock();
             if let Some(v) = ready() {
@@ -449,7 +481,9 @@ impl App {
             }
             "preset" => {
                 self.allow("IP")?;
+                let before = Setup::read(sa)?;
                 sa.preset()?;
+                lock(&self.saved).before = Some((before, arg.clone()));
             }
             "single" => return Ok(json!({"done": sa.single_sweep()?})),
             "continuous" => sa.cmd("FR")?,
@@ -472,10 +506,10 @@ impl App {
             "auto_local" => self.auto_local.store(arg.as_bool().unwrap_or(false), Ordering::Relaxed),
             "eeprom_backup" => {
                 let mut job = lock(&self.eeprom);
-                if self.cal.running() {
-                    return Err("wait for the calibration step to finish first".into());
-                }
                 if job["state"] != "running" {
+                    if let Some(what) = self.at_work(&job) {
+                        return Err(format!("{what} first"));
+                    }
                     *job = obj(json!({"state": "running", "done": 0, "total": 2 * EEPROM_SIZE}));
                     let app = self.clone();
                     std::thread::spawn(move || app.eeprom_job());
@@ -485,6 +519,93 @@ impl App {
             _ => return Err(format!("unknown action {name}")),
         }
         Ok(json!({}))
+    }
+
+    /// What else needs the analyzer for a while, as something to do.
+    fn at_work(&self, eeprom: &Map<String, Value>) -> Option<&'static str> {
+        if eeprom["state"] == "running" {
+            Some("wait for the EEPROM backup to finish")
+        } else if self.cal.running() {
+            Some("wait for the calibration step to finish")
+        } else if self.survey.running() {
+            Some("wait for the survey to finish, or stop it,")
+        } else {
+            None
+        }
+    }
+
+    // --- saved settings ---
+    /// `page`: what the page has to the present settings, such as its markers. It's saved with them, or kept for "back".
+    fn settings(&self, data: &Value) -> Answer {
+        let files = |res: Res<Value>| res.map_or_else(|e| (json!({"error": e}), 409), |v| (v, 200));
+        let name = || text(data, "name");
+        match data["do"].as_str().unwrap_or("") {
+            "save" => self.with_analyzer(Source::App, |sa| {
+                let setup = Setup::read(sa)?;
+                Ok(json!({"name": lock(&self.saved).save(name()?, &setup, &data["page"], now(), data["replace"] == true)?}))
+            }),
+            what @ ("recall" | "back") => self.with_analyzer(Source::App, |sa| {
+                let (setup, page) = if what == "recall" { lock(&self.saved).load(name()?)? } else { lock(&self.saved).before.clone().ok_or("there's nothing to go back to")? };
+                let before = Setup::read(sa)?;
+                lock(&self.explorer).abandon(sa)?;
+                let (floor, tx) = { let g = lock(&self.guard); (g.floor(), g.tx) };
+                lock(&self.saved).before = Some((before, data["page"].clone()));
+                setup.apply(sa, floor, tx)?;
+                self.hold_attenuator(sa)?;
+                Ok(json!({"missed": setup.missed(&Setup::read(sa)?), "page": page}))
+            }),
+            "rename" => files(name().and_then(|n| lock(&self.saved).rename(n, text(data, "to")?)).map(|n| json!({"name": n}))),
+            "delete" => files(name().and_then(|n| lock(&self.saved).delete(n)).map(|()| json!({}))),
+            other => files(Err(format!("unknown request {other}"))),
+        }
+    }
+
+    // --- survey ---
+    fn surveys(self: &Arc<Self>, data: &Value) -> Res<Value> {
+        let name = text(data, "name");
+        Ok(match text(data, "do")? {
+            "start" => {
+                let n = |k: &str| data[k].as_f64().ok_or(format!("missing \"{k}\""));
+                let plan = Plan::new(text(data, "detail")?, n("start")?, n("stop")?, max_hz(&self.model))?;
+                let eeprom = lock(&self.eeprom);
+                if let Some(what) = self.at_work(&eeprom) {
+                    return Err(format!("{what} first"));
+                }
+                if lock(&self.guard).tx {
+                    return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: a survey needs the attenuator at 10 dB".into());
+                }
+                self.survey.begin(plan);
+                let app = self.clone();
+                std::thread::spawn(move || app.survey_job());
+                self.survey.progress(None)
+            }
+            "stop" => {
+                self.survey.stop();
+                json!({})
+            }
+            "rename" => json!({"name": self.survey.store.rename(name?, text(data, "to")?)?}),
+            "delete" => {
+                self.survey.store.delete(name?)?;
+                json!({})
+            }
+            other => return Err(format!("unknown request {other}")),
+        })
+    }
+
+    fn survey_job(&self) {
+        let mut sa = lock(&self.sa);
+        let _ = lock(&self.explorer).abandon(&mut sa); // it's no use to go on listening
+        let judge = |seen: Seen, att: f64| {
+            let mut g = lock(&self.guard);
+            let r = guard::react(seen, att).filter(|_| g.on)?;
+            let why = format!("the survey was stopped to protect the input. {}", r.text);
+            g.alarm = Some(json!({"danger": r.danger, "text": r.text}));
+            Some(why)
+        };
+        let floor = lock(&self.guard).floor();
+        if let Some(setup) = self.survey.work(&mut sa, floor, &judge, &now) {
+            lock(&self.saved).before = Some((setup, Value::Null));
+        }
     }
 
     // --- input overload guard ---
@@ -560,6 +681,7 @@ impl App {
         }
         lock(&self.explorer).abandon(sa)?;
         sa.set("att", Val::Num(p.att))?;
+        sa.set_unit("dBm")?;
         sa.set("ref", Val::Num(p.reference))?;
         sa.set("dbdiv", Val::Num(10.0))?;
         if let Some(f) = arg["freq"].as_f64() {
@@ -578,6 +700,7 @@ impl App {
     /// Measure a signal that runs off the screen, using full attenuation, then frame it.
     fn find_level(&self, sa: &mut R3361) -> Res<Value> {
         sa.set("att", Val::Num(guard::MAX_ATT))?;
+        sa.set_unit("dBm")?;
         sa.set("ref", Val::Num(30.0))?;
         sa.set("dbdiv", Val::Num(10.0))?;
         if !sa.single_sweep()? {
@@ -833,7 +956,8 @@ mod tests {
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
         let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
-        (App::new(sa, PathBuf::new(), History::new(recordings, "R3361A".into())), screen)
+        let folders = Folders { backups: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
+        (App::new(sa, "R3361A".into(), folders), screen)
     }
 
     fn get(app: &App, path: &str, query: &str) -> Value {

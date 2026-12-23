@@ -1,17 +1,18 @@
 // Side panels, menus, keyboard shortcuts, and parts of the page in windows of their own. Starts everything.
 
 // ---------- side panels ----------
-const PANELS = { ex: "explore", learn: "learn", wiz: "wizard" };
+const PANELS = { ex: "explore", sv: "survey", learn: "learn", wiz: "wizard" };
 const panelOpen = id => !$(PANELS[id]).hidden;
 async function showPanel(id) {
   const was = Object.keys(PANELS).find(panelOpen);
   if (was === id) return;
   if (was === "ex" && S.explore?.listening) await stopListen();
   if (was === "learn" && LS.id) await leaveLesson();
-  if (!id) putBack("dock"); else if (id !== "ex") inPlot(() => {})();   // these two explain what's in the plot
+  if (!id) putBack("dock"); else if (id !== "ex") inPlot(() => {})();   // these are about what's in the plot
   for (const p in PANELS) { $(PANELS[p]).hidden = p !== id; document.querySelector(`[data-panel=${p}]`).classList.toggle("on", p === id); }
   $("dock").hidden = !id; if (id) $(PANELS[id]).scrollTop = 0; draw();
   if (id === "ex") renderBands();
+  if (id === "sv") openSurveys();
   if (id === "learn") renderLearn();
   if (id === "wiz") { renderWizard(); pollWizard(); }
 }
@@ -55,7 +56,7 @@ function arrived(win) {
 }
 function putBack(id) {
   const a = away[id]; if (!a) return; delete away[id];
-  if (a.home) { a.home.replaceWith($(id)); docs.splice(docs.indexOf(a.win.document), 1); }
+  if (a.home) { a.win.document.querySelector("dialog[open]")?.close(); a.home.replaceWith($(id)); docs.splice(docs.indexOf(a.win.document), 1); }
   a.win.close(); draw(); placeFront();
 }
 addEventListener("pagehide", () => Object.keys(away).forEach(putBack));
@@ -64,22 +65,24 @@ document.querySelectorAll("[data-pop]").forEach(b => { b.innerHTML = POP; b.titl
 
 // ---------- menus and shortcuts ----------
 const toggleNames = () => { showNames = !showNames; localStorage.setItem("easyate_names", showNames ? "" : "off"); draw(); };
-const preset = async (win = window) => { if (win.confirm("Preset the analyzer to its factory settings?\n\nCalibration data and saved channels aren't affected.")) { resetFront(); await act("preset"); resetHold(); } };
+const preset = async (win = window) => { if (win.confirm("Preset the analyzer to its factory settings?\n\nCalibration data and saved settings aren't affected.")) { resetFront(); if (await act("preset", ofThisPage())) log("Preset. To undo it: Save/Recall, Back to the settings before."); resetHold(); readSaved(); } };
 const visit = file => window.open("https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/" + file, "_blank", "noopener");
-// what it says, shortcut, what it does, and for things that can be on: whether they are. 0 is a line.
+// What it says, shortcut, what it does, for things that can be on: whether they are, and whether it can't be used now.
+// 0 is a line.
 const MENUS = {
   File: [
     ["Record the waterfall", "", toggleRecord, () => rec.on], ["Recordings…", "O", openRecordings], 0,
     ["Save picture", "", inPlot(savePicture)], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
   ],
   Measure: [
-    ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Connect a transmitter…", "", transmitter], 0,
+    ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "Y", () => togglePanel("sv"), () => panelOpen("sv")], ["Connect a transmitter…", "", transmitter], 0,
     ["Highest peak", "P", inPlot(peak)], ["Next peak", "N", inPlot(nextPeak)], ["Marker to center", "M", markerToCenter], ["Clear markers", "Delete", clearMarks], 0,
     ["Max hold", "H", inPlot(() => setHold(!holdOn), () => holdOn), () => holdOn], ["Average", "A", inPlot(() => setAvg(!avgOn), () => avgOn), () => avgOn], ["Start both over", "X", startOver], 0,
     ["Store reference", "", inPlot(storeRef)], ["Show relative to it", "", inPlot(() => refTrace && setRel(!relOn), () => relOn), () => relOn],
   ],
+  "Save/Recall": savedMenu,
   View: [
-    ["Full span", "F", () => set("span", "full")], ["Zoom in", "+", () => zoom(.5)], ["Zoom out", "−", () => zoom(2)], ["Previous view", "Backspace", back], 0,
+    ["Full span", "F", fullSpan], ["Zoom in", "+", () => zoom(.5)], ["Zoom out", "−", () => zoom(2)], ["Previous view", "Backspace", back], 0,
     ["Waterfall", "W", inPlot(toggleFall, fallOpen), fallOpen], ["Band names", "", inPlot(toggleNames, () => showNames), () => showNames],
   ],
   Analyzer: [
@@ -91,29 +94,32 @@ const MENUS = {
     ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Back up the EEPROM…", "", () => $("eedlg").showModal()],
   ],
   Window: [
-    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
+    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
     ["Front panel in its own window", "", () => { if (away.front) return putBack("front"); if (!frontOpen()) showFront(true); popOut("front"); }, () => !!away.front],
     ["Plot in its own window", "", () => away.plotbox ? putBack("plotbox") : popOut("plotbox"), () => !!away.plotbox],
     ["Terminal in its own window", "", () => { if (away.term) return putBack("term"); if (!termOpen()) setTerm(true); popOut("term"); }, () => !!away.term],
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };
+const inMenu = m => typeof m === "function" ? m() : m;
 const KEYS = {};
-for (const items of Object.values(MENUS)) for (const i of items) if (i && i[1]) KEYS[i[1].toLowerCase()] ??= i[2];
+for (const i of Object.values(MENUS).flatMap(inMenu)) if (i && i[1]) KEYS[i[1].toLowerCase()] ??= i[2];
 const field = id => () => $(id).focus();
-Object.assign(KEYS, { " ": () => past ? play() : toggleRun(), escape: () => (past || topAt != null) && backToLive(), "-": KEYS["−"], "=": KEYS["+"], c: field("center"), s: field("span"), r: field("ref"), b: field("rbw"),
-  arrowleft: () => move(-1), arrowright: () => move(1), arrowup: () => past ? stepLine(1) : stepSetting("ref", 1), arrowdown: () => past ? stepLine(-1) : stepSetting("ref", -1) });
+// a moment of the past, and not a survey: that has no time
+const wasThen = () => past && !past.survey;
+Object.assign(KEYS, { " ": () => wasThen() ? play() : toggleRun(), escape: () => (past || topAt != null) && backToLive(), "-": KEYS["−"], "=": KEYS["+"], c: field("center"), s: field("span"), r: field("ref"), b: field("rbw"),
+  arrowleft: () => move(-1), arrowright: () => move(1), arrowup: () => wasThen() ? stepLine(1) : stepSetting("ref", 1), arrowdown: () => wasThen() ? stepLine(-1) : stepSetting("ref", -1) });
 
 function help() {
   const more = [["Type a center frequency", "C"], ["Type a span", "S"], ["Type a reference level", "R"], ["Type an RBW", "B"], ["Move left, right", "← →"], ["Reference level", "↑ ↓"],
     ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Larger or smaller text", "Ctrl + or −"],
     ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"],
     ["Front panel: type a number", "0–9 . −"], ["Front panel: GHz, MHz, kHz, Hz", "G M K H"], ["Front panel: knob, step keys", "← →  ↑ ↓"]];
-  const keys = Object.values(MENUS).flat().filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
+  const keys = Object.values(MENUS).flatMap(inMenu).filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
   $("helpcard").replaceChildren(...[...keys, ...more].map(([t, key]) => { const d = el("div"); d.append(el("span", "", t), el("b", "", key)); return d; }));
   $("helpdlg").showModal();
 }
@@ -125,27 +131,32 @@ function drop(btn, box) {
 }
 function closeMenu() { $("menu").hidden = $("guardpop").hidden = true; dropped?.classList.remove("on"); dropped = null; }
 function openMenu(btn, focus) {
-  $("menu").replaceChildren(...MENUS[btn.textContent].map(i => {
+  $("menu").replaceChildren(...inMenu(MENUS[btn.textContent]).map(i => {
     if (!i) return el("hr");
-    const [text, key, run, on] = i, b = el("button"); b.append(el("span", "", text), el("kbd", "", key));
+    const [text, key, run, on, off] = i, b = el("button"); b.append(el("span", "", text), el("kbd", "", key)); b.disabled = !!off;
     b.setAttribute("role", on ? "menuitemcheckbox" : "menuitem"); if (on) b.setAttribute("aria-checked", !!on());
     b.onclick = () => { closeMenu(); run(); }; return b;
   }));
-  drop(btn, $("menu")); if (focus) $("menu").querySelector("button").focus();
+  drop(btn, $("menu")); if (focus) $("menu").querySelector("button:not(:disabled)").focus();
+}
+// what's in this one can change on another page
+async function openSavedMenu(btn, focus) {
+  const was = JSON.stringify(saved); openMenu(btn, focus); await readSaved(); if (dropped === btn && JSON.stringify(saved) !== was) openMenu(btn, focus);
 }
 $("menus").append(...Object.keys(MENUS).map(name => {
   const b = el("button", "", name); b.setAttribute("role", "menuitem"); b.setAttribute("aria-haspopup", "true");
-  b.onclick = e => dropped === b ? closeMenu() : openMenu(b, !e.detail);   // detail is 0 when it was opened with the keyboard
-  b.onpointerenter = () => { if (dropped && dropped !== b && dropped.parentNode === b.parentNode) openMenu(b); }; return b;
+  const show = MENUS[name] === savedMenu ? openSavedMenu : openMenu;
+  b.onclick = e => dropped === b ? closeMenu() : show(b, !e.detail);   // detail is 0 when it was opened with the keyboard
+  b.onpointerenter = () => { if (dropped && dropped !== b && dropped.parentNode === b.parentNode) show(b); }; return b;
 }));
 $("prot").onclick = () => dropped === $("prot") ? closeMenu() : drop($("prot"), $("guardpop"));
 $("guardpop").addEventListener("click", e => { if (e.target.closest("button")) closeMenu(); });
 
 function menuKey(e) {
-  const items = [...$("menu").querySelectorAll("button")], at = items.indexOf(document.activeElement), tops = [...$("menus").children], by = { ArrowDown: 1, ArrowUp: -1 }[e.key], side = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  const items = [...$("menu").querySelectorAll("button:not(:disabled)")], at = items.indexOf(document.activeElement), tops = [...$("menus").children], by = { ArrowDown: 1, ArrowUp: -1 }[e.key], side = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (e.key === "Escape") { const b = dropped; closeMenu(); b.focus(); }
   else if (by && !$("menu").hidden) items[(at + by + items.length + (at < 0 && by < 0 ? 1 : 0)) % items.length].focus();
-  else if (side && tops.includes(dropped)) openMenu(tops[(tops.indexOf(dropped) + side + tops.length) % tops.length], true);
+  else if (side && tops.includes(dropped)) tops[(tops.indexOf(dropped) + side + tops.length) % tops.length].click();
   else return;
   e.preventDefault();
 }
@@ -173,7 +184,7 @@ document.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => b.clo
 if (localStorage.getItem("easyate_front")) showFront(true);
 if (localStorage.getItem("easyate_term")) setTerm(true);
 if (localStorage.getItem("easyate_fallopen")) showFall(true);
-eepromPoll();
+eepromPoll(); followSurvey();
 refreshSettings().then(() => {
   // analyzer left in single-sweep mode: start paused rather than re-reading a frozen trace
   setRunning(S.trigger !== "single"); if (!running) grab().catch(() => {});

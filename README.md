@@ -1,66 +1,178 @@
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="EasyATE: new life for the Advantest R3361A spectrum analyzer"></p>
+
 <h1 align="center">Advantest R3361A EasyATE</h1>
 
-<p align="center"><b>Bring a 1990s spectrum analyzer into the browser.</b><br>
-Live control, guided calibration, input protection and a GPIB terminal for the Advantest R3361A,<br>in one small program for Windows and Linux.</p>
+<p align="center"><b>Your 1990s spectrum analyzer, in the browser.</b><br>
+Live picture, waterfall, radio, lessons and guided calibration, in one small program for Windows and Linux.<br>
+No installer, no internet, no account.</p>
 
 <p align="center">
-<a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ShadowStacker/Advantest-R3361A-EasyATE?label=download"></a>
+<a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ShadowStacker/Advantest-R3361A-EasyATE?label=download&color=f2b84b"></a>
 <a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml"><img alt="Build" src="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml/badge.svg"></a>
+<a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4fb3e6"></a>
+<a href="#get-started"><img alt="Runs on Windows and Linux" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux-5ccb97"></a>
+<a href="#build-it-yourself"><img alt="Vibe coded in Rust" src="https://img.shields.io/badge/vibe%20coded%20in-Rust-b86d24?logo=rust"></a>
 </p>
 
-![EasyATE showing the analyzer's own 30 MHz test signal, with markers and the terminal open](docs/images/main.jpg)
+<p align="center">
+<a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+<a href="#get-started">Get started</a> &nbsp;·&nbsp;
+<a href="#what-can-i-do-with-it">What can I do with it?</a> &nbsp;·&nbsp;
+<a href="#guides">Guides</a> &nbsp;·&nbsp;
+<a href="#questions-and-answers">Questions</a> &nbsp;·&nbsp;
+<a href="CHANGELOG.md">Changelog</a>
+</p>
 
-## What it does
+![EasyATE in 46 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-- **Live picture.** The analyzer's trace in your browser. Zoom with the mouse wheel, drag to move, click for a marker. With max hold, averaging, a relative (normalized) view, and CSV and PNG export.
-- **Waterfall.** Every sweep is a line of color below the plot, so you see when signals come and go. Click a moment to go back to it.
-- **Recording.** Keeps every sweep in a file, for a minute or a whole night, and plays it back.
-- **Front panel.** The analyzer's front on your screen: its picture, live, and its keys to click. Rest the mouse on a key to see what it does.
-- **Compact.** All settings in two rows above the plot, everything else in menus with keyboard shortcuts. The plot, the front panel and the terminal can move to a second screen.
-- **Explore.** Pick FM radio, aircraft, weather radio, cell towers, LoRa, Wi-Fi and more. The analyzer sets itself up, and the page names what it finds.
-- **Listen.** Turns the analyzer into a radio, using the AM/FM sound output it already has.
-- **Learn.** Four short lessons on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step.
-- **Calibration wizard.** Runs the analyzer's self-calibration, then checks level, RBW switching, tracking generator and flatness against the factory specs. Each step says what to connect, what you'll see and which keys do the same by hand. You get a pass/fail report.
-- **Tracking generator** on, off and level from the page.
-- **Input protection.** Tells you which attenuator you need *before* you connect a radio, and keeps the analyzer's attenuator switched in.
-- **Terminal.** Every command and reply, explained in plain words. Type your own, with completion and history.
-- **EEPROM backup.** Saves the factory calibration data, which can't be recreated without lab equipment. Read-only: the program refuses every memory-write command.
-- **Command line** for scripts.
+> **New in 1.5.0:** the [survey](docs/SURVEY.md), which shows everything from 0 to 2.6 GHz in one sharp picture, and [saved settings](docs/SAVED-SETTINGS.md). See [all changes](CHANGELOG.md).
 
-![The waterfall below the plot, with the test signal switched on and off](docs/images/waterfall.jpg)
+## What can I do with it?
 
-![The analyzer's front panel, with the marker on its own test signal](docs/images/front-panel.jpg)
-
-![A lesson on resolution bandwidth, using the analyzer's own test signal](docs/images/learn.jpg)
-
-| Transmitter check | Calibration wizard |
+| You want to | EasyATE has |
 |---|---|
-| ![The transmitter dialog approves a 5 W handheld with a 30 dB attenuator](docs/images/transmitter.jpg) | ![The wizard's results table, all checks passed](docs/images/wizard.jpg) |
+| 📡 See what's on the air | **[Explore](docs/EXPLORE.md):** pick one of 16 bands, from AM radio to Wi-Fi. The analyzer sets itself up, and the page names what it finds |
+| 🎧 Hear it | **[Listen](docs/EXPLORE.md#listen):** one click, and the analyzer is a radio for FM, aircraft, weather radio and more |
+| 🔭 See everything at once, and what's new | **[Survey](docs/SURVEY.md):** the whole range in one picture, 250 times finer than a single sweep. Compare two of them to see what has changed |
+| 🌊 Catch what comes and goes | **[Waterfall](docs/WATERFALL.md):** every sweep is a line of color. Go back to any moment of the last 40 minutes, or record a whole night |
+| 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
+| 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
+| 💾 Keep the factory calibration safe | **[EEPROM backup](docs/GPIB.md#calibration-eeprom-backup):** saves the data that can't be made again without a lab. It only reads: commands that write to that memory are refused |
+| 🔒 Check a transmitter without killing the input | **[Input protection](docs/INPUT-PROTECTION.md):** tells you which attenuator you need *before* you connect the radio, and watches the level afterwards |
+| 🎛️ Work the analyzer from your chair | **[Front panel](docs/FRONT-PANEL.md):** its screen, live, and its keys to click. Rest the mouse on a key to see what it does |
+| ⭐ Come back to a setup | **[Saved settings](docs/SAVED-SETTINGS.md):** everything that's set, under a name, back with one click |
+| 📈 Measure a filter or a cable | The **tracking generator** on, off and level from the page, and a stored reference to compare with |
+| ⌨️ Do it your own way | A **[terminal](docs/GPIB.md)** that explains every command, a [command line](#command-line) for scripts, and pictures (PNG) and data (CSV) to save |
+
+And the basics, of course: all settings in two rows above the plot, zoom with the mouse wheel, markers with a click, max hold, average, and a [keyboard shortcut](#keyboard-and-mouse) for nearly everything.
+
+## A closer look
+
+*The pictures with radio signals come from a simulated analyzer with invented signals. The front panel, the lesson and the calibration results are from a real R3361A.*
+
+### See what's on the air
+
+![The FM band: the stations have their frequencies above them, a list at the side has a Listen button for each, and the waterfall below shows the last minute](docs/images/main.jpg)
+
+Yellow is now, blue is the highest level so far, and the waterfall shows the last minute. Click a station in the list to hear it.
+
+### Everything in one sharp picture
+
+![Top: a single sweep from 0 to 2.6 GHz. Bottom: a survey of the same, with narrow, clearly separated signals and much less noise](docs/images/survey-before-after.jpg)
+
+At the top is what a single sweep shows, below it a survey of the same signals. EasyATE goes through the range in small pieces and joins them. A quick survey takes 1½ minutes, the finest 16, with 350,000 points to zoom into.
+
+![Two surveys compared. The list says what's new, weaker and gone](docs/images/survey-compare.jpg)
+
+Compare two surveys, and the list says what's new, stronger, weaker or gone. So what does that new charger put on the air? Make one without it and one with it.
+
+### See when signals come and go
+
+![The waterfall from 902 to 928 MHz, with stripes, dots and dashes](docs/images/waterfall-lora.jpg)
+
+Each line is one sweep, the newest at the top. Stripes are always on, dots are sensors and other gadgets. The bright dashes at 919 MHz spell EASYATE in Morse code, from the bottom up.
+
+![The waterfall from 2.4 to 2.5 GHz: two Wi-Fi channels, a microwave oven, and Bluetooth all over the band](docs/images/waterfall-wifi.jpg)
+
+Two Wi-Fi channels, a microwave oven, and Bluetooth hopping all over the place. Click anywhere in the past, and the plot shows that moment.
+
+### The whole front panel, on your screen
+
+![The front panel of the R3361A in the browser, with its amber screen, softkeys, knob and keys. A tooltip explains the key MKR→](docs/images/front-panel.jpg)
+
+The picture is live, and a click on a key does the same as pressing it by hand. The softkeys and the knob work, too.
+
+### For people who aren't engineers
+
+![A lesson on resolution bandwidth. It says what has changed: the noise went from −81.4 to −92.8 dBm](docs/images/learn.jpg)
+
+Three of the four lessons use the analyzer's own test signal, so there's nothing to connect. They measure along with you, and explain what you've just seen.
+
+| Is this transmitter safe to connect? | Is the analyzer still accurate? |
+|---|---|
+| ![The transmitter dialog: a handheld with 5 W through a 30 dB attenuator is safe to connect](docs/images/transmitter.jpg) | ![The results of the calibration wizard, all checks passed](docs/images/wizard.jpg) |
+| Say what your radio puts out and which attenuator you have. EasyATE works out what reaches INPUT, and says no if that's too much. | The analyzer that EasyATE was developed on read 1.5 dB too low. After its self-calibration, it was right to within 0.1 dB. |
+
+### And for those who are: every command, explained
+
+![The terminal, with an explanation beside each command, for example CF98.1MZ: center frequency → 98.1 MHz](docs/images/terminal.jpg)
+
+The terminal shows what goes over the wire, in plain words. Type your own commands, with completion and history. The [GPIB notes](docs/GPIB.md) tell what it took to talk to this analyzer reliably, traps included.
 
 ## You need
 
 - An Advantest **R3361A**. Other R3261/R3361 models use the same commands and will probably work, but haven't been tried.
-- A **Prologix GPIB-USB** controller.
+- A **Prologix GPIB-USB** adapter.
+- A computer with **Windows 10/11 or Linux**, and a browser.
+- An antenna. A piece of wire does for a start, and the first three lessons don't need any.
+
+```mermaid
+flowchart LR
+    A["Antenna, cable, or<br>radio with attenuator"] --> B["R3361A<br>9 kHz – 2.6 GHz"]
+    B <-->|GPIB| C["Prologix<br>GPIB-USB"]
+    C <-->|USB| D["easyate<br>on your computer"]
+    D <-->|"localhost:8361"| E["Your browser"]
+```
 
 ## Get started
 
-1. **Download** the file for your system from [Releases](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest) and unpack it.
+1. **Download** the file for your system and unpack it.
+
+   | System | File | |
+   |---|---|---|
+   | **Windows** 10/11 | [easyate-windows-x64.zip](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-windows-x64.zip) | The program isn't signed, so SmartScreen may ask: *More info → Run anyway*. If no adapter is found, install the [FTDI VCP driver](https://ftdichip.com/drivers/vcp-drivers/) |
+   | **Linux** PC | [easyate-linux-x64.tar.gz](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-linux-x64.tar.gz) | Give yourself access to the adapter once: `sudo usermod -aG dialout $USER` (on Arch, `uucp` instead of `dialout`), then log out and in |
+   | **Raspberry Pi** and other ARM, 64-bit | [easyate-linux-arm64.tar.gz](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-linux-arm64.tar.gz) | The same as for a Linux PC |
+
 2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** The other way round, it can hang on its splash screen.
 3. **Run `easyate`.** It finds the adapter and opens the control page in your browser.
 
-While the page shows a live picture, the analyzer's own keys are locked. Click **Pause** to use them.
-
-| System | Notes |
-|---|---|
-| **Windows** 10/11 | Double-click `easyate.exe`. The program isn't signed, so SmartScreen may ask: *More info → Run anyway*. If no adapter is found, install the [FTDI VCP driver](https://ftdichip.com/drivers/vcp-drivers/). |
-| **Linux** | Give yourself access to the port once: `sudo usermod -aG dialout $USER` (`uucp` on Arch), then log out and in. |
-
-Tested on hardware so far: **Linux only**. The Windows version passes the automated tests but hasn't been used with an analyzer yet. Reports are welcome.
+Tested on hardware so far: **a Linux PC only**. The other versions pass the automated tests but haven't been used with an analyzer yet. [Reports are welcome](#you-can-help).
 
 > [!WARNING]
 > **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Choose **Measure → Connect a transmitter…** first, and see [Input protection](docs/INPUT-PROTECTION.md).
 
+### Your first ten minutes
+
+1. Press <kbd>L</kbd> and take the lesson **Find a signal**. It needs no antenna.
+2. Connect an antenna or a piece of wire to INPUT, press <kbd>E</kbd> and choose **FM radio**. With headphones or a small speaker in the PHONE jack, click **Listen** next to a station.
+3. Press <kbd>W</kbd> for the waterfall. Now try **LoRa / Meshtastic** or **Wi-Fi / Bluetooth**, and watch things come and go.
+4. Press <kbd>Y</kbd> and start a **Quick** survey. Make another one next month, and compare.
+
+> [!TIP]
+> While the page shows a live picture, the analyzer's own keys are locked. Press <kbd>Space</kbd> or click **Pause** to use them.
+
+## Keyboard and mouse
+
+<details>
+<summary><b>The most useful ones</b> (press <kbd>?</kbd> in EasyATE for all of them)</summary>
+
+| Key | | Key | |
+|---|---|---|---|
+| <kbd>Space</kbd> | live picture on or off | <kbd>E</kbd> | Explore |
+| <kbd>Enter</kbd> | one sweep, then stand still | <kbd>Y</kbd> | survey |
+| <kbd>F</kbd> | full span | <kbd>W</kbd> | waterfall |
+| <kbd>+</kbd> <kbd>−</kbd> | zoom in, zoom out | <kbd>O</kbd> | recordings |
+| <kbd>Backspace</kbd> | previous view | <kbd>V</kbd> | front panel |
+| <kbd>←</kbd> <kbd>→</kbd> | move left, right | <kbd>U</kbd> | saved settings |
+| <kbd>↑</kbd> <kbd>↓</kbd> | reference level | <kbd>L</kbd> | lessons |
+| <kbd>P</kbd> <kbd>N</kbd> | highest peak, next peak | <kbd>T</kbd> | terminal |
+| <kbd>M</kbd> | marker to center | <kbd>C</kbd> <kbd>S</kbd> | type a center frequency, a span |
+| <kbd>H</kbd> <kbd>A</kbd> | max hold, average | <kbd>R</kbd> <kbd>B</kbd> | type a reference level, an RBW |
+
+| Mouse | |
+|---|---|
+| Wheel | zoom. On the scale at the left: reference level |
+| Drag | move. With Shift: zoom into that range |
+| Click | set the marker. With Shift: add another one |
+| Click in the waterfall | show that moment |
+
+</details>
+
 ## Command line
+
+<details>
+<summary><b>For scripts, and for a quick look without the browser</b></summary>
 
 ```bash
 easyate                          # start the control page
@@ -70,31 +182,72 @@ easyate trace out.csv --single   # one fresh sweep to a file
 easyate ask "MFL?"               # any query
 easyate cmd "CF100MZ"            # any command
 easyate eeprom-backup cal.bin    # save the calibration EEPROM
+easyate --data DIR               # keep your files in another folder
 easyate --help                   # all options
 ```
 
 The input guard belongs to the control page. Command-line commands bypass it.
 
-## Documentation
+</details>
 
-- [Explore, listen and learn](docs/EXPLORE.md): what to look for, how the sound works, how exact the frequencies are
-- [The front panel](docs/FRONT-PANEL.md): what you can click, and what works by hand only
-- [The waterfall and recordings](docs/WATERFALL.md): how to read it, how to look back and record, the file format
-- [Calibration guide](docs/CALIBRATION.md): the wizard's steps by hand, with the specs behind them
-- [Input protection](docs/INPUT-PROTECTION.md): limits, attenuator table, what the guard can't do
-- [GPIB notes](docs/GPIB.md): command cheat sheet, trace format, traps, EEPROM layout
-- [Changelog](CHANGELOG.md)
+## Guides
 
-## Planned
+| Guide | What's in it |
+|---|---|
+| [Explore, listen and learn](docs/EXPLORE.md) | What to look for, how the sound works, how exact the frequencies are |
+| [The survey](docs/SURVEY.md) | How to make, read and compare them, and what they can't show |
+| [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
+| [The front panel](docs/FRONT-PANEL.md) | What you can click, and what works by hand only |
+| [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't |
+| [Calibration](docs/CALIBRATION.md) | The wizard's steps by hand, with the specs behind them |
+| [Input protection](docs/INPUT-PROTECTION.md) | The limits, which attenuator for which radio, and what the guard can't do |
+| [GPIB notes](docs/GPIB.md) | Commands, speed, trace format, traps, EEPROM layout. Useful for your own programs, too |
+| [Changelog](CHANGELOG.md) | What's new in each version |
 
-- Filter check with plain-language results
-- An event log for the waterfall: what appeared, when, and for how long
-- Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
-- Guided handheld and ham radio checks: power, harmonics, frequency error
-- Antenna and SWR wizard, using the tracking generator and a return-loss bridge
-- Cable and amplifier checks
-- More lessons
-- Limit lines
+## Questions and answers
+
+**How fast is the live picture?**<br>
+About 4 new sweeps a second. The analyzer sets the limit: it sends 24 kB/s, and the adapter could do about 450. The baud rate makes no difference. Here are the [measurements](docs/GPIB.md#how-fast-is-it).
+
+**Does it need the internet?**<br>
+No. The page comes from the program itself, and nothing is sent anywhere. Only the links to these guides lead to GitHub.
+
+**Can it damage my analyzer?**<br>
+It can't change the calibration memory, because it refuses those commands. The real danger is too much power at INPUT, and against that only an attenuator helps. EasyATE tells you which one, and warns you if a signal gets close to the limit.
+
+**It says that no adapter was found.**<br>
+On Linux it's usually the access to the port, on Windows the driver: see [Get started](#get-started). Another program that uses the adapter can be the reason, too. If you have several, `--port NAME` picks one.
+
+**Do other GPIB adapters work?**<br>
+Only the Prologix GPIB-USB has been tried. One that takes the same `++` commands may work.
+
+**Where are my files?**<br>
+Next to the program, in the folders `recordings`, `surveys`, `settings` and `backups`. `--data DIR` puts them somewhere else.
+
+**Are the band names right where I live?**<br>
+They follow the band plan of the US. Elsewhere the frequencies are still right, but some names won't be.
+
+**Can others on my network open the page?**<br>
+No, only your own computer can, unless you start EasyATE with `--bind`. There is no password, so don't do that on a network you don't trust.
+
+## Roadmap
+
+- [x] Explore, Listen and the first lessons (1.1)
+- [x] Compact layout, zoom with the mouse, eight markers (1.2)
+- [x] Waterfall with recording (1.3)
+- [x] The front panel on your screen (1.4)
+- [x] Survey and saved settings (1.5)
+- [ ] An event log for the waterfall: what appeared, when, and for how long
+- [ ] Filter check with plain-language results, then cables and amplifiers
+- [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
+- [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
+- [ ] Guided handheld and ham radio checks: power, harmonics, frequency error
+- [ ] Limit lines
+- [ ] More lessons
+
+## You can help
+
+Do you have an analyzer from this family and a Prologix adapter? Then please [open an issue](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues) and say how it went, good or bad. Reports from **Windows** or a **Raspberry Pi** and from **other R3261 and R3361 models** help most. Ideas are welcome, too.
 
 ## Build it yourself
 
@@ -105,7 +258,10 @@ cargo test
 cargo build --release
 ```
 
-The tests run the calibration wizard against a simulated analyzer, so you don't need the hardware.
+The tests run against a simulated analyzer, so you don't need the hardware.
+
+<details>
+<summary><b>What's where in the code</b></summary>
 
 | File | |
 |---|---|
@@ -115,12 +271,18 @@ The tests run the calibration wizard against a simulated analyzer, so you don't 
 | `src/explore.rs` | Explore, Listen and lesson setups |
 | `src/guard.rs` | Input protection rules |
 | `src/history.rs` | The waterfall's memory and recordings |
+| `src/survey.rs` | The survey |
+| `src/saved.rs` | Saved settings |
+| `src/store.rs` | Folders with files that people name |
 | `src/console.rs` | Traffic log for the terminal |
 | `src/server.rs` | Local web server |
-| `web/` | The control page. It's built into the program, so rebuild after changing it |
+| `src/main.rs` | Command line and start |
+| `web/` | The control page, in plain JavaScript. It's built into the program, so rebuild after changing it |
 
-The control page is reachable only from your own computer unless you start it with `--bind`. There is no password, so don't do that on a network you don't trust.
+</details>
 
----
+## License
 
-An independent hobby project, not affiliated with Advantest or Prologix. Use it at your own risk.
+EasyATE is free software under the [MIT license](LICENSE): use it, change it, pass it on. The packages built into it have licenses of their own, listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+
+This is an independent hobby project, not affiliated with Advantest or Prologix. Use it at your own risk.

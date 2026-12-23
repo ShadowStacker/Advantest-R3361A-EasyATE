@@ -8,10 +8,10 @@ let T = null;               // last trace {start, stop, ref, dbdiv, ndiv, unit, 
 let running = true;
 let keysOut = false;        // someone is using the analyzer's own keys: they're locked while we talk to it, so keep quiet
 let trouble = "";           // why the analyzer can't be read
-let past = null;            // set while the plot shows a moment of the past, see waterfall.js. S and T are from then
+let past = null;            // set while the plot shows a moment of the past or a survey, see waterfall.js and survey.js. S and T are from then
 const polling = () => running && !keysOut, live = () => polling() && !past;
 const nowS = () => past?.S ?? S;   // the settings now, even while the plot shows the past
-const maxHz = () => /D$/.test(S.model || "") ? 3.6e9 : 2.6e9;
+const maxHz = () => /D$/.test(nowS().model || "") ? 3.6e9 : 2.6e9;
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -72,28 +72,30 @@ function refreshSettings() { return refreshing ??= readSettings().finally(() => 
 async function readSettings() {
   try {
     const j = await api("/api/settings");
-    if (j.busy) return;
+    if (j.busy) { if (!nowS().model) $("conn").textContent = j.survey ? "making a survey" : "busy"; return; }
     const before = (past?.S ?? S).trigger; j.at = performance.now();
     if (past) past.S = j; else S = j;
     showGuard(j.guard); fill(); if (T) draw(); if (!running) followFront();
     // someone switched it with the analyzer's keys or a command: nothing moves until the next sweep is asked for
     if (j.trigger === "single" && before && before !== "single" && running) { setRunning(false); log("The analyzer is in single sweep. Click Run for a live picture."); }
-    $("conn").textContent = `${S.model} · GPIB ${S.addr}`; $("conn").className = "ok"; $("conn").title = "Connected through " + S.port;
+    $("conn").textContent = `${j.model} · GPIB ${j.addr}`; $("conn").className = "ok"; $("conn").title = "Connected through " + j.port;
   } catch (e) { $("conn").textContent = "not connected"; $("conn").className = "bad"; log(e.message, true); }
 }
 async function set(name, value) {
+  if (surveying()) return;
   try {
     leavePast(); if (S.explore?.listening && ["span", "start", "stop"].includes(name)) await stopListen();
     const r = await api("/api/set", { name, value });
-    if (r.busy) return log("Busy: wait for the calibration step to finish.", true);
+    if (r.busy) return log(r.busy, true);
     log(`${LABEL[name] || name} → ${typeof value === "number" && SHOW[name] ? SHOW[name](value) : value}`); resetHold(); await refreshSettings();
   } catch (e) { log(e.message, true); await refreshSettings(); }
 }
 async function act(name, arg) {
+  if (surveying()) return;
   leavePast();
   try {
     const r = await api("/api/action", { name, arg });
-    if (r.busy) { log("Busy: wait for the calibration step to finish.", true); return; }
+    if (r.busy) { log(r.busy, true); return; }
     await refreshSettings(); return r;
   } catch (e) { log(e.message, true); }
 }
@@ -127,7 +129,11 @@ const STEP = { center: (v, d) => within(division(v, d), S.span / 2, maxHz() - S.
   span: (v, d) => rung(v, d, [1, 2, 5]), sweep: (v, d) => rung(v, d, [1, 2, 5]), rbw: (v, d) => rung(v, d, [1, 3]), vbw: (v, d) => rung(v, d, [1]),
   ref: (v, d) => v + d * (S.dbdiv || 10), att: (v, d) => v + 10 * d, tg: (v, d) => v + 5 * d };
 const RANGE = { span: [1e3, 3.6e9], sweep: [.03, 1000], rbw: [30, 1e6], vbw: [10, 1e6], ref: [-109.9, 40], att: [0, 50], tg: [-50, 0] };
-const limits = (name, kind) => { const [lo, hi] = RANGE[name] || [0, 1e12]; return [lo, kind === "freq" ? Math.min(hi, maxHz()) : hi]; };
+const ABOVE_DBM = { dBmV: 47, dBuV: 107, "dBuV emf": 113, dBpW: 90 };   // how much higher numbers are in these units
+const limits = (name, kind) => {
+  const [lo, hi] = RANGE[name] || [0, 1e12], more = name === "ref" ? ABOVE_DBM[S.unit] ?? 0 : 0;
+  return [lo + more, kind === "freq" ? Math.min(hi, maxHz()) : hi + more];
+};
 const waiting = {};
 function stepSetting(name, d) {
   const inp = $(name), v = parseNum(inp.value, inp.dataset.kind, name); if (isNaN(v)) return;
@@ -138,13 +144,16 @@ function stepSetting(name, d) {
 // Send a typed or stepped value. There's nothing to see below 0 Hz or above the top, so a range that would reach there
 // is made to fit: a new center makes the span smaller, a new span moves the center.
 function apply(name, v) {
-  leavePast();
+  if (past?.survey && name === "ref") return scaleSurvey({ ref: v });
+  const inside = past?.survey && ["center", "span", "start", "stop"].includes(name);   // that only moves the picture
+  if (!inside) { if (surveying()) return fill(); leavePast(); }
   const top = maxHz(), { center, span, start, stop } = S;
   let c = center, s = span;
   if (name === "center" && v > 0 && v < top) { c = v; s = Math.min(span, 2 * v, 2 * (top - v)); }
   else if (name === "span" && v > 0) { s = Math.min(v, top); c = clamp(center, s / 2, top - s / 2); }
   else if (name === "start" && v >= stop && v < top) { s = Math.min(span, top - v); c = v + s / 2; }
   else if (name === "stop" && v <= start && v > 0) { s = Math.min(span, v); c = v - s / 2; }
+  if (inside) return s === span && c === center ? goTo(name === "start" ? v : start, name === "stop" ? v : stop) : goTo(c - s / 2, c + s / 2);
   S[name] = v;
   if (name === "center" ? s === span : name === "span" ? c === center : s === span && c === center) return set(name, v);
   log(`${LABEL[name]} → ${fmtF(v)}, ${name === "center" ? "span reduced to " + fmtF(s) : "center moved to " + fmtF(c)} to fit`);
@@ -166,7 +175,8 @@ $("strip").addEventListener("focusin", e => { if (e.target.dataset.kind) { e.tar
 $("strip").addEventListener("focusout", () => { fill(); showHint(); });
 document.querySelectorAll("#strip input").forEach(i => { i.autocomplete = "off"; i.spellcheck = false; });
 document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => set(b.dataset.set, b.dataset.val));
-$("dbdiv").onchange = () => set("dbdiv", parseFloat($("dbdiv").value));
+$("dbdiv").onchange = () => { const v = parseFloat($("dbdiv").value); if (past?.survey) scaleSurvey({ dbdiv: v }); else set("dbdiv", v); };
+const fullSpan = () => past?.survey ? goTo(0, maxHz()) : set("span", "full");
 $("detector").onchange = () => act("detector", $("detector").value);
 const generator = () => act("tg", !S.tg_on);
 $("tgbtn").onclick = generator;
@@ -183,12 +193,29 @@ function setRunning(on) {
 }
 async function toggleRun() { if (past) return backToLive(); setRunning(!running); if (running) { log(""); await act("continuous"); sendView(); } }
 async function singleSweep() {
+  if (surveying()) return;
   leavePast(); setRunning(false); log("Single sweep…"); await sendView(true);
   const r = await act("single"); await grab(); log(r?.done ? "Single sweep done." : "The sweep didn't finish in time.", !r?.done);
 }
 $("run").onclick = toggleRun; $("single").onclick = singleSweep;
 
-// ---------- saving files ----------
+// ---------- files ----------
+// A line in a list of files, such as recordings. A click opens it, and it can be renamed, copied and deleted.
+// `change`: tells the program to do one of these.
+function fileRow({ name, title, cells = [], tip, folder, busy, open, change }) {
+  const row = el("div", "filerow"), b = el("button", "open"), copy = el("a", "", "Save a copy");
+  const small = (text, tip, run) => { const s = el("button", "", text); s.title = tip; s.disabled = !!busy; s.onclick = run; return s; };
+  b.append(el("b", "", title), ...cells.map(c => el("span", "", c))); b.title = tip; b.onclick = open;
+  copy.href = `/${folder}/${encodeURIComponent(name)}`; copy.download = name; copy.title = "For example to send it to someone";
+  const rename = () => {
+    const box = el("input"), done = () => { box.onblur = null; box.replaceWith(b); };
+    box.value = title; box.title = "Enter saves the name"; b.replaceWith(box); box.select(); box.focus(); box.onblur = done;
+    box.onkeydown = e => { if (e.key === "Enter") change({ do: "rename", name, to: box.value }); if (e.key === "Escape") { e.preventDefault(); done(); } };
+  };
+  const remove = () => row.ownerDocument.defaultView.confirm(`Delete “${title}”${cells[0] ? ` (${cells[0]})` : ""}?\n\nThis can't be undone.`) && change({ do: "delete", name });
+  row.append(b, small("Rename", "Give it a name", rename), copy, small("Delete", "Delete it from the disk", remove));
+  return row;
+}
 function download(blob, ext) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
   const now = new Date(); a.download = `easyate-${new Date(now - now.getTimezoneOffset() * 6e4).toISOString().replace(/[:.]/g, "-").slice(0, 19)}.${ext}`; a.click();
@@ -261,7 +288,7 @@ async function planTx() {
   let p;
   try { p = await api("/api/action", { name: "tx_prepare", arg: a }); } catch (e) { if (seq === planSeq) show("bad", e.message, []); return; }
   if (seq !== planSeq) return;   // a newer edit is on its way
-  if (p.busy) return show("care", "Wait for the calibration step to finish.", []);
+  if (p.busy) return show("care", p.busy, []);
   const chain = `radio ${watts(p.tx_watts)} (${plus(+p.tx_dbm.toFixed(1))} dBm)${a.ext_db ? `  →  −${a.ext_db} dB` : ""}  →  INPUT ${plus(+p.input_dbm.toFixed(1))} dBm`;
   if (!p.ok) show("bad", "Don't connect it like this.", [...p.problems, `What you need: ${p.needed_db} dB or more, rated for ${watts(p.needed_w)} or more.`], chain);
   else show(p.cautions.length ? "care" : "good", p.cautions.length ? "OK, with care" : "Safe to connect", [...p.cautions, `The analyzer will be set to ${p.att} dB attenuation, reference level ${fmtL(p.ref, "dBm", 0)}.`], chain);

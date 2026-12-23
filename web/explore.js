@@ -35,20 +35,20 @@ const BANDS = [
 ];
 const ALLOC = [
   [0.53, 1.7, "AM radio"], [3.5, 4, "80 m ham"], [5.9, 6.2, "Shortwave"], [7, 7.3, "40 m ham"], [9.4, 9.9, "Shortwave"], [11.6, 12.1, "Shortwave"], [14, 14.35, "20 m ham"], [21, 21.45, "15 m ham"], [26.965, 27.405, "CB"], [28, 29.7, "10 m ham"],
-  [50, 54, "6 m ham"], [54, 88, "TV 2–6"], [88, 108, "FM radio"], [108, 118, "Air navigation"], [118, 137, "Aircraft"], [137, 138, "Satellites"], [144, 148, "2 m ham"], [156, 162, "Marine"], [162.4, 162.55, "Weather"], [174, 216, "TV 7–13"], [222, 225, "1.25 m ham"],
-  [225, 400, "Military air"], [420, 450, "70 cm ham"], [450, 470, "Business, FRS"], [470, 608, "TV 14–36"], [617, 652, "Cell towers"], [663, 698, "Phones"], [698, 716, "Phones"], [728, 768, "Cell towers"], [777, 798, "Phones"], [824, 849, "Phones"], [869, 894, "Cell towers"], [902, 928, "LoRa, ISM"],
-  [960, 1215, "Air navigation"], [1240, 1300, "23 cm ham"], [1525, 1559, "Satellites"], [1573, 1578, "GPS"], [1710, 1780, "Phones"], [1850, 1920, "Phones"], [1930, 2000, "Cell towers"], [2110, 2200, "Cell towers"], [2320, 2345, "Satellite radio"], [2400, 2483.5, "Wi-Fi, Bluetooth"], [2496, 2690, "5G"],
+  [30, 50, "Business, police"], [50, 54, "6 m ham"], [54, 88, "TV 2–6"], [88, 108, "FM radio"], [108, 118, "Air navigation"], [118, 137, "Aircraft"], [137, 138, "Satellites"], [144, 148, "2 m ham"], [150.8, 156, "Business, police"], [156, 162, "Marine"], [162.4, 162.55, "Weather"], [174, 216, "TV 7–13"], [222, 225, "1.25 m ham"],
+  [225, 400, "Military air"], [400.15, 406, "Weather balloons"], [406.1, 420, "Government"], [420, 450, "70 cm ham"], [450, 470, "Business, FRS"], [470, 608, "TV 14–36"], [617, 652, "Cell towers"], [663, 698, "Phones"], [698, 716, "Phones"], [728, 768, "Cell towers"], [777, 798, "Phones"], [824, 849, "Phones"], [851, 869, "Trunked radio"], [869, 894, "Cell towers"], [902, 928, "LoRa, ISM"], [929, 932, "Pagers"],
+  [960, 1215, "Air navigation"], [1240, 1300, "23 cm ham"], [1525, 1559, "Satellites"], [1573, 1578, "GPS"], [1675, 1695, "Weather satellites"], [1710, 1780, "Phones"], [1850, 1920, "Phones"], [1930, 2000, "Cell towers"], [2110, 2200, "Cell towers"], [2320, 2345, "Satellite radio"], [2400, 2483.5, "Wi-Fi, Bluetooth"], [2496, 2690, "5G"],
 ];
 const KNOWN = [[27.065, "CB 9, emergency"], [27.185, "CB 19, truckers"], [121.5, "Aircraft emergency"], [144.39, "APRS position reports"], [146.52, "2 m calling channel"], [156.8, "Marine 16, distress"], [162.4, "NOAA WX2"], [162.425, "NOAA WX4"], [162.45, "NOAA WX5"], [162.475, "NOAA WX3"], [162.5, "NOAA WX6"], [162.525, "NOAA WX7"], [162.55, "NOAA WX1"],
   [433.92, "Remotes and sensors"], [446, "70 cm calling channel"], [906.875, "Meshtastic default"], [1090, "Aircraft beacons"]];
 
 // Pick separate signals out of a trace. `step`/`base` snap to a channel grid.
-function findSignals(L, f0, f1, band = {}, rbw = 0) {
+function findSignals(L, f0, f1, band = {}, rbw = 0, most = 15) {
   const n = L.length, df = (f1 - f0) / (n - 1), floor = [...L].sort((a, b) => a - b)[Math.floor(n / 4)];
   const used = new Uint8Array(n), order = L.map((v, i) => i).sort((a, b) => L[b] - L[a]), out = [];
   const skip = Math.max(20 * rbw, 6 * df);   // the analyzer's own spike at 0 Hz
   for (const p of order) {
-    if (out.length >= 15 || L[p] < floor + 10) break;
+    if (out.length >= most || L[p] < floor + 10) break;
     if (used[p] || f0 + p * df < skip) continue;
     // a peak counts only if the level falls clearly on both sides before meeting a stronger one
     let a = p, b = p, slope = false;
@@ -75,7 +75,7 @@ function nameOf(f, wide) {
 // The same for something read off the plot, where the analyzer's frequency scale is off by up to 0.8% of the span
 // (measured; always too high in wide views). Two bands if it could be either, nothing if it's anyone's guess.
 function namesNear(f) {
-  const span = T.stop - T.start, off = (span < 15e6 ? .02 : .008) * span, hi = span > 1e8 ? f : f + off;
+  const span = T.stop - T.start, sharp = !!past?.survey, off = sharp ? 2e4 : (span < 15e6 ? .02 : .008) * span, hi = span > 1e8 && !sharp ? f : f + off;
   if (off < 4e3) return nameOf(f);
   const names = [...new Set(ALLOC.filter(a => a[1] * 1e6 >= f - off && a[0] * 1e6 <= hi).map(a => a[2]))];
   return names.length > 2 ? "" : names.join(" or ");
@@ -215,6 +215,7 @@ onPlotClick = i => {
   return true;
 };
 function afterTrace() {
+  showTime();
   const m = $("ex-lvl"); if (!m || !tuned || T.stop > T.start) return;
   const avg = T.levels.reduce((a, b) => a + b, 0) / T.levels.length;
   m.style.width = Math.max(0, Math.min(100, (avg + 90) / 70 * 100)) + "%";
@@ -231,9 +232,9 @@ function drawNames(c, g, R, xf, Y) {
     if (x1 - x0 < w + 4 || mid - w / 2 < right) continue;
     c.fillStyle = DIM; c.fillText(name, mid, g.y - 14); right = mid + w / 2 + 4;
   }
-  if (!panelOpen("ex") || !band || relative()) return;
+  const peaks = past?.survey ? past.survey.found : panelOpen("ex") && band && !relative() ? found : [];
   c.textBaseline = "bottom"; c.fillStyle = INK; const boxes = [];
-  for (const s of [...found].sort((a, b) => b.level - a.level)) {
+  for (const s of [...peaks].sort((a, b) => b.level - a.level)) {
     if (s.f < R.start || s.f > R.stop) continue;
     const t = String(+(s.f / 1e6).toFixed(3)), w = c.measureText(t).width / 2 + 3, x = clamp(xf(s.f), g.x + w, g.x + g.w - w), y = clamp(Y(s.level) - 4, g.y + 14, g.y + g.h);
     if (boxes.some(b => Math.abs(b[0] - x) < b[1] + w && Math.abs(b[2] - y) < 13)) continue;

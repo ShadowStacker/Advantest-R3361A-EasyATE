@@ -7,7 +7,7 @@
 //! No software can stop an overload that is already on the connector. The guard helps by planning
 //! before a transmitter is connected, by keeping attenuation switched in, and by warning early.
 use crate::prologix::Res;
-use crate::r3361::{Scale, STEPS, TOP};
+use crate::r3361::{above_dbm, Scale, STEPS, TOP};
 use serde_json::{json, Value};
 
 pub const MAX_INPUT_DBM: f64 = 25.0;
@@ -23,17 +23,9 @@ pub fn limit_dbm(att: f64) -> f64 {
     (att + MAX_AFTER_ATT_DBM).min(MAX_INPUT_DBM)
 }
 
-/// Convert a displayed level to dBm (50 Ω). None for units that can't be judged.
+/// Convert a displayed level to dBm. None for units that can't be judged.
 fn to_dbm(level: f64, unit: &str) -> Option<f64> {
-    let offset = match unit {
-        "dBm" => 0.0,
-        "dBmV" => -47.0,
-        "dBuV" => -107.0,
-        "dBuV emf" => -113.0,
-        "dBpW" => -90.0,
-        _ => return None,
-    };
-    Some(level + offset)
+    Some(level - above_dbm(unit)?)
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]

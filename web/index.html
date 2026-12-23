@@ -118,6 +118,10 @@
     <div class="top"><h2>Explore</h2><span>See what's on the air, and listen to it</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (E)">×</button></div>
     <div class="card" id="excard"></div>
   </section>
+  <section id="survey" class="side" hidden>
+    <div class="top"><h2>Survey</h2><span>Everything, in fine detail</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (Y)">×</button></div>
+    <div class="card" id="svcard"></div>
+  </section>
   <section id="learn" class="side" hidden>
     <div class="top"><h2>Learn</h2><span>Get to know your spectrum analyzer</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (L)">×</button></div>
     <div class="card" id="learncard"></div>
@@ -131,6 +135,7 @@
 
 <nav id="rail" aria-label="Tools">
   <button data-panel="ex" title="See what's on the air, and listen to it (E)">Explore</button>
+  <button data-panel="sv" title="Everything in fine detail, and what's new in it (Y)">Survey</button>
   <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
   <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
   <span class="gap"></span>
@@ -178,11 +183,21 @@
 
 <dialog id="recdlg">
   <h2>Recordings</h2>
-  <div id="reclist"></div>
+  <div id="reclist" class="files"></div>
   <p id="recnone">There are none yet. Click <b>Record</b> above the waterfall to make one.</p>
   <p id="recmsg" role="status"></p>
-  <p class="hint">Kept in <span id="recwhere"></span></p>
+  <p class="hint">Kept in <span id="recwhere" class="where"></span></p>
   <div class="navrow"><button id="keep" title="They're in memory now, and gone when EasyATE is closed">Save the last minutes</button><button data-dismiss class="primary">Close</button></div>
+</dialog>
+
+<dialog id="setdlg">
+  <h2>Saved settings</h2>
+  <div class="new"><input id="setname" aria-label="Name" placeholder="A name for the present settings"><button id="setsave" class="primary">Save</button></div>
+  <div id="setlist" class="files"></div>
+  <p id="setnone">There are none yet. Type a name for the present settings and click <b>Save</b>. Later, one click sets all of them again.</p>
+  <p id="setmsg" role="status"></p>
+  <p class="hint">Kept in <span id="setwhere" class="where"></span></p>
+  <div class="navrow"><button id="setback" title="What was set before you last recalled something or used Preset">Back to the settings before</button><button data-dismiss>Close</button></div>
 </dialog>
 
 <dialog id="helpdlg">
@@ -196,6 +211,7 @@
   <p id="aboutver"></p>
   <p>Live control, guided calibration and input protection for the Advantest R3361A spectrum analyzer.</p>
   <p>An independent hobby project, not affiliated with Advantest or Prologix. Use it at your own risk.</p>
+  <p>Free software under the MIT license. © 2026 ShadowStacker</p>
   <div class="navrow"><a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE" target="_blank" rel="noopener">Project page</a><button data-dismiss class="primary">Close</button></div>
 </dialog>
 
@@ -206,6 +222,8 @@
 <script src="/terminal.js"></script>
 <script src="/panel.js"></script>
 <script src="/explore.js"></script>
+<script src="/survey.js"></script>
+<script src="/saved.js"></script>
 <script src="/learn.js"></script>
 <script src="/wizard.js"></script>
 <script src="/app.js"></script>

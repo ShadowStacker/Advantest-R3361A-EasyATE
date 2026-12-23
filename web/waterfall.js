@@ -19,7 +19,7 @@ const LUT = Uint32Array.from({ length: 256 }, (_, n) => {
 });
 
 // ---------- times ----------
-const hms = t => new Date(t).toTimeString().slice(0, 8), dayOf = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const hms = t => new Date(t).toTimeString().slice(0, 8), dayOf = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }), dayAndTime = t => `${dayOf(t)}, ${hms(t).slice(0, 5)}`;
 const lasted = ms => { const s = Math.round(ms / 1e3), m = Math.round(s / 60); return s < 90 ? s + " s" : m < 90 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const stopwatch = ms => { const s = Math.max(0, Math.floor(ms / 1e3)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
 const megabytes = b => b < 1e7 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e6) + " MB";
@@ -141,7 +141,7 @@ function drawFall() {
   if (sel) { c.fillStyle = "#dfe5ea22"; c.fillRect(Math.min(...sel), 0, Math.abs(sel[1] - sel[0]), H); }
   const across = (y, color) => { c.fillStyle = color; c.fillRect(x, Math.round(y), geo.w, 1); }, down = (at, color) => { c.fillStyle = color; c.fillRect(Math.round(at), 0, 1, H); };
   if (hover != null && !pull && !drag && !isZero()) down(geo.X(hover), "#ffffff40");
-  if (past) {
+  if (past && !past.survey) {
     holdPast(v); const y = ((v.top + 1) * v.step - past.at) / v.step;
     if (y >= 0 && y < H) { across(y - 1, "#000a"); across(y + 1, "#000a"); across(y, "#ffffff8c"); c.fillStyle = "#fff"; c.beginPath(); c.moveTo(x, y + .5); c.lineTo(x - 6, y - 3.5); c.lineTo(x - 6, y + 4.5); c.fill(); }
   }
@@ -179,29 +179,35 @@ $("tint").onpointerup = $("tint").onpointercancel = () => { $("tint").from = nul
 // ---------- looking back ----------
 // While `past` is set, the plot shows a moment of the past: S and T are its settings and its trace, and the live ones wait in
 // `past`. The analyzer goes on measuring, and any command to it leads back to the live picture.
+function holdLive() { past = { S, T, hold, avg, avgN }; resetHold(); wish = null; clearTimeout(viewTimer); }
+function freeLive() { ({ S, T, hold, avg, avgN } = past); past = null; wish = null; $("back").disabled = !views.length; }
+// the settings for the strip above the plot, where `j` doesn't tell
+const thenS = ({ start, stop, ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector }) => ({ ...past.S, start, stop, center: (start + stop) / 2, span: stop - start, span_mode: "linear", ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector,
+  rbw_auto: false, vbw_auto: false, sweep_auto: false, att_auto: false, cal: false, at: 0 });
 function showPast(j, at) {
-  if (!past) { past = { S, T, hold, avg, avgN }; resetHold(); wish = null; clearTimeout(viewTimer); }
+  const survey = past?.survey; if (survey) freeLive();
+  if (!past) holdLive();
   Object.assign(past, { at, t: j.t, prev: j.prev, next: j.next });
-  const { start, stop, ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector } = j;
-  S = { ...past.S, start, stop, center: (start + stop) / 2, span: stop - start, span_mode: "linear", ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector, rbw_auto: false, vbw_auto: false, sweep_auto: false, att_auto: false, at: 0 };
+  S = thenS(j);
   T = { ...j, fresh: true, at: performance.now() };
   // keep the moment on the screen while playing
   const v = timeView(); if (at >= (v.top + 1) * v.step || at < (v.top - v.n + 1) * v.step) scrollTo(at + (player ? .8 : .5) * v.n * v.step);
-  fill(); showMarks(); draw(); showWhen();
+  fill(); showMarks(); draw(); showWhen(); if (survey) renderSurveys();
 }
 function leavePast() {
   if (!past && topAt == null) return;
   stopPlaying(); topAt = null;
   if (tape) { tape = ""; $("fallspan").value = liveSpan; rows.clear(); loaded = ""; tint = tintSet ? tint : null; ends = { first: rec.first || 0, last: rec.last || 0 }; }
-  if (past) { ({ S, T, hold, avg, avgN } = past); past = null; wish = null; fill(); showMarks(); }
-  showWhen(); draw();
+  const survey = past?.survey; if (past) { freeLive(); fill(); showMarks(); }
+  showWhen(); draw(); if (survey) renderSurveys();
 }
 function backToLive() { leavePast(); if (running) refreshSettings(); else toggleRun(); }
 function showWhen() {
   const back = past || topAt != null; showRun();
-  $("strip").classList.toggle("past", !!past); $("when").hidden = !past; $("playbar").hidden = !past; $("golive").hidden = !back;
-  $("avg").disabled = $("clr").disabled = !!past; $("relref").disabled = !fits();
+  $("strip").classList.toggle("past", !!past); $("when").hidden = !past; $("playbar").hidden = !past || !!past.survey; $("golive").hidden = !back;
+  $("avg").disabled = $("clr").disabled = !!past; $("which").disabled = $("hold").disabled = $("setref").disabled = !!past?.survey; $("relref").disabled = !!past?.survey || !fits();
   if (!past) return;
+  if (past.survey) { $("when").textContent = past.survey.growing ? `Survey, ${Math.floor(100 * SV.job.share)}%` : "Survey: " + titleOf(past.survey); return; }
   const at = `${hms(past.at)}.${Math.floor(past.at / 100) % 10}`; $("when").textContent = tape ? `${dayOf(past.at)}, ${at}` : `${at} · ${lasted(clockNow() - past.at)} ago`;
 }
 // Short signals are lines only a pixel high, and they move while someone aims at them. So a click up to 5 rows off counts,
@@ -237,6 +243,7 @@ async function lookAt(k, f) {
 }
 // one sweep newer (1) or older (−1)
 async function stepLine(d) {
+  if (!past || past.survey) return;
   stopPlaying(); const at = d > 0 ? past.next : past.prev; if (at == null) return;
   try { const j = await lineAt(at, 1); if (past) showPast(j, at); } catch (e) { log(e.message, true); }
 }
@@ -250,7 +257,7 @@ async function holdPast(v) {
 // ---------- playing ----------
 function stopPlaying() { player = null; $("play").textContent = "▶ Play"; }
 function play() {
-  if (!past) return; if (player) return stopPlaying();
+  if (!past || past.survey) return; if (player) return stopPlaying();
   player = { at: performance.now() }; $("play").textContent = "❚❚ Pause"; playOn(player);
 }
 async function playOn(me) {
@@ -305,11 +312,11 @@ fall.addEventListener("pointerup", e => {
 });
 fall.addEventListener("pointercancel", () => { pull = sel = null; draw(); });
 fall.addEventListener("pointerleave", () => { fallAt = hover = null; draw(); });
-$("fallspan").onchange = () => { if (!tape) liveSpan = $("fallspan").value; if (past) { const v = timeView(); topAt = null; scrollTo(past.at + .5 * v.n * v.step); } draw(); };
+$("fallspan").onchange = () => { if (!tape) liveSpan = $("fallspan").value; if (past && !past.survey) { const v = timeView(); topAt = null; scrollTo(past.at + .5 * v.n * v.step); } draw(); };
 $("golive").onclick = $("when").onclick = backToLive;
 
 function showFall(on) {
-  if (!on) leavePast();
+  if (!on) { if (past?.survey) topAt = null; else leavePast(); }
   $("fall").hidden = !on; $("fallbtn").classList.toggle("on", on); localStorage.setItem("easyate_fallopen", on ? "1" : ""); draw();
 }
 const toggleFall = () => showFall(!fallOpen());
@@ -332,7 +339,7 @@ function recClock() {
 }
 setInterval(() => {
   if (rec.on) { if (polling()) recClock(); else api("/api/recording").then(showRec).catch(() => {}); }
-  if (past && !tape && !player) showWhen();
+  if (past && !past.survey && !tape && !player) showWhen();
 }, 1000);
 async function toggleRecord() {
   try {
@@ -351,20 +358,10 @@ async function changeRecordings(body) {
 }
 async function openRecordings() {
   let j; try { j = await recordings(); } catch (e) { return log(e.message, true); }
-  const small = (text, tip, run) => { const b = el("button", "", text); b.title = tip; b.onclick = run; return b; };
   $("reclist").replaceChildren(...j.list.map(r => {
-    const row = el("div", "recrow"), open = el("button", "open"), copy = el("a", "", "Save a copy"), busy = r.name === j.rec.name, when = `${dayOf(r.first)}, ${hms(r.first).slice(0, 5)}`, f = v => fmtF(tidy(v, (r.stop - r.start) / 500));
-    open.append(el("b", "", nameOfRec(r)), el("span", "", when), el("span", "", busy ? "recording…" : lasted(r.last - r.first)), el("span", "", r.same ? `${f(r.start)} to ${f(r.stop)}` : "several ranges"), el("span", "", megabytes(r.bytes)));
-    open.title = "Show it"; open.onclick = () => { $("recdlg").close(); openTape(r); };
-    copy.href = "/recordings/" + encodeURIComponent(r.name); copy.download = r.name; copy.title = "For example to send it to someone";
-    const rename = () => {
-      const box = el("input"), done = () => { box.onblur = null; box.replaceWith(open); };
-      box.value = nameOfRec(r); box.title = "Enter saves the name"; open.replaceWith(box); box.select(); box.focus(); box.onblur = done;
-      box.onkeydown = e => { if (e.key === "Enter") changeRecordings({ do: "rename", name: r.name, to: box.value }); if (e.key === "Escape") { e.preventDefault(); done(); } };
-    };
-    row.append(open, small("Rename", "Give it a name", rename), copy,
-      small("Delete", "Delete this recording", () => confirm(`Delete “${nameOfRec(r)}” from ${when}?\n\nThis can't be undone.`) && changeRecordings({ do: "delete", name: r.name })));
-    row.querySelectorAll("button:not(.open)").forEach(b => { b.disabled = busy; }); return row;
+    const busy = r.name === j.rec.name, f = v => fmtF(tidy(v, (r.stop - r.start) / 500));
+    return fileRow({ name: r.name, title: nameOfRec(r), cells: [dayAndTime(r.first), busy ? "recording…" : lasted(r.last - r.first), r.same ? `${f(r.start)} to ${f(r.stop)}` : "several ranges", megabytes(r.bytes)],
+      tip: "Show it", folder: "recordings", busy, open: () => { $("recdlg").close(); openTape(r); }, change: changeRecordings });
   }));
   $("recmsg").textContent = "";
   $("recnone").hidden = j.list.length > 0; $("recwhere").textContent = j.folder;

@@ -201,6 +201,7 @@ const asks = () => [...new Set([...(SOFT[FP.menu]?.[1] || []).filter(s => s && s
 // Keys go out one after the other. What the screen shows afterwards is read after the last one.
 const STEPS = ["UP", "DN", "CU", "CD", "FU", "FD"];
 function sendKeys(code) {
+  if (surveying()) return notice(SURVEY_RUNS);
   leavePast(); FP.at = performance.now(); FP.queue.push(code); if (!FP.sending) pumpKeys();
 }
 async function pumpKeys() {
@@ -210,7 +211,7 @@ async function pumpKeys() {
     try {
       if (S.explore?.listening && !/^(V[XDN]|SON|SOF|SAM|SFM)$/.test(keys)) await stopListen();
       const r = await api("/api/key", FP.queue.length ? { keys } : { keys, ask: asks() });
-      if (r.busy) throw new Error("Wait until the calibration step is done.");
+      if (r.busy) throw new Error(r.busy);
       if (r.state) gotScreen(r, keys, before);
     } catch (e) { FP.queue = []; notice(e.message); }   // what was pressed after it was meant for what it does
     if (termOpen()) tpoll();
@@ -271,7 +272,7 @@ function pressKey(id) {
   if (id === "LC") return lockOut();
   if (id === "IP") return preset(windowOf());
   if (id === "TG" && S.model && S.tg == null) return notice("This analyzer has no tracking generator.");
-  if (id === "RC") return byHand("RECALL");
+  if (id === "RC") return openSaved(false, windowOf());
   if (id === "UR") return byHand("USER");
   FP.menu = id === "MO" ? null : id; choose(id);
 }
@@ -291,7 +292,7 @@ function pressSoft(s) {
 const windowOf = () => $("front").ownerDocument.defaultView;
 const SHIFTED = {
   TA: () => choose("AI"), TB: () => choose("BI"), LC: () => notice(`The GPIB address is ${S.addr}. Changing it would cut this connection.`),
-  UR: () => byHand("DEFINE"), RC: () => byHand("SAVE"), 4: () => byHand("MEM CD"), 8: () => notice("Plots need this cable for the plotter. Use File, Save picture instead."),
+  UR: () => byHand("DEFINE"), RC: () => openSaved(true, windowOf()), 4: () => byHand("MEM CD"), 8: () => notice("Plots need this cable for the plotter. Use File, Save picture instead."),
   0: () => { FP.menu = "SH0"; choose("WN"); }, 1: () => showMenu("SH1"), 6: () => showMenu("SH6"), 7: () => showMenu("SH7"),
   9: () => { const text = windowOf().prompt("Title for the top line of the screen, 49 letters at most. The analyzer shows them as capitals. Empty: no title."); if (text != null) sendKeys(text.trim() ? `LON/${text.replace(/[/?]/g, " ").trim().slice(0, 49)}/` : "LOF"); },
 };

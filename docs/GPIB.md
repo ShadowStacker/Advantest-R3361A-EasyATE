@@ -13,6 +13,21 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - After a batch of settings the analyzer can take **over 2 seconds** to answer. If you give up too early, the late reply gets mixed up with the next one. EasyATE handles this by asking the adapter for `++ver`: whatever arrives before the version is the analyzer's reply.
 - The adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows there's a setting that should do the same (not tried): *Device Manager → Ports → the adapter → Port Settings → Advanced → Latency Timer*.
 
+## How fast is it?
+
+Measured on the development unit, on Linux:
+
+| | |
+|---|---|
+| A question, such as `CF?` | 5 ms |
+| A trace, 1403 bytes | 122 ms: 64 ms until the first byte, then 41 µs for each one |
+| A setting | 50 to 700 ms |
+| A live picture | 240 ms, so 4 a second: the trace, a few questions, and time for a new sweep |
+
+- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s.
+- **The baud rate makes no difference.** The times are the same from 9,600 to 3,000,000 baud. The adapter only looks like a serial port: it's a USB device, and its chip ignores that number.
+- **What does help:** ask before you set something, because a question is 10 to 100 times faster. And leave the analyzer alone between two traces, see below.
+
 ## Traps
 
 - In **full span** (`FS`) the analyzer silently ignores `CF`, `SP`, `FA` and `FB`, and its CENTER FREQ and FREQ SPAN keys do nothing either. Send `LS` (linear span) first; it brings back the center and span from before full span. `SPM?` tells you the mode.
@@ -22,15 +37,21 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - **Setting something takes 50 to 700 ms, even if it's set that way already.** A question takes 4 ms, so ask first.
 - **The analyzer's keys are locked while it's in REMOTE**, and every command puts it there. `++loc` frees them. Asking for one setting takes a few ms and doesn't disturb a half-typed number, so a program can watch what someone does on the front panel.
 - **Never send `SM?`.** It switches on *manual sweep* and sweeps stop finishing. `SN` goes back to normal. The query you want is `SWM?`.
-- **Don't send `RC` (RECALL).** The development unit takes that line, but nothing after it, and the adapter hangs with it. The analyzer's own keys LCL and CENTER FREQ didn't end that, only a restart did: pull the adapter off the analyzer, switch it off and on, and put the adapter back when the trace is on the screen. It happened with `RC` alone, and also with `RF RC 9 CF` (fast mode, channel 9, then another key). The second time, the screen looked normal and no list was open. The manual's own example, `RN` and then `RC5SF1`, hasn't been tried. `SHRC` (SAVE) opens the same list. EasyATE refuses both. DEFINE (`SH` `UR`) and MEM CD (`SH` `4`) open a window, too, and haven't been tried.
+- **Don't send `RC` (RECALL).** The development unit takes that line, but nothing after it, and the adapter hangs with it. The analyzer's own keys LCL and CENTER FREQ didn't end that, only a restart did: pull the adapter off the analyzer, switch it off and on, and put the adapter back when the trace is on the screen. It happened with `RC` alone, and also with `RF RC 9 CF` (fast mode, channel 9, then another key). The second time, the screen looked normal and no list was open. The manual's own example, `RN` and then `RC5SF1`, hasn't been tried. `SHRC` (SAVE) opens the same list. EasyATE refuses both. It [saves the settings](SAVED-SETTINGS.md) by asking for each one, and sends them back later. DEFINE (`SH` `UR`) and MEM CD (`SH` `4`) open a window, too, and haven't been tried.
 - **`TGL-10DB` also switches the tracking generator on.** To set only the level, send `TGL-10DB TGF`.
+- **The generator's level goes by the unit of the screen.** −10 dBm is `TGL97DB` when the screen is in dBµV, and `TGL?` says 97. In volts, the level comes out about 1 dB wrong, so go back to dBm first (`UB`).
+- **Offsets count for what you send, too.** With `FON10MZ`, `CF100MZ` gives 100 MHz on the screen and 90 MHz at the input. So set the offsets first, then frequencies, levels and markers.
+- A center close to 0 Hz makes the span narrower: at 2.6 GHz span, `CF100MZ` leaves 600 MHz. When you move, set the center first and then the span.
+- Quasi peak (`QN`) sets an RBW of 120 kHz and a VBW of 1 MHz, and `QF` leaves both behind. Send `BA VA` after it.
+- VBW comes in steps of ten: `VB3KZ` gives 1 kHz. Its automatic setting takes 1 kHz for an RBW of 3 kHz, and then a sweep over 5 MHz takes 4 s. With `VB10KZ` it's 1.2 s, for 1.4 dB more noise.
+- "Sweep done" comes a little early. For up to 40 ms afterwards, the trace can still have points of the sweep before.
 - `RB`, `VB`, `SW`, `AT`, `CS` and `MPM` without a number don't change the value, but they end its automatic setting.
 - `NIU` (noise in dBµV/√Hz), `AN0` to `AN2` (antennas) and `CRN` (antenna correction) switch all levels to dBµV, and it stays that way after `NIF`, `AF` and `CRF`. `UB` goes back to dBm.
 - The analyzer doesn't say so when it ignores a command. For example, `SDM`, `DS`, `M1`, `M3`, `ADJ` and `ADG` need both markers, and in manual sweep `SDM`, `SDW` and `PUN` do nothing.
 - Adjacent channel power (`ADJ`) is measured around the first marker, not around the delta marker, whose distance only tells the width. For the 2 MHz around 32 MHz: `MN32MZ`, `MT2MZ`, `ADJ`.
 - Titles (`LON/…/`) come out in capitals.
 - **A signal far above the top of the screen reads too low:** at most 10 dB over the reference level at 10 dB/div, and only 0.4 to 1.25 dB at 1 dB/div and finer, however strong it really is.
-- With automatic sweep time, frequencies are off by up to 1.7% of the span (the worst was +86 kHz at a 5 MHz span). Four times slower, the error stayed within 0.6%.
+- With automatic sweep time, frequencies are off by up to 1.7% of the span (the worst was +86 kHz at a 5 MHz span). Four times slower, the error stayed within 0.6%. It grows evenly from the center to both edges, so the test signal at a few places on the screen tells how to correct it. The [survey](SURVEY.md) does that, and 1 to 14 kHz are left at a 10 MHz span.
 - A full-span sweep shows a tall spike at the far left. That's the analyzer's own LO feedthrough at 0 Hz, widened by the 1 MHz RBW.
 - Codes are matched longest first. If two could run together, put a space between them: `MF LC`, not `MFLC`. That goes for numbers, too: `AG16GZ` (average 16 sweeps) is read as `AG1` and `6GZ`, and you get 6. `AG 16GZ` works.
 
@@ -38,7 +59,7 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 
 - 701 points, read left to right from the start frequency. Binary `TBA?`/`TBB?` gives 1402 bytes of **big-endian** 16-bit values, then a line feed with EOI. Read the line feed too: left behind, it passes for the next answer. `TAA?`/`TAB?` gives text, one value per line.
 - Count 400 = top graticule line = reference level, and 400 counts always span the full screen height.
-  The number of divisions depends on the scale (`DV?`): 8 at 10 dB/div (50 counts each), 10 at 5 dB/div and finer (40 counts each).
+  The number of divisions depends on the scale (`DV?`): 8 at 10 dB/div (50 counts each), 10 at 5 dB/div and finer (40 counts each). `DV1` gives 12 at 10 dB/div, `DV0` goes back to 8.
   `level = ref + (count − 400) × dB/div × divisions ÷ 400`. Checked against the marker at every scale from 10 down to 0.2 dB/div, to within about 0.1 dB.
 - In the **Normal** detector the analyzer stores alternating high/low samples, so a noisy floor looks like a comb. Use **Pos peak** or **Sample** for clean data.
 
@@ -52,6 +73,9 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 | `SN` / `SM` | `SWM?` | normal / manual sweep. Don't send `SM?`: it switches manual sweep on |
 | `FA…` / `FB…` | `FA?` / `FB?` | start / stop |
 | `RE-20DB` | `RL?` | reference level |
+| `UB` `UM` `UU` `UE` `UW` | `UN?` → 0–4 | unit: dBm, dBmV, dBµV, dBµV emf, dBpW |
+| `LL1` `LL2` `LL4` `LL8` | `UN?` → 6, `LL?` → 0–3 | volts. The reference level is then `RE100MV`. `DD10DB` goes back to dBm |
+| `FON10MZ` / `FOF`, `RON30DB` / `ROF` | `FO?`, `RO?` → on, value | offset for frequencies and levels |
 | `DD5DB` | `DD?` → 0=10,1=5,2=2,3=1,4=0.5,5=0.2,6=0.1 | dB/div |
 | `RB30KZ` / `BA` (auto) | `RB?` / `BA?` | RBW |
 | `VB10KZ` / `VA` | `VB?` / `VA?` | VBW |
@@ -59,13 +83,18 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 | `AT20DB` / `AA` | `AT?` / `AA?` | attenuator |
 | `AL` | | all auto |
 | `DTN DTP DTG DTS` | `DM?` | detector normal / pos / neg / sample |
-| `FR` / `SI` / `SR` | `TM?` | free run / single / start sweep |
+| `QN` / `QF` | `QP?` | quasi peak on / off |
+| `FR` / `SI` / `SR` | `TM?` → 0 / 5 | free run / single / start sweep |
+| `LI` `VI` `TV` `EX` | `TM?` → 1–4 | trigger: line, video, TV, external |
+| `MN30MZ`, `MT5MZ`, `MO` | `MN?` → 1, 2, 0 | marker, delta marker (its distance), off |
 | `PS`, `NXP`, `MC` | `MFL?`, `MF?`, `ML?` | peak, next peak, marker→center |
-| `AW AV AB AM` | `TA?` | trace A write / view / blank / max hold |
+| `AW AV AB AM`, `AG 16GZ` | `TA?`, `AG?` | trace A write / view / blank / max hold, average of 16 |
+| `DLN-30DB` / `DLF` | `DL?` → on, value | display line |
+| `CS25MZ` / `CA` | `CS?`, `CA?` | step of the center / automatic |
 | `CLN` / `CLF` | `CL?` | 30 MHz CAL signal on/off |
 | `TG` / `TGF`, `TGL-10DB` | `TG?`, `TGL?` | tracking generator on / off, level (−50 to 0 dBm) |
 | `SAM` / `SFM` | | sound: AM / FM (PHONE jack) |
-| `VX` `VD` `VN` | | sound volume: loud / medium / quiet, about 8 dB apart. Also switches the sound on |
+| `VX` `VD` `VN` | | sound volume: loud / medium / quiet, about 8 dB apart. Also switches the sound and a marker on |
 | `SON` / `SOF` | | sound on / off. Plays while the sweep stands still: zero span, or a marker pause |
 | `IP` | | preset |
 | `S0` / `S1` / `S2` | serial poll | SRQ on / off / clear status |

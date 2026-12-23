@@ -186,6 +186,9 @@ struct Runner<'a> {
 
 impl Runner<'_> {
     fn step(&mut self, step: &str) -> Step<Value> {
+        if !["begin", "finish"].contains(&step) {
+            self.sa.set_unit("dBm")?; // all the codes and numbers below are in it
+        }
         match step {
             "begin" => self.begin(),
             "selfcal" => self.selfcal(),

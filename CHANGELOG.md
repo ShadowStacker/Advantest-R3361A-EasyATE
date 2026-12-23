@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0
+
+- **Survey** (press **Y**): goes through everything from 0 to 2.6 GHz, or a part of it, in small pieces and joins them into one sharp picture. A single sweep has a point every 3.7 MHz, a survey every 7.5 to 30 kHz. That takes 1½ to 16 minutes. It names the bands, shows which are in use, and compares two surveys: what's new, stronger, weaker or gone
+- **Saved settings** (press **U**, or the new menu *Save/Recall*): keep all of the analyzer's settings under a name and set them again with one click. RECALL and SAVE on the front panel open them, too
+- `--data DIR` puts all your data in another folder
+- **MIT license:** EasyATE is now free software. Use it, change it, pass it on. The licenses of the packages built into it are in `THIRD-PARTY-LICENSES.txt`
+
+Fixed:
+
+- With another unit than dBm on the screen, for example dBµV, a lot went wrong: Explore, Listen, transmitter mode, the calibration steps and the tracking generator's level. Now they switch to dBm first where they need it
+- A single sweep could still have a few points of the sweep before
+- Listening and the calibration steps left a marker behind on the analyzer's screen
+- Zooming while Explore was still tuning in to a station left the station, and the page didn't notice
+
 ## 1.4.0
 
 - **Front panel** (press **V**): the analyzer's front on your screen, with its picture live and its keys, softkeys and knob to click. Rest the mouse on a key to see what it does. It can move to a window of its own. RECALL, SAVE, USER and a few others work with the analyzer's own keys only

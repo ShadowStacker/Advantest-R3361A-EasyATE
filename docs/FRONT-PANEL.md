@@ -25,7 +25,7 @@ The button with the small arrow at the top right moves the panel to a window of 
 ## What works by hand only
 
 - **POWER, INTENSITY and the memory card.** No command reaches those.
-- **RECALL and SAVE.** The analyzer hangs when a computer sends RECALL, and SAVE opens the same list.
+- **The channels of RECALL and SAVE.** The analyzer hangs when a computer sends RECALL, and SAVE opens the same list. On the panel, both open EasyATE's own [saved settings](SAVED-SETTINGS.md) instead.
 - **DEFINE, MEM CD** and the tables for limit lines and antennas. The analyzer opens a window for these, too, so EasyATE doesn't send them.
 - **USER.** What its softkeys do is stored in the analyzer, and it doesn't tell.
 - **PLOT and ADRS.** A plotter would need the cable that the computer is using, and a new address would cut the connection.

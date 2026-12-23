@@ -4,9 +4,10 @@
 //! is good up to there. The first block is JSON text about the rest. docs/WATERFALL.md describes the format.
 use crate::prologix::Res;
 use crate::r3361::{Details, Scale, DETECTORS, POINTS, UNITS};
+use crate::store::Store;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -16,7 +17,6 @@ const KEEP: usize = 10_000;
 const NUMBERS: usize = 10;
 const BLOCK: usize = 8 * NUMBERS + 4 + 2 * POINTS;
 const FORMAT: &str = "EasyATE recording";
-const EXTENSION: &str = ".easyate";
 
 /// One sweep.
 #[derive(Clone, Debug, PartialEq)]
@@ -262,7 +262,7 @@ struct Recording {
 }
 
 pub struct History {
-    folder: PathBuf,
+    store: Store,
     model: String,
     pub ring: VecDeque<Line>,
     rec: Option<Recording>,
@@ -276,7 +276,7 @@ pub struct History {
 
 impl History {
     pub fn new(folder: PathBuf, model: String) -> Self {
-        Self { folder, model, ring: VecDeque::new(), rec: None, error: None, ahead: 0.0, paused: false }
+        Self { store: Store::new(folder, "recording", ".easyate"), model, ring: VecDeque::new(), rec: None, error: None, ahead: 0.0, paused: false }
     }
 
     /// Whether a line shows exactly the same as the last one.
@@ -331,21 +331,9 @@ impl History {
     fn create(&self) -> Res<(String, File)> {
         let head = json!({"format": FORMAT, "version": 1, "block_bytes": BLOCK, "points": POINTS, "model": self.model,
                           "program": env!("CARGO_PKG_VERSION"), "units": UNITS, "detectors": DETECTORS.map(|d| d.0)}).to_string();
-        let stamp = chrono::Local::now().format("recording-%Y-%m-%d-%H%M%S").to_string();
-        let make = || {
-            fs::create_dir_all(&self.folder)?;
-            let mut names = (1..).map(|n| if n == 1 { format!("{stamp}{EXTENSION}") } else { format!("{stamp}-{n}{EXTENSION}") });
-            let (name, mut file) = loop {
-                let name = names.next().expect("endless");
-                match File::options().write(true).create_new(true).open(self.folder.join(&name)) {
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    made => break (name, made?),
-                }
-            };
-            file.write_all(format!("{head:0$}\n", BLOCK - 1).as_bytes())?;
-            Ok((name, file))
-        };
-        make().map_err(|e: std::io::Error| format!("could not save to {}: {e}", self.folder.display()))
+        let (name, mut file) = self.store.create()?;
+        file.write_all(format!("{head:0$}\n", BLOCK - 1).as_bytes()).map_err(|e| format!("could not save {name}: {e}"))?;
+        Ok((name, file))
     }
 
     pub fn start(&mut self, now: f64) -> Res<()> {
@@ -360,7 +348,7 @@ impl History {
         self.error = None;
         if let Some(Recording { name, file, lines: 0, .. }) = self.rec.take() {
             drop(file); // Windows can't delete it otherwise
-            let _ = fs::remove_file(self.folder.join(name));
+            let _ = self.store.delete(&name);
         }
     }
 
@@ -377,60 +365,42 @@ impl History {
 
     pub fn list(&self) -> Value {
         let entry = |name: String| {
-            let path = self.folder.join(&name);
-            let mut tape = Tape::open(&path).ok()?;
+            let mut tape = self.open(&name).ok()?;
             let (first, last) = if tape.len > 0 { (tape.line(0).ok()?, tape.line(tape.len - 1).ok()?) } else { return None };
             Some(json!({"name": name, "first": first.t, "last": last.t, "start": first.scale.start, "stop": first.scale.stop,
                         "same": (first.scale.start, first.scale.stop) == (last.scale.start, last.scale.stop), "bytes": (tape.len + 1) * BLOCK}))
         };
-        let mut all: Vec<Value> = self.names().into_iter().filter_map(entry).collect();
+        let mut all: Vec<Value> = self.store.names().into_iter().filter_map(entry).collect();
         all.sort_by(|a, b| b["first"].as_f64().partial_cmp(&a["first"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
-        json!({"folder": self.folder.display().to_string(), "list": all, "rec": self.status()})
+        json!({"folder": self.store.folder.display().to_string(), "list": all, "rec": self.status()})
     }
 
-    fn names(&self) -> Vec<String> {
-        fs::read_dir(&self.folder).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.ends_with(EXTENSION)).collect()
-    }
-
-    /// Only for names that are in the folder, so that a request can't reach any other file.
     pub fn path(&self, name: &str) -> Res<PathBuf> {
-        if self.names().iter().any(|n| n == name) { Ok(self.folder.join(name)) } else { Err(format!("there is no recording \"{name}\"")) }
+        self.store.path(name)
     }
 
     pub fn open(&self, name: &str) -> Res<Tape> {
         Tape::open(&self.path(name)?)
     }
 
-    fn at_rest(&self, name: &str) -> Res<PathBuf> {
-        if self.recording() == Some(name) { Err("stop the recording first".into()) } else { self.path(name) }
+    fn at_rest(&self, name: &str) -> Res<&Store> {
+        if self.recording() == Some(name) { Err("stop the recording first".into()) } else { Ok(&self.store) }
     }
 
     pub fn delete(&self, name: &str) -> Res<()> {
-        fs::remove_file(self.at_rest(name)?).map_err(|e| format!("could not delete {name}: {e}"))
+        self.at_rest(name)?.delete(name)
     }
 
     pub fn rename(&self, name: &str, to: &str) -> Res<String> {
-        let old = self.at_rest(name)?;
-        // characters that some system doesn't allow in a file name
-        let to: String = to.trim().trim_end_matches(EXTENSION).chars().filter(|c| !c.is_control() && !r#"/\:*?"<>|"#.contains(*c)).take(80).collect();
-        let to = to.trim().trim_matches('.');
-        if to.is_empty() {
-            return Err("that name can't be used".into());
-        }
-        let to = format!("{to}{EXTENSION}");
-        if to != name {
-            if self.folder.join(&to).exists() {
-                return Err(format!("there already is a recording \"{to}\""));
-            }
-            fs::rename(old, self.folder.join(&to)).map_err(|e| format!("could not rename {name}: {e}"))?;
-        }
-        Ok(to)
+        self.at_rest(name)?.rename(name, to)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use crate::store::tests::Folder;
 
     fn line(t: f64, start: f64, at: &[(usize, u16)]) -> Line {
         let mut counts = vec![20; POINTS];
@@ -445,31 +415,14 @@ mod tests {
         }
     }
 
-    /// A folder of its own for every test, gone afterwards.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(name: &str) -> Self {
-            let f = std::env::temp_dir().join(format!("easyate-test-{}-{name}", std::process::id()));
-            let _ = fs::remove_dir_all(&f);
-            Self(f)
-        }
-
-        fn history(&self) -> History {
-            History::new(self.0.clone(), "R3361A".into())
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+    fn history(folder: &Folder) -> History {
+        History::new(folder.0.clone(), "R3361A".into())
     }
 
     #[test]
     fn a_recording_comes_back_as_it_was() {
         let folder = Folder::new("same");
-        let mut h = folder.history();
+        let mut h = history(&folder);
         h.push(line(500.0, 1e6, &[]));
         h.start(900.0).unwrap();
         let mut odd = line(1300.0, 88.123e6, &[(300, 812)]);
@@ -556,7 +509,7 @@ mod tests {
     #[test]
     fn time_only_goes_forward_and_old_lines_go() {
         let folder = Folder::new("old");
-        let mut h = folder.history();
+        let mut h = history(&folder);
         h.push(line(20000.0, 1e6, &[]));
         // the clock is set back by 10 s: time goes on evenly, and is right again once the clock is ahead
         for t in [20200.0, 11400.0, 11700.0, 12000.0, 25000.0] {
@@ -578,31 +531,22 @@ mod tests {
     }
 
     #[test]
-    fn names_cannot_escape_the_folder() {
-        let folder = Folder::new("names");
-        let mut h = folder.history();
+    fn a_running_recording_stays() {
+        let folder = Folder::new("running");
+        let mut h = history(&folder);
         h.start(0.0).unwrap();
         h.push(line(1000.0, 1e6, &[]));
         let name = h.recording().unwrap().to_string();
         assert!(h.delete(&name).is_err() && h.rename(&name, "x").is_err(), "it's still being made");
         h.stop();
-        fs::write(folder.0.join("secret.txt"), "x").unwrap();
-        for bad in ["secret.txt", "../secret.easyate", "/etc/passwd", "", "."] {
-            assert!(h.open(bad).is_err() && h.delete(bad).is_err(), "{bad}");
-        }
-        assert!(h.rename(&name, " .. ").is_err() && h.rename(&name, "/").is_err());
-        let new = h.rename(&name, " ../Night: 915 MHz? ").unwrap();
-        assert_eq!(new, "Night 915 MHz.easyate");
+        let new = h.rename(&name, "Night").unwrap();
         assert!(h.open(&new).is_ok() && h.open(&name).is_err());
-        let other = h.save().unwrap();
-        assert!(h.rename(&other, "Night 915 MHz").is_err(), "must not replace another one");
         h.delete(&new).unwrap();
         assert!(h.open(&new).is_err());
         // one without a single line isn't worth keeping
-        let before = h.names().len();
         h.start(0.0).unwrap();
-        assert_eq!(h.names().len(), before + 1);
+        assert_eq!(h.store.names().len(), 1);
         h.stop();
-        assert_eq!((h.names().len(), h.recording()), (before, None));
+        assert_eq!((h.store.names().len(), h.recording()), (0, None));
     }
 }
