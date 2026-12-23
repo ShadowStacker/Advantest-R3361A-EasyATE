@@ -106,13 +106,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 - A computer with **Windows 10/11 or Linux**, and a browser.
 - An antenna. A piece of wire does for a start, and the first three lessons don't need any.
 
-```mermaid
-flowchart LR
-    A["Antenna, cable, or<br>radio with attenuator"] --> B["R3361A<br>9 kHz – 2.6 GHz"]
-    B <-->|GPIB| C["Prologix<br>GPIB-USB"]
-    C <-->|USB| D["easyate<br>on your computer"]
-    D <-->|"localhost:8361"| E["Your browser"]
-```
+![An antenna, a cable, or a radio with an attenuator goes to INPUT of the R3361A. GPIB connects the analyzer to the Prologix adapter, and USB the adapter to your computer. EasyATE runs there, in your browser](docs/images/setup.svg)
 
 ## Get started
 
@@ -125,7 +119,7 @@ flowchart LR
    | **Raspberry Pi** and other ARM, 64-bit | [easyate-linux-arm64.tar.gz](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-linux-arm64.tar.gz) | The same as for a Linux PC |
 
 2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** The other way round, it can hang on its splash screen.
-3. **Run `easyate`.** It finds the adapter and opens the control page in your browser.
+3. **Run `easyate`** (on Linux: `./easyate` in a terminal). It finds the adapter and opens the control page in your browser.
 
 Tested on hardware so far: **a Linux PC only**. The other versions pass the automated tests but haven't been used with an analyzer yet. [Reports are welcome](#you-can-help).
 
