@@ -37,6 +37,7 @@ It's on every time the program starts. **Input protected** at the top right show
 
 - **Connect a transmitter…** (in the *Measure* menu) asks for the radio's power, your attenuator and its rating, works out what reaches INPUT, and refuses unsafe setups. If the setup is safe, it sets the analyzer up and enters *transmitter mode*, which holds the attenuator at 30 dB or more. Preset, "all auto" and the calibration steps are blocked until you end that mode.
 - **Attenuator floor.** It refuses settings below 10 dB, and puts the attenuator back if the front panel took it lower.
+- **The [front panel](FRONT-PANEL.md) on your screen** follows the same rules. Keys that would set the attenuator too low are refused, and so are those that could lower it in transmitter mode, like PRESET.
 - **Strong signals.** Within 5 dB of the limit for the present setting, it raises the attenuator to 50 dB and warns. At +20 dBm it tells you to stop transmitting.
 - **Signals off the top of the screen.** Their real level can't be seen, so it raises the attenuator to 30 dB. **Find its level** then measures the signal with full attenuation.
 

@@ -88,6 +88,15 @@
   </div>
 </section>
 
+<section id="front" hidden aria-label="Front panel">
+  <div class="tools">
+    <b>Front panel</b><span class="hint">Click the keys. Rest the mouse on one to see what it does.</span>
+    <span class="gap"></span>
+    <button class="ico" data-pop="front"></button><button class="ico" id="frontclose" title="Close (V)">×</button>
+  </div>
+  <div class="stage"><div id="fpface"><canvas id="fpscreen" aria-label="The analyzer's screen"></canvas></div><div id="fptip" role="tooltip" hidden></div></div>
+</section>
+
 <section id="term" hidden aria-label="Terminal">
   <div class="grip" data-grip="term"></div>
   <div class="tools">
@@ -125,6 +134,7 @@
   <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
   <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
   <span class="gap"></span>
+  <button id="frontbtn" title="The analyzer's own keys and screen (V)">Front panel</button>
   <button id="termbtn" title="Everything sent to and received from the analyzer (T)">Terminal</button>
 </nav>
 
@@ -192,7 +202,9 @@
 <script src="/core.js"></script>
 <script src="/plot.js"></script>
 <script src="/waterfall.js"></script>
+<script src="/panelkeys.js"></script>
 <script src="/terminal.js"></script>
+<script src="/panel.js"></script>
 <script src="/explore.js"></script>
 <script src="/learn.js"></script>
 <script src="/wizard.js"></script>

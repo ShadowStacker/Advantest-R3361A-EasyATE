@@ -306,7 +306,7 @@ async function grab() {
   if (busyMsg) showBusy(null);
   skew = j.t - Date.now(); showGuard(j.guard); showRec(j.rec); j.at = performance.now();
   frames = [...frames.filter(t => j.at - t < 3000), j.at]; if (running) $("fps").textContent = (frames.length / 3).toFixed(1) + " traces/s";
-  if (past) return draw();   // it goes on in the waterfall
+  frontTrace($("which").value, j); if (past) return draw();   // it goes on in the waterfall
   const prev = T;
   const moved = prev && (prev.start !== j.start || prev.stop !== j.stop);
   if (moved && !j.fresh && j.sweep < .4 && prev.stop > prev.start && j.stop > j.start) {
@@ -329,7 +329,7 @@ async function grab() {
 const rest = ms => new Promise(r => (docs.find(d => !d.hidden) ?? document).defaultView.setTimeout(r, ms));
 async function loop() {
   for (;;) {
-    if (polling()) { try { await grab(); } catch (e) { log(e.message, true); await rest(1000); } }
+    if (polling()) { try { await grab(); showTrouble(""); } catch (e) { showTrouble(e.message); await rest(1000); } }
     await rest(polling() && !busyMsg ? 5 : 300);   // the server leaves the analyzer time to sweep
   }
 }

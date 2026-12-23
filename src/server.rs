@@ -19,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 11] = [
+const PAGE: [(&str, &str, &str); 13] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -27,11 +27,15 @@ const PAGE: [(&str, &str, &str); 11] = [
     ("/plot.js", "text/javascript", include_str!("../web/plot.js")),
     ("/waterfall.js", "text/javascript", include_str!("../web/waterfall.js")),
     ("/terminal.js", "text/javascript", include_str!("../web/terminal.js")),
+    ("/panelkeys.js", "text/javascript", include_str!("../web/panelkeys.js")),
+    ("/panel.js", "text/javascript", include_str!("../web/panel.js")),
     ("/explore.js", "text/javascript", include_str!("../web/explore.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
     ("/app.js", "text/javascript", include_str!("../web/app.js")),
 ];
+/// What the front panel may ask for to show which softkeys are chosen. None of these changes anything (`SM?` would).
+const STATES: [&str; 33] = ["AA", "AL", "AS", "BA", "CA", "CC", "CL", "CN", "CP", "CR", "DC", "DL", "DM", "DV", "FC", "FO", "FX", "LL", "MN", "MPA", "NI", "PU", "QP", "RO", "SG", "SPM", "SWM", "TA", "TB", "TG", "TM", "UN", "VA"];
 const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
 
 /// JSON with its status code.
@@ -141,6 +145,11 @@ impl App {
                 Ok(m.into())
             })),
             "/api/trace" => json_reply(self.trace(arg("which").unwrap_or("A"))),
+            // for the front panel: the text on the analyzer's screen, its markers, and `ask`ed settings
+            "/api/screen" => {
+                let ask = states(arg("ask").unwrap_or(""));
+                json_reply(self.share(&format!("screen {}", ask.join(",")), |_| Duration::ZERO, |sa| sa.screen(&ask)))
+            }
             // rows of the waterfall, from memory or from a recording
             "/api/waterfall" => {
                 let n = num("rows").clamp(0.0, 4000.0) as usize;
@@ -321,6 +330,16 @@ impl App {
                 let res = self.action(sa, text(data, "name")?, &data["arg"])?;
                 self.hold_attenuator(sa)?;
                 Ok(res)
+            }),
+            // keys of the front panel. With `ask`, the answer is what the screen shows afterwards
+            "/api/key" => self.with_analyzer(Source::Panel, |sa| {
+                let keys = text(data, "keys")?.trim();
+                self.allow(keys)?;
+                sa.press(keys)?;
+                self.hold_attenuator(sa)?;
+                let Some(ask) = data["ask"].as_str() else { return Ok(json!({})) };
+                sa.source = Source::Poll;
+                sa.screen(&states(ask))
             }),
             "/api/raw" => self.with_analyzer(Source::You, |sa| {
                 let t = text(data, "text")?.trim();
@@ -668,6 +687,10 @@ fn from_other_site(req: &Request) -> bool {
     get("Origin").is_some_and(|o| o.split_once("://").map(|x| x.1) != get("Host").as_deref())
 }
 
+fn states(names: &str) -> Vec<&str> {
+    names.split(',').filter(|n| STATES.contains(n)).collect()
+}
+
 fn text<'a>(data: &'a Value, key: &str) -> Res<&'a str> {
     data[key].as_str().ok_or(format!("missing \"{key}\""))
 }
@@ -743,6 +766,7 @@ mod tests {
         sweep: f64,
         single: bool,
         frozen: bool,
+        silent: bool, // doesn't tell the text on it
         sent: Vec<String>,
     }
 
@@ -774,6 +798,15 @@ mod tests {
                 "SPM?" => 3.0,
                 "MF?" => 30e6,
                 "TM?" if s.single => 5.0,
+                "GPL?" if s.silent => return Ok(String::new()),
+                "GPL?" => return Ok(["", "  REF 0.0 dBm             ATT 10 dB    A_write B_blank", "  10dB/"].join("\x03") + &"\x03".repeat(22)),
+                "MN?" if s.sent.iter().any(|c| c == "MN") => 1.0,
+                "TG?" if s.sent.iter().any(|c| c == "TG") => 1.0,
+                "G0?" => return Ok("00350,00020".into()),
+                "WN?" if s.sent.iter().any(|c| c == "WN") => 1.0,
+                "WTF?" => 28e6,
+                "WPF?" => 32e6,
+                "WLL?" => -70.0,
                 _ => 0.0, // reference level 0 dBm, 8 divisions
             }.to_string())
         }
@@ -798,7 +831,7 @@ mod tests {
     }
 
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
-        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, sent: vec![] }));
+        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
         (App::new(sa, PathBuf::new(), History::new(recordings, "R3361A".into())), screen)
     }
@@ -987,6 +1020,48 @@ mod tests {
     }
 
     #[test]
+    fn keys_of_the_front_panel() {
+        let (app, screen) = app((0.0, 1e9), off_the_top(&[]));
+        let post = |what: Value| serde_json::from_reader::<_, Value>(app.post("/api/key", &what).into_reader()).unwrap();
+        let press = |keys: &str| post(json!({"keys": keys, "ask": "DM,SM,TM"}));
+        let s = get(&app, "/api/screen", "ask=DM");
+        assert_eq!((s["text"].as_array().unwrap().len(), &s["text"][2], &s["marks"], &s["line"], &s["state"]), (24, &json!("  10dB/"), &json!([]), &Value::Null, &json!({"DM": "0"})));
+        // one missing answer doesn't mean that there will never be one
+        for silent in [true, false] {
+            lock(&screen).silent = silent;
+            assert_eq!(press("CF")["text"].is_null(), silent);
+        }
+        // the answer to a key is what the screen shows then. SM? would switch manual sweep on, so nobody can ask that
+        let s = press("MN");
+        assert_eq!((&s["marks"], &s["state"]), (&json!([[350.0, 20.0]]), &json!({"DM": "0", "TM": "0"})));
+        assert!(get(&app, "/api/console", "since=0")["entries"].as_array().unwrap().iter().any(|e| e["src"] == "panel" && e["tx"] == "MN"));
+        assert_eq!(post(json!({"keys": "CF"})), json!({})); // more keys are on their way, so nobody needs to know yet
+
+        // a search straight after a change waits for the new trace, other keys don't
+        press("CF100MZ");
+        let t = Instant::now();
+        press("MN");
+        assert!(t.elapsed() < Duration::from_millis(300));
+        press("PS");
+        assert!(t.elapsed() > Duration::from_millis(700));
+
+        assert!(press("CF")["window"].is_null());
+        assert_eq!(press("WN")["window"], json!([28e6, 32e6, 0.0, -70.0]));
+
+        // nothing goes out that would leave the analyzer waiting for one of its own keys
+        let sent = lock(&screen).sent.len();
+        for keys in ["RC", "CF RC", "RC5SF1", "SHRC5SF1"] {
+            assert!(press(keys)["error"].as_str().unwrap().contains("hang"));
+        }
+        assert!(press("AT0DB")["error"].as_str().unwrap().contains("protection"));
+        lock(&app.guard).tx = true;
+        for keys in ["AT DN", "IP", "CO SF6"] {
+            assert!(press(keys)["error"].as_str().unwrap().contains("transmitter"), "{keys}");
+        }
+        assert_eq!(lock(&screen).sent.len(), sent);
+    }
+
+    #[test]
     fn one_setting_at_a_time() {
         let (app, screen) = app((0.0, 1e9), off_the_top(&[]));
         assert_eq!(get(&app, "/api/glance", "name=dbdiv"), json!({"dbdiv": 5.0}));
@@ -1002,6 +1077,16 @@ mod tests {
         assert_eq!(lock(&screen).sent.len(), sent);
         app.post("/api/action", &json!({"name": "local"}));
         assert!(get(&app, "/api/trace", "which=A")["levels"].is_array());
+    }
+
+    #[test]
+    fn setting_its_level_leaves_the_generator_off() {
+        let (app, screen) = app((0.0, 1e9), off_the_top(&[]));
+        for sent in ["TGL-20DB TGF", "TGL-20DB"] {
+            assert_eq!(app.post("/api/set", &json!({"name": "tg", "value": -20})).status_code().0, 200);
+            assert_eq!(lock(&screen).sent.last().unwrap(), sent);
+            app.post("/api/action", &json!({"name": "tg", "arg": true}));
+        }
     }
 
     #[test]

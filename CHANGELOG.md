@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+- **Front panel** (press **V**): the analyzer's front on your screen, with its picture live and its keys, softkeys and knob to click. Rest the mouse on a key to see what it does. It can move to a window of its own. RECALL, SAVE, USER and a few others work with the analyzer's own keys only
+- The terminal explains all of the front panel's codes
+- You can switch the analyzer off and on while EasyATE runs. Before, everything was very slow afterwards
+
+Fixed:
+
+- `RC` (RECALL) made the analyzer hang until it was switched off and on. The terminal refuses it now, and `SHRC` (SAVE), which opens the same list. Use the analyzer's own keys for both
+- If the analyzer takes no commands, the page says what to do, and carries on by itself afterwards. Before, the program had to be started again
+- When EasyATE itself was closed, the page showed only a technical message from the browser. Now it says so
+- Typing a level for the tracking generator also switched the generator on
+- In transmitter mode, a few more commands that could have lowered the attenuator are refused
+
 ## 1.3.0
 
 - **Waterfall** (press **W**): every sweep is a line of color below the plot, so you see when signals come and go. Scroll back, click a moment to see it in the plot, or play it again

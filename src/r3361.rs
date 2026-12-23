@@ -52,6 +52,19 @@ fn check_safe(s: &str) -> Res<()> {
     Ok(())
 }
 
+/// After RECALL, the analyzer takes nothing more from the computer. The whole GPIB cable stands still, and not even its
+/// own keys end that: it has to be switched off and on. That happened with `RC` alone, and also with the channel and a
+/// closing key in the same line (`RF RC 9 CF`). SAVE opens the same list.
+fn check_no_list(line: &str) -> Res<()> {
+    let line = line.to_uppercase();
+    let (before, title) = line.split_once("LON/").unwrap_or((&line, "")); // a title may say anything
+    let after = title.split_once('/').map_or("", |t| t.1);
+    if before.contains("RC") || after.contains("RC") {
+        return Err("RC (RECALL) makes the analyzer hang until it's switched off and on, and SHRC (SAVE) opens the same list. Use the analyzer's own keys for both. If you mean two commands that only look like RC together, put a space between them".into());
+    }
+    Ok(())
+}
+
 /// Decode a 16 KiB EEPROM image: identity/option words and checksum check.
 pub fn eeprom_report(data: &[u8]) -> Map<String, Value> {
     let w = |off: usize| u16::from_be_bytes([data[off], data[off + 1]]);
@@ -247,9 +260,26 @@ pub fn settle_time(sweep: f64) -> Duration {
 /// Time the analyzer needs from one sweep to the next, in seconds.
 const BREAK: f64 = 0.05;
 
-/// Commands that don't change what the trace shows. `FR` is not one of them: the first sweep after a
-/// single one starts with wrong frequencies too.
-const HARMLESS: [&str; 6] = ["SI", "S2", "SR", "MO", "DL4", "HD0"];
+/// Commands that don't change what the trace shows: they choose a function, a menu or a marker, or make sound.
+/// `FR` is not one of them: the first sweep after a single one starts with wrong frequencies too.
+const HARMLESS: [&str; 42] = [
+    "SI", "S2", "SR", "DL4", "HD0", "GN", "GF", "SON", "SOF", "SAM", "SFM", "VX", "VD", "VN", "CF", "CS", "CA", "SP", "FA", "FB", "CO", "RE", "ME",
+    "TA", "TB", "UR", "RB", "VB", "SW", "AT", "DD", "MO", "MN", "MK", "MT", "MG", "PS", "NXP", "NXR", "NXL", "MIS", "NMM",
+];
+/// Codes that search, measure, store or freeze the trace as it is at that moment.
+const USES_THE_TRACE: [&str; 20] = [
+    "PS", "NXP", "NXR", "NXL", "NXM", "NMM", "MIS", "MR", "XDB", "XDL", "XDR", "OBW", "ADJ", "ADG", "AV", "BV", "AI", "BI", "AR", "BR",
+];
+/// The step keys and the knob, coarse and fine.
+pub const STEPS: [&str; 6] = ["UP", "DN", "CU", "CD", "FU", "FD"];
+
+fn harmless(line: &str) -> bool {
+    let mut marker = false; // the steps move the marker, not the picture
+    line.split(' ').all(|w| {
+        marker = w.starts_with("MN") || marker && STEPS.contains(&w);
+        marker || HARMLESS.contains(&w)
+    })
+}
 
 /// The analyzer does one thing at a time: while it answers, it doesn't sweep. Traces read back to back
 /// consist of 99% old points. With a break of one sweep in between, they're new, and there are more of them.
@@ -271,6 +301,8 @@ pub struct R3361 {
     waiting_since: Instant,
     /// Sweep time, when last asked for.
     pub sweep: f64,
+    /// Whether it tells the text on its screen, once that's known.
+    tells: Option<bool>,
     /// All status bits seen during the last `single_sweep`.
     pub last_status: u8,
     /// Everything sent and received, labelled with `source`.
@@ -291,10 +323,17 @@ impl R3361 {
         let now = Instant::now();
         let mut sa = Self {
             bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
-            last_status: 0, console: Arc::default(), source: Source::App,
+            tells: None, last_status: 0, console: Arc::default(), source: Source::App,
         };
         sa.init_replies()?;
         Ok(sa)
+    }
+
+    /// It has been switched off and on: it's back in its slow reply format, and its settings are new.
+    fn restarted(&mut self) -> Res<()> {
+        self.init_replies()?;
+        (self.scale, self.details, self.settling, self.busy) = (None, None, Some(Duration::ZERO), true);
+        Ok(())
     }
 
     fn init_replies(&mut self) -> Res<()> {
@@ -315,12 +354,13 @@ impl R3361 {
 
     // --- raw access ---
     pub fn cmd(&mut self, s: &str) -> Res<()> {
-        let harmless = HARMLESS.contains(&s);
+        let harmless = harmless(s);
         if !harmless && self.scale.take().is_some() {
             self.waiting_since = Instant::now();
         }
         let sent = self.logged(s, |sa| {
             check_safe(s)?;
+            check_no_list(s)?;
             sa.bus.addr(sa.addr)?;
             sa.bus.write(s)
         }, |()| None);
@@ -346,11 +386,26 @@ impl R3361 {
     }
 
     pub fn ask(&mut self, s: &str) -> Res<String> {
+        self.ask_showing(s, Clone::clone)
+    }
+
+    /// `show`: what the terminal says about the answer.
+    fn ask_showing(&mut self, s: &str, show: impl Fn(&String) -> String) -> Res<String> {
+        let mut answer = self.ask_once(s, &show);
+        // DL4 ends answers without a carriage return. One with it comes from an analyzer that has forgotten DL4
+        if !s.starts_with('$') && answer.as_ref().is_ok_and(|a| a.ends_with('\r')) {
+            self.restarted()?;
+            answer = self.ask_once(s, &show);
+        }
+        answer.map(|a| a.trim().to_string())
+    }
+
+    fn ask_once(&mut self, s: &str, show: impl Fn(&String) -> String) -> Res<String> {
         let answer = self.logged(s, |sa| {
             check_safe(s)?;
             sa.bus.addr(sa.addr)?;
             sa.bus.query(s)
-        }, |r| Some(r.clone()));
+        }, |a| Some(show(&a.trim().to_string())));
         if std::mem::take(&mut self.busy) {
             self.settling = Some(Duration::ZERO);
         }
@@ -562,8 +617,18 @@ impl R3361 {
         match (name, v) {
             (_, Val::Auto) => self.ensure(&format!("{code}?"), 1.0, &code),
             ("dbdiv", Val::Num(x)) if self.dbdiv()? == Some(x) => Ok(()),
+            ("tg", _) if !self.flag("TG?")? => self.cmd(&(code + " TGF")), // TGL switches the generator on
             _ => self.cmd(&code),
         }
+    }
+
+    /// Press keys of the front panel. A search straight after a change would find what was there before, so
+    /// it waits for the new trace. With slow sweeps no more than a second: then people know that it isn't done.
+    pub fn press(&mut self, keys: &str) -> Res<()> {
+        if keys.split(' ').any(|k| USES_THE_TRACE.contains(&k)) {
+            sleep(self.settles_in().min(Duration::from_secs(1)));
+        }
+        self.cmd(keys)
     }
 
     pub fn set_detector(&mut self, name: &str) -> Res<()> {
@@ -629,6 +694,9 @@ impl R3361 {
         }, |raw| Some(format!("[{} bytes of trace data]", raw.len())))?;
         if raw.len() < 2 * POINTS {
             return Err(format!("short trace read: {} bytes", raw.len()));
+        }
+        if raw.get(2 * POINTS) == Some(&b'\r') {
+            self.restarted()?; // as in `ask_showing`
         }
         Ok(raw[..2 * POINTS].as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect())
     }
@@ -732,6 +800,36 @@ impl R3361 {
         Ok((parse_num(f)?, parse_num(l)?))
     }
 
+    /// What the analyzer's own screen shows besides its traces: the text, line by line, where the markers and the
+    /// display line are, the measuring window (start, stop, top, bottom), and the answers to `questions` such as
+    /// `DM` for `DM?`.
+    pub fn screen(&mut self, questions: &[&str]) -> Res<Value> {
+        let mut text = Value::Null; // the manual says that only analyzers with option 81 tell it, but an R3361A without does
+        if self.tells != Some(false) {
+            let all = self.ask_showing("GPL?", |t| format!("[{} letters on the screen]", t.len()))?;
+            if !all.is_empty() {
+                self.tells = Some(true);
+                text = all.split('\x03').take(24).collect();
+            }
+            self.tells.get_or_insert(false); // after it has told it once, no answer is only a hiccup
+        }
+        let mut point = |q: &str| -> Res<Vec<f64>> { self.ask(q)?.split(',').map(parse_num).collect() };
+        let mut marks = vec![];
+        let on = point("MN?")?[0];
+        for (q, wants) in [("G0?", 1.0), ("G1?", 2.0)] {
+            if on >= wants {
+                marks.push(point(q)?);
+            }
+        }
+        let line = if point("DL?")?[0] == 1.0 { point("G2?")?.pop() } else { None };
+        let mut window = None;
+        if point("WN?").is_ok_and(|on| on[0] == 1.0) {
+            window = Some(["WTF?", "WPF?", "WUL?", "WLL?"].map(|q| Ok(point(q)?[0])).into_iter().collect::<Res<Vec<f64>>>()?);
+        }
+        let state: Map<String, Value> = questions.iter().map(|q| Ok((q.to_string(), json!(self.ask(&format!("{q}?"))?)))).collect::<Res<_>>()?;
+        Ok(json!({"text": text, "marks": marks, "line": line, "window": window, "state": state}))
+    }
+
     // --- memory (read only) ---
     pub fn read_long(&mut self, addr: u32) -> Res<u32> {
         let r = self.ask(&format!("$RMLH{addr:X}"))?;
@@ -774,6 +872,65 @@ mod tests {
         }
         for bad in ["$WMWH1A0000", "$ W", "$S", "$", "$RMLH0;$WMLH0", "$\nWM", "$\x00WM", "CF1GZ$w"] {
             assert!(check_safe(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn no_line_leaves_the_analyzer_waiting() {
+        for ok in ["FR CF100MZ", "FR,CF", "RN", "RB30KZ", "LON/MY RC CAR/", "lon/search/ CF"] {
+            assert!(check_no_list(ok).is_ok(), "{ok}");
+        }
+        for bad in ["RC", "rc", "CF RC", "CFRC", "RC5SF1", "RN RC 5 SF1", "RF RC 9 CF", "SHRC", "SH RC", "shrc5sf1", "LON/MY CAR/ RC", "FRCF"] {
+            assert!(check_no_list(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// Answers in the format it's in: after power-up with headers and CR LF, after DL4 and HD0 without.
+    struct Restarts(std::sync::Arc<std::sync::Mutex<(bool, Vec<String>)>>);
+
+    impl Bus for Restarts {
+        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
+        fn local(&mut self) -> Res<()> { Ok(()) }
+        fn name(&self) -> String { "sim".into() }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(None) }
+        fn write(&mut self, s: &str) -> Res<()> {
+            let mut a = self.0.lock().unwrap();
+            a.0 &= s != "DL4";
+            a.1.push(s.into());
+            Ok(())
+        }
+        fn query(&mut self, _: &str) -> Res<String> {
+            Ok(if self.0.lock().unwrap().0 { "CF  000000030.00E+6\r" } else { "000000030.00E+6" }.into())
+        }
+        fn read_raw(&mut self, n: usize) -> Res<Vec<u8>> {
+            let end: &[u8] = if self.0.lock().unwrap().0 { b"\r\n" } else { b"\n" };
+            Ok([&vec![1; n][..], end].concat())
+        }
+    }
+
+    #[test]
+    fn a_restarted_analyzer_gets_its_reply_format_back() {
+        let state = std::sync::Arc::new(std::sync::Mutex::new((true, vec![])));
+        let mut sa = R3361::new(Box::new(Restarts(state.clone())), 8).unwrap();
+        let switched_off_and_on = || *state.lock().unwrap() = (true, vec![]);
+        let sent = || state.lock().unwrap().1.join(" ");
+        assert_eq!((sa.num("CF?").unwrap(), sent().as_str()), (30e6, "DL4 HD0"));
+        switched_off_and_on();
+        assert_eq!((sa.num("CF?").unwrap(), sa.num("SP?").unwrap(), sent().as_str()), (30e6, 30e6, "DL4 HD0"));
+        switched_off_and_on();
+        assert_eq!((sa.trace_counts("A").unwrap().len(), sent().as_str()), (POINTS, "TBA? DL4 HD0"));
+        sa.trace_counts("A").unwrap();
+        assert_eq!(sent(), "TBA? DL4 HD0 TBA?");
+        assert!(sa.settling.is_some()); // its settings are new, so the picture isn't to be trusted yet
+    }
+
+    #[test]
+    fn keys_that_leave_the_picture_alone() {
+        for yes in ["CF", "ME", "MN CU CU", "MN100MZ", "PS", "SON VX", "CF SP"] {
+            assert!(harmless(yes), "{yes}");
+        }
+        for no in ["CF100MZ", "CF CU", "CU", "MN CU CF CU", "FR", "RB30KZ", "MC", "IP", "RB DN", "TGL"] {
+            assert!(!harmless(no), "{no}");
         }
     }
 

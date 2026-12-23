@@ -15,7 +15,8 @@ Live control, guided calibration, input protection and a GPIB terminal for the A
 - **Live picture.** The analyzer's trace in your browser. Zoom with the mouse wheel, drag to move, click for a marker. With max hold, averaging, a relative (normalized) view, and CSV and PNG export.
 - **Waterfall.** Every sweep is a line of color below the plot, so you see when signals come and go. Click a moment to go back to it.
 - **Recording.** Keeps every sweep in a file, for a minute or a whole night, and plays it back.
-- **Compact.** All settings in two rows above the plot, everything else in menus with keyboard shortcuts. The plot and the terminal can move to a second screen.
+- **Front panel.** The analyzer's front on your screen: its picture, live, and its keys to click. Rest the mouse on a key to see what it does.
+- **Compact.** All settings in two rows above the plot, everything else in menus with keyboard shortcuts. The plot, the front panel and the terminal can move to a second screen.
 - **Explore.** Pick FM radio, aircraft, weather radio, cell towers, LoRa, Wi-Fi and more. The analyzer sets itself up, and the page names what it finds.
 - **Listen.** Turns the analyzer into a radio, using the AM/FM sound output it already has.
 - **Learn.** Four short lessons on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step.
@@ -27,6 +28,8 @@ Live control, guided calibration, input protection and a GPIB terminal for the A
 - **Command line** for scripts.
 
 ![The waterfall below the plot, with the test signal switched on and off](docs/images/waterfall.jpg)
+
+![The analyzer's front panel, with the marker on its own test signal](docs/images/front-panel.jpg)
 
 ![A lesson on resolution bandwidth, using the analyzer's own test signal](docs/images/learn.jpg)
 
@@ -75,6 +78,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 ## Documentation
 
 - [Explore, listen and learn](docs/EXPLORE.md): what to look for, how the sound works, how exact the frequencies are
+- [The front panel](docs/FRONT-PANEL.md): what you can click, and what works by hand only
 - [The waterfall and recordings](docs/WATERFALL.md): how to read it, how to look back and record, the file format
 - [Calibration guide](docs/CALIBRATION.md): the wizard's steps by hand, with the specs behind them
 - [Input protection](docs/INPUT-PROTECTION.md): limits, attenuator table, what the guard can't do
@@ -83,7 +87,6 @@ The input guard belongs to the control page. Command-line commands bypass it.
 
 ## Planned
 
-- The analyzer's front panel on the screen, with every key clickable
 - Filter check with plain-language results
 - An event log for the waterfall: what appeared, when, and for how long
 - Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out

@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub enum Source {
     You,
     App,
+    /// A key that was clicked on the front panel.
+    Panel,
     Guard,
     Wizard,
     Poll,
@@ -20,6 +22,7 @@ impl Source {
         match self {
             Source::You => "you",
             Source::App => "app",
+            Source::Panel => "panel",
             Source::Guard => "guard",
             Source::Wizard => "wizard",
             Source::Poll => "poll",

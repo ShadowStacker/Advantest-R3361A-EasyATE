@@ -8,7 +8,7 @@ async function showPanel(id) {
   if (was === id) return;
   if (was === "ex" && S.explore?.listening) await stopListen();
   if (was === "learn" && LS.id) await leaveLesson();
-  if (!id) putBack("dock");
+  if (!id) putBack("dock"); else if (id !== "ex") inPlot(() => {})();   // these two explain what's in the plot
   for (const p in PANELS) { $(PANELS[p]).hidden = p !== id; document.querySelector(`[data-panel=${p}]`).classList.toggle("on", p === id); }
   $("dock").hidden = !id; if (id) $(PANELS[id]).scrollTop = 0; draw();
   if (id === "ex") renderBands();
@@ -33,12 +33,13 @@ document.querySelectorAll("[data-grip]").forEach(g => {
 });
 
 // ---------- windows ----------
-// The plot, the side panel and the terminal can move to a window of their own, for a second screen.
+// The plot, the side panel, the terminal and the front panel can move to a window of their own, for a second screen.
 // The elements move, so everything about them keeps working.
-const NAMES = { plotbox: "Plot", dock: "Side panel", term: "Terminal" }, away = {};
+const NAMES = { plotbox: "Plot", dock: "Side panel", term: "Terminal", front: "Front panel" };
 function popOut(id) {
   if (away[id]) return away[id].win.focus();
-  const r = $(id).getBoundingClientRect(), win = open("/window", "", `popup,width=${Math.max(420, Math.round(r.width))},height=${Math.max(320, Math.round(r.height))}`);
+  const r = $(id).getBoundingClientRect(), wide = r.width || Math.min(1400, screen.availWidth * .8), high = r.height || wide / 1.908 + 26;
+  const win = open("/window", "", `popup,width=${Math.max(420, Math.round(wide))},height=${Math.max(320, Math.round(high))}`);
   if (!win) return log("The browser blocked the new window. Allow pop-ups for this page, then try again.", true);
   away[id] = { win };
 }
@@ -48,12 +49,14 @@ function arrived(win) {
   const box = $(id), home = el("div", "away", `${NAMES[id]}: in its own window`), b = el("button", "", "Bring it back");
   home.style.gridArea = "plot"; home.hidden = id !== "plotbox"; home.append(b); b.onclick = () => putBack(id);
   away[id].home = home; box.replaceWith(home); win.document.body.append(box); win.document.title = "EasyATE · " + NAMES[id];
-  docs.push(win.document); listen(win.document); win.addEventListener("resize", draw); win.addEventListener("pagehide", () => putBack(id)); draw();
+  docs.push(win.document); listen(win.document); win.addEventListener("resize", draw); draw(); placeFront();
+  // closing the front panel's window closes the panel. Everything else comes back to this page
+  win.addEventListener("pagehide", () => { if (!away[id]) return; putBack(id); if (id === "front") showFront(false); });
 }
 function putBack(id) {
   const a = away[id]; if (!a) return; delete away[id];
   if (a.home) { a.home.replaceWith($(id)); docs.splice(docs.indexOf(a.win.document), 1); }
-  a.win.close(); draw();
+  a.win.close(); draw(); placeFront();
 }
 addEventListener("pagehide", () => Object.keys(away).forEach(putBack));
 const POP = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"><path d="M5 1.5H1.5v9h9V7M7 1.5h3.5V5M10.5 1.5 5.5 6.5"/></svg>';
@@ -61,23 +64,23 @@ document.querySelectorAll("[data-pop]").forEach(b => { b.innerHTML = POP; b.titl
 
 // ---------- menus and shortcuts ----------
 const toggleNames = () => { showNames = !showNames; localStorage.setItem("easyate_names", showNames ? "" : "off"); draw(); };
-const preset = async () => { if (confirm("Preset the analyzer to its factory settings?\n\nCalibration data isn't affected.")) { await act("preset"); resetHold(); } };
+const preset = async (win = window) => { if (win.confirm("Preset the analyzer to its factory settings?\n\nCalibration data and saved channels aren't affected.")) { resetFront(); await act("preset"); resetHold(); } };
 const visit = file => window.open("https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/" + file, "_blank", "noopener");
 // what it says, shortcut, what it does, and for things that can be on: whether they are. 0 is a line.
 const MENUS = {
   File: [
     ["Record the waterfall", "", toggleRecord, () => rec.on], ["Recordings…", "O", openRecordings], 0,
-    ["Save picture", "", savePicture], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
+    ["Save picture", "", inPlot(savePicture)], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
   ],
   Measure: [
     ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Connect a transmitter…", "", transmitter], 0,
-    ["Highest peak", "P", peak], ["Next peak", "N", nextPeak], ["Marker to center", "M", markerToCenter], ["Clear markers", "Delete", clearMarks], 0,
-    ["Max hold", "H", () => setHold(!holdOn), () => holdOn], ["Average", "A", () => setAvg(!avgOn), () => avgOn], ["Start both over", "X", startOver], 0,
-    ["Store reference", "", storeRef], ["Show relative to it", "", () => refTrace && setRel(!relOn), () => relOn],
+    ["Highest peak", "P", inPlot(peak)], ["Next peak", "N", inPlot(nextPeak)], ["Marker to center", "M", markerToCenter], ["Clear markers", "Delete", clearMarks], 0,
+    ["Max hold", "H", inPlot(() => setHold(!holdOn), () => holdOn), () => holdOn], ["Average", "A", inPlot(() => setAvg(!avgOn), () => avgOn), () => avgOn], ["Start both over", "X", startOver], 0,
+    ["Store reference", "", inPlot(storeRef)], ["Show relative to it", "", inPlot(() => refTrace && setRel(!relOn), () => relOn), () => relOn],
   ],
   View: [
     ["Full span", "F", () => set("span", "full")], ["Zoom in", "+", () => zoom(.5)], ["Zoom out", "−", () => zoom(2)], ["Previous view", "Backspace", back], 0,
-    ["Waterfall", "W", toggleFall, fallOpen], ["Band names", "", toggleNames, () => showNames],
+    ["Waterfall", "W", inPlot(toggleFall, fallOpen), fallOpen], ["Band names", "", inPlot(toggleNames, () => showNames), () => showNames],
   ],
   Analyzer: [
     ["Live picture", "Space", toggleRun, () => running], ["Single sweep", "Enter", singleSweep], 0,
@@ -88,13 +91,14 @@ const MENUS = {
     ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Back up the EEPROM…", "", () => $("eedlg").showModal()],
   ],
   Window: [
-    ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
+    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
+    ["Front panel in its own window", "", () => { if (away.front) return putBack("front"); if (!frontOpen()) showFront(true); popOut("front"); }, () => !!away.front],
     ["Plot in its own window", "", () => away.plotbox ? putBack("plotbox") : popOut("plotbox"), () => !!away.plotbox],
     ["Terminal in its own window", "", () => { if (away.term) return putBack("term"); if (!termOpen()) setTerm(true); popOut("term"); }, () => !!away.term],
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };
@@ -107,7 +111,8 @@ Object.assign(KEYS, { " ": () => past ? play() : toggleRun(), escape: () => (pas
 function help() {
   const more = [["Type a center frequency", "C"], ["Type a span", "S"], ["Type a reference level", "R"], ["Type an RBW", "B"], ["Move left, right", "← →"], ["Reference level", "↑ ↓"],
     ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Larger or smaller text", "Ctrl + or −"],
-    ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"]];
+    ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"],
+    ["Front panel: type a number", "0–9 . −"], ["Front panel: GHz, MHz, kHz, Hz", "G M K H"], ["Front panel: knob, step keys", "← →  ↑ ↓"]];
   const keys = Object.values(MENUS).flat().filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
   $("helpcard").replaceChildren(...[...keys, ...more].map(([t, key]) => { const d = el("div"); d.append(el("span", "", t), el("b", "", key)); return d; }));
   $("helpdlg").showModal();
@@ -148,6 +153,7 @@ function onKey(e) {
   if (dropped) return menuKey(e);
   const t = e.target, press = t.closest?.("button, a, summary, input[type=checkbox]") && (e.key === " " || e.key === "Enter");
   if (e.ctrlKey || e.altKey || e.metaKey || press || t.closest?.("input:not([type=checkbox]), select, textarea") || (t.ownerDocument ?? t).querySelector("dialog[open]")) return;
+  if (frontKeyboard(e)) return e.preventDefault();
   const run = KEYS[e.key.toLowerCase()]; if (run) { e.preventDefault(); run(); }
 }
 // for every window that holds a part of the page
@@ -164,6 +170,7 @@ listen(document);
 document.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => b.closest("dialog").close());
 
 // ---------- start ----------
+if (localStorage.getItem("easyate_front")) showFront(true);
 if (localStorage.getItem("easyate_term")) setTerm(true);
 if (localStorage.getItem("easyate_fallopen")) showFall(true);
 eepromPoll();

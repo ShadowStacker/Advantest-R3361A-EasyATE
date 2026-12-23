@@ -9,7 +9,7 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - **Boot the analyzer before plugging in the adapter.** With the Prologix attached during power-up, the development unit hung on its splash screen.
 - GPIB address: **8** by default. To change it: SHIFT, LCL, number, GHz. Nothing appears on screen when you do this.
 - There is no `*IDN?`. Identify it with `TYP?`, which returns for example `R3361A`.
-- The default reply ending (`DL3`) is CR LF *without* EOI. Send **`DL4`** (LF + EOI) and **`HD0`** (no headers) first.
+- The default reply ending (`DL3`) is CR LF *without* EOI. Send **`DL4`** (LF + EOI) and **`HD0`** (no headers) first. After every power-up the analyzer has forgotten both, and then every question takes seconds instead of milliseconds, because the adapter waits for an EOI that never comes. EasyATE recognizes that by the CR and sends both again.
 - After a batch of settings the analyzer can take **over 2 seconds** to answer. If you give up too early, the late reply gets mixed up with the next one. EasyATE handles this by asking the adapter for `++ver`: whatever arrives before the version is the analyzer's reply.
 - The adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows there's a setting that should do the same (not tried): *Device Manager → Ports → the adapter → Port Settings → Advanced → Latency Timer*.
 
@@ -18,14 +18,21 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - In **full span** (`FS`) the analyzer silently ignores `CF`, `SP`, `FA` and `FB`, and its CENTER FREQ and FREQ SPAN keys do nothing either. Send `LS` (linear span) first; it brings back the center and span from before full span. `SPM?` tells you the mode.
 - Use `ZS` for zero span. `SP0HZ` works too, but the analyzer still calls that mode linear, and `LS` won't lead back.
 - **It doesn't sweep while it answers.** Traces read back to back come 8 times a second, but 99% of their points are old. Leave the analyzer alone for one sweep + 50 ms between readings. At a 50 ms sweep that gives nearly 4 whole new sweeps a second.
-- **After a change, the trace is wrong for a while.** It still holds points from before, and the first sweep afterwards can have wrong frequencies. On the new scale such points mean nothing: an old LO spike can look like a strong signal. So first ask something: the analyzer answers when it's done with the change (up to 0.3 s, for dB/div 0.7 s). Then either leave it alone for 0.8 s + 2.2 × sweep time, or wait 0.3 s and take a single sweep (`SI`, `S2`, `SR`, then poll for bit 2). Going back from single to continuous sweeps (`FR`) counts as a change, too. Two big jumps within half a second sometimes (2 of 70 tries) brought one more bad sweep about 2 s later.
+- **After a change, the trace is wrong for a while,** and a peak search (`PS`) finds what isn't there any more. It still holds points from before, and the first sweep afterwards can have wrong frequencies. On the new scale such points mean nothing: an old LO spike can look like a strong signal. So first ask something: the analyzer answers when it's done with the change (up to 0.3 s, for dB/div 0.7 s). Then either leave it alone for 0.8 s + 2.2 × sweep time, or wait 0.3 s and take a single sweep (`SI`, `S2`, `SR`, then poll for bit 2). Going back from single to continuous sweeps (`FR`) counts as a change, too. Two big jumps within half a second sometimes (2 of 70 tries) brought one more bad sweep about 2 s later.
 - **Setting something takes 50 to 700 ms, even if it's set that way already.** A question takes 4 ms, so ask first.
 - **The analyzer's keys are locked while it's in REMOTE**, and every command puts it there. `++loc` frees them. Asking for one setting takes a few ms and doesn't disturb a half-typed number, so a program can watch what someone does on the front panel.
 - **Never send `SM?`.** It switches on *manual sweep* and sweeps stop finishing. `SN` goes back to normal. The query you want is `SWM?`.
+- **Don't send `RC` (RECALL).** The development unit takes that line, but nothing after it, and the adapter hangs with it. The analyzer's own keys LCL and CENTER FREQ didn't end that, only a restart did: pull the adapter off the analyzer, switch it off and on, and put the adapter back when the trace is on the screen. It happened with `RC` alone, and also with `RF RC 9 CF` (fast mode, channel 9, then another key). The second time, the screen looked normal and no list was open. The manual's own example, `RN` and then `RC5SF1`, hasn't been tried. `SHRC` (SAVE) opens the same list. EasyATE refuses both. DEFINE (`SH` `UR`) and MEM CD (`SH` `4`) open a window, too, and haven't been tried.
+- **`TGL-10DB` also switches the tracking generator on.** To set only the level, send `TGL-10DB TGF`.
+- `RB`, `VB`, `SW`, `AT`, `CS` and `MPM` without a number don't change the value, but they end its automatic setting.
+- `NIU` (noise in dBµV/√Hz), `AN0` to `AN2` (antennas) and `CRN` (antenna correction) switch all levels to dBµV, and it stays that way after `NIF`, `AF` and `CRF`. `UB` goes back to dBm.
+- The analyzer doesn't say so when it ignores a command. For example, `SDM`, `DS`, `M1`, `M3`, `ADJ` and `ADG` need both markers, and in manual sweep `SDM`, `SDW` and `PUN` do nothing.
+- Adjacent channel power (`ADJ`) is measured around the first marker, not around the delta marker, whose distance only tells the width. For the 2 MHz around 32 MHz: `MN32MZ`, `MT2MZ`, `ADJ`.
+- Titles (`LON/…/`) come out in capitals.
 - **A signal far above the top of the screen reads too low:** at most 10 dB over the reference level at 10 dB/div, and only 0.4 to 1.25 dB at 1 dB/div and finer, however strong it really is.
 - With automatic sweep time, frequencies are off by up to 1.7% of the span (the worst was +86 kHz at a 5 MHz span). Four times slower, the error stayed within 0.6%.
 - A full-span sweep shows a tall spike at the far left. That's the analyzer's own LO feedthrough at 0 Hz, widened by the 1 MHz RBW.
-- Codes are matched longest first. If two could run together, put a space between them: `MF LC`, not `MFLC`.
+- Codes are matched longest first. If two could run together, put a space between them: `MF LC`, not `MFLC`. That goes for numbers, too: `AG16GZ` (average 16 sweeps) is read as `AG1` and `6GZ`, and you get 6. `AG 16GZ` works.
 
 ## Trace data
 
@@ -65,6 +72,33 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 | | `TYP?`, `VER?` | model |
 
 Status byte bits: 0 UNCAL, 1 cal done, **2 sweep done**, 3 average done, **5 syntax error**, 6 RQS.
+
+## The front panel's keys
+
+Every key except LCL has a code, so a program can press them. Several can go in one line, separated by spaces.
+
+| Keys | Codes |
+|---|---|
+| CENTER FREQ, FREQ SPAN, START, STOP | `CF` `SP` `FA` `FB` |
+| COUPLE, REF LEVEL, MENU | `CO` `RE` `ME` |
+| TRACE A, B; USER, RECALL (see above), SHIFT, PRESET | `TA` `TB`; `UR` `RC` `SH` `IP` |
+| MARKER ON, PEAK, MKR→, OFF | `MN` `PS` `MG` `MO` |
+| Digits, BK SP | `0`–`9` `.` `BS` |
+| GHz, MHz, kHz, Hz | `GZ` `MZ` `KZ` `HZ` |
+| ↓ ↑ | `DN` `UP` |
+| Knob left, right; the same in fine steps | `CD` `CU`; `FD` `FU` |
+| Softkeys, from the top | `SF1`–`SF6` |
+| TG | `TG` |
+
+Most softkeys also have a code of their own, for example `DTP` for MENU, DETECTOR, POSI. These are better: they work whatever menu is open, and even if someone has rearranged the softkeys with DEFINE. The front panel in EasyATE uses them. Rest the mouse on a softkey to see its code.
+
+`GPL?` returns the text on the analyzer's screen: 24 lines of up to 64 letters, separated by the byte 03. The manual says that's for analyzers with option 81 only, but an R3361A without it answers too. The active function is in lines 5 and 6 (counted from 0). The texts beside the softkeys are missing, and so is a number that's being typed. `G0?` and `G1?` tell where the markers are on the screen (0–700 across, 0–400 up), `G2?` the display line. `WN?` tells whether the measuring window is on, and `WTF?` `WPF?` `WUL?` `WLL?` its left and right edge, its top and its bottom.
+
+`TA?` and `TB?` answer with two digits. The first one is what the trace shows: 0 write, 1 view, 2 blank, 3 normalized, 4 minus the display line, 5 A − B, 6 B − A. The second one is 1 for max hold and 2 for average.
+
+A step of the center frequency takes the analyzer about 100 ms, one of the reference level or the marker about 20 ms.
+
+Not every analyzer does everything in the manual. The development unit ignores two softkeys: PK RANGE (`PS SF6 SF3`) and SSB NOISE (`ME SF6 SF4`).
 
 ## Calibration EEPROM backup
 

@@ -7,7 +7,7 @@
 //! No software can stop an overload that is already on the connector. The guard helps by planning
 //! before a transmitter is connected, by keeping attenuation switched in, and by warning early.
 use crate::prologix::Res;
-use crate::r3361::{Scale, TOP};
+use crate::r3361::{Scale, STEPS, TOP};
 use serde_json::{json, Value};
 
 pub const MAX_INPUT_DBM: f64 = 25.0;
@@ -96,12 +96,19 @@ pub fn react(seen: Seen, att: f64) -> Option<Reaction> {
 }
 
 /// Refuse a command that would obviously take the attenuator below `floor`. Other routes are caught
-/// afterwards by reading the setting back.
+/// afterwards by reading the setting back. While a transmitter is connected that's too late, so then
+/// everything is refused that could do it: softkeys and recalled settings too, and keys that could be
+/// for the attenuator.
 pub fn refuse(text: &str, floor: f64) -> Option<String> {
-    text.to_uppercase().split([' ', ',', ';']).find_map(|w| {
-        let below = w.strip_prefix("AT").and_then(|n| n.trim_end_matches("DB").parse::<f64>().ok()).is_some_and(|v| v < floor);
-        let resets = floor > FLOOR && ["IP", "AL", "AA", "CLA"].contains(&w);
-        (below || resets).then(|| {
+    let text = text.to_uppercase();
+    let words: Vec<&str> = text.split([' ', ',', ';']).filter(|w| !w.is_empty()).collect();
+    let letters = |c: char| c.is_ascii_alphabetic();
+    let changes = |w: &&str| STEPS.contains(w) || w.starts_with(|c: char| c.is_ascii_digit() || c == '.') || ["GZ", "MZ", "KZ", "HZ", "DB"].contains(w);
+    words.iter().enumerate().find_map(|(i, w)| {
+        let below = w.strip_prefix("AT").and_then(|n| n.trim_end_matches(letters).parse::<f64>().ok()).is_some_and(|v| v < floor);
+        let may_reset = ["IP", "AL", "AA", "AC", "CLA", "CLG"].contains(w) || ["IT", "RC", "SHRC", "SF", "UR"].iter().any(|k| w.strip_prefix(k).is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit())));
+        let lowers = changes(w) && !["UP", "CU", "FU"].contains(w) && words[..i].iter().rev().find(|w| !changes(w)).is_none_or(|f| *f == "AT");
+        (below || floor > FLOOR && (may_reset || lowers)).then(|| {
             if floor > FLOOR {
                 format!("Blocked by input protection: {w} could lower the attenuator while a transmitter is connected. End transmitter mode first.")
             } else {
@@ -231,5 +238,13 @@ mod tests {
         assert!(refuse("at0db", FLOOR).is_some() && refuse("CF1GZ AT0", FLOOR).is_some());
         assert!(refuse("AT10DB", FLOOR).is_none() && refuse("AL", FLOOR).is_none() && refuse("AT?", FLOOR).is_none());
         assert!(refuse("AT20DB", TX_FLOOR).is_some() && refuse("AL", TX_FLOOR).is_some() && refuse("AT30DB", TX_FLOOR).is_none());
+        // the same with keys
+        assert!(refuse("AT0GZ", FLOOR).is_some() && refuse("AT DN", FLOOR).is_none());
+        for bad in ["AT DN", "AT UP CD", "AT 2 0 GZ", "DN", "20GZ", "CO SF6", "RC5SF1", "IT0", "AC", "UR1", "CF AT FD"] {
+            assert!(refuse(bad, TX_FLOOR).is_some(), "{bad}");
+        }
+        for ok in ["AT UP", "CF DN", "CF CD CD", "RE-10DB", "CF 1 0 0 MZ", "CO", "UR", "ME", "MN FD", "AT", "AT?"] {
+            assert!(refuse(ok, TX_FLOOR).is_none(), "{ok}");
+        }
     }
 }

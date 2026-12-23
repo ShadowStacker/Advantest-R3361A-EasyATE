@@ -10,6 +10,7 @@ pub type Res<T> = Result<T, String>;
 pub trait Bus: Send {
     fn addr(&mut self, a: u8) -> Res<()>;
     fn write(&mut self, s: &str) -> Res<()>;
+    /// The answer without its line feed. A carriage return before that stays: it tells which format the analyzer uses.
     fn query(&mut self, s: &str) -> Res<String>;
     /// Like `query`, then hands the front panel back as fast as possible.
     fn query_and_release(&mut self, s: &str) -> Res<String> {
@@ -34,6 +35,9 @@ pub struct Prologix {
     name: String,
     version: String,
     addr: Option<u8>,
+    /// Questions that the adapter still has to work through because it was stuck. It ends each of them with
+    /// its version, and until the last one, everything it sends is old.
+    behind: usize,
 }
 
 /// Serial ports that could be the adapter, most likely first.
@@ -112,8 +116,9 @@ fn low_latency(port: &Port) {
 }
 
 /// How long to wait before checking whether a reply is only late.
-const PATIENCE: Duration = Duration::from_secs(2);
-const GIVE_UP: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(2) };
+const GIVE_UP: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(20) };
+const STUCK: &str = "the analyzer takes no commands. Check that it's on and the cable is plugged in. If a list or a window is open on its screen, press LCL on the analyzer, then CENTER FREQ. If nothing helps, restart it: pull the adapter off the analyzer (its USB side can stay), switch the analyzer off and on, and put the adapter back when it shows a trace again";
 
 impl Prologix {
     /// Open the given port, or find the adapter by asking each likely port to identify itself.
@@ -141,7 +146,7 @@ impl Prologix {
             .open_native()
             .map_err(|e| format!("{name}: {e}"))?;
         let _ = port.clear(ClearBuffer::All);
-        Ok(Self { port, name: name.into(), version: String::new(), addr: None })
+        Ok(Self { port, name: name.into(), version: String::new(), addr: None, behind: 0 })
     }
 
     fn setup(mut self) -> Res<Self> {
@@ -150,6 +155,9 @@ impl Prologix {
         self.send(b"++ver")?;
         let buf = self.read_until(vec![], PATIENCE, |b| b.ends_with(b"\n"))?;
         self.version = latin1(&buf).trim().to_string();
+        if self.version.is_empty() {
+            return Err(format!("{}: the adapter doesn't answer. It may be waiting for an analyzer that takes no commands. Pull it off the analyzer, switch the analyzer off and on, and put the adapter back when the analyzer shows a trace. If that doesn't help, unplug the adapter's USB side, too", self.name));
+        }
         if !self.version.to_uppercase().contains("GPIB") {
             return Err(format!("{}: not a Prologix GPIB adapter", self.name));
         }
@@ -213,8 +221,27 @@ impl Prologix {
         let buf = self.read_until(buf, GIVE_UP, |b| before_version(b, &ver).is_some())?;
         match before_version(&buf, &ver) {
             Some(n) => Ok(buf[..n].to_vec()),
-            None => Err("the GPIB adapter stopped answering. Unplug it, plug it back in and restart this program".into()),
+            None => {
+                self.behind = 1;
+                Err(STUCK.into())
+            }
         }
+    }
+
+    /// The analyzer can stop taking commands, and the adapter then waits with it. Sending more would only pile up,
+    /// so wait for it to carry on, and drop what it still had to say.
+    fn catch_up(&mut self) -> Res<()> {
+        if self.behind > 0 {
+            let ver = self.version.clone().into_bytes();
+            let seen = |b: &[u8]| b.split(|c| *c == b'\n').filter(|line| line.trim_ascii_end().ends_with(&ver)).count();
+            let behind = self.behind;
+            let buf = self.read_until(vec![], PATIENCE, |b| seen(b) >= behind)?;
+            self.behind = behind.saturating_sub(seen(&buf));
+            if self.behind > 0 {
+                return Err(STUCK.into());
+            }
+        }
+        Ok(())
     }
 
     fn read_line(&mut self) -> Res<String> {
@@ -230,6 +257,7 @@ impl Prologix {
 
 impl Bus for Prologix {
     fn addr(&mut self, a: u8) -> Res<()> {
+        self.catch_up()?; // the driver calls this before everything it does
         if self.addr != Some(a) {
             self.cmd(&format!("++addr {a}"))?;
             self.addr = Some(a);
@@ -246,7 +274,7 @@ impl Bus for Prologix {
         self.drain()?;
         self.write(s)?;
         self.send(b"++read eoi")?;
-        self.read_line()
+        Ok(latin1(&self.receive(|b| b.ends_with(b"\n"))?).trim_end_matches('\n').to_string())
     }
 
     fn query_and_release(&mut self, s: &str) -> Res<String> {
@@ -287,6 +315,53 @@ mod tests {
         assert_eq!(before_version(b"Prologix GPIB 6.1\r\n", b"Prologix GPIB 6.1"), Some(0));
         assert_eq!(before_version(b"0050E-3\n", b"Prologix GPIB 6.1"), None);
         assert_eq!(before_version(b"0050E-3\nPrologix GPIB 6.1", b"Prologix GPIB 6.1"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn carries_on_after_a_standstill() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        static STUCK_NOW: AtomicBool = AtomicBool::new(false);
+        const VERSION: &str = "GPIB-USB 6.1";
+        let (mut far, near) = Port::pair().unwrap();
+        // an adapter with an analyzer that repeats every question. While that takes nothing, the adapter does nothing either
+        std::thread::spawn(move || {
+            let (mut line, mut asked, mut byte) = (String::new(), String::new(), [0u8]);
+            loop {
+                match far.read(&mut byte) {
+                    Ok(1) if byte[0] != b'\n' => line.push(byte[0] as char),
+                    Ok(1) => {
+                        while STUCK_NOW.load(SeqCst) {
+                            sleep(Duration::from_millis(5));
+                        }
+                        let answer = match std::mem::take(&mut line) {
+                            l if l == "++ver" => VERSION.to_string() + "\r",
+                            l if l == "++read eoi" => asked.clone(),
+                            l => {
+                                asked = if l.starts_with("++") { asked } else { l };
+                                continue;
+                            }
+                        };
+                        far.write_all((answer + "\n").as_bytes()).unwrap();
+                    }
+                    Err(e) if e.kind() != ErrorKind::TimedOut => return, // the test is over
+                    _ => {}
+                }
+            }
+        });
+        let mut p = Prologix { port: near, name: String::new(), version: VERSION.into(), addr: None, behind: 0 };
+        let mut ask = |q: &str| p.addr(8).and_then(|()| p.query(q));
+        assert_eq!(ask("CF?").unwrap(), "CF?");
+        STUCK_NOW.store(true, SeqCst);
+        assert_eq!(ask("SP?").unwrap_err(), STUCK);
+        let t = Instant::now();
+        assert_eq!(ask("FA?").unwrap_err(), STUCK);
+        assert!(t.elapsed() < GIVE_UP); // from now on, it says so at once
+        STUCK_NOW.store(false, SeqCst);
+        // the late answers don't pass for new ones
+        for q in ["FB?", "RL?"] {
+            assert_eq!(ask(q).unwrap(), q);
+        }
     }
 
     #[test]

@@ -1,13 +1,16 @@
 // What every part of the page uses: the analyzer's settings, talking to the server, the settings strip,
 // input protection and the EEPROM backup.
 const docs = [document];    // this window, and those that parts of the page were moved to
+const away = {};            // which parts those are, see app.js
 const $ = id => { for (const d of docs) { const e = d.getElementById(id); if (e) return e; } return null; };
 let S = {};                 // last settings
 let T = null;               // last trace {start, stop, ref, dbdiv, ndiv, unit, levels}
 let running = true;
 let keysOut = false;        // someone is using the analyzer's own keys: they're locked while we talk to it, so keep quiet
+let trouble = "";           // why the analyzer can't be read
 let past = null;            // set while the plot shows a moment of the past, see waterfall.js. S and T are from then
 const polling = () => running && !keysOut, live = () => polling() && !past;
+const nowS = () => past?.S ?? S;   // the settings now, even while the plot shows the past
 const maxHz = () => /D$/.test(S.model || "") ? 3.6e9 : 2.6e9;
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -17,7 +20,7 @@ function showBusy(msg) {
   busyMsg = msg || (keysOut ? "Paused, so that the analyzer's own keys work. Watch its screen for now." : null);
   const b = $("banner"); b.style.display = busyMsg ? "block" : "none";
   if (busyMsg) { b.replaceChildren(...(msg ? [el("span", "spin"), " "] : []), busyMsg); $("fps").textContent = ""; }
-  if (T) draw();
+  if (T) draw(); paintFront();
 }
 
 // ---------- formatting / parsing ----------
@@ -51,10 +54,16 @@ function unitFor(v, kind, name) {
 
 // ---------- server ----------
 function log(msg, err) { const l = $("log"); l.textContent = l.title = msg; l.className = err ? "err" : ""; }
+// it goes away by itself once the analyzer can be read again
+function showTrouble(msg) {
+  if (msg) log(msg, true); else if (trouble && $("log").textContent === trouble) log("");
+  if (msg !== trouble) { trouble = msg; paintFront(); }
+}
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
+    .catch(() => { throw new Error("EasyATE isn't running. Start it again, then this page carries on by itself."); });
   const j = await r.json();
-  if (j.error) throw new Error(minus(j.error));
+  if (j.error) { const text = minus(j.error); throw new Error(text[0].toUpperCase() + text.slice(1)); }
   return j;
 }
 let refreshing = null;
@@ -66,7 +75,7 @@ async function readSettings() {
     if (j.busy) return;
     const before = (past?.S ?? S).trigger; j.at = performance.now();
     if (past) past.S = j; else S = j;
-    showGuard(j.guard); fill(); if (T) draw();
+    showGuard(j.guard); fill(); if (T) draw(); if (!running) followFront();
     // someone switched it with the analyzer's keys or a command: nothing moves until the next sweep is asked for
     if (j.trigger === "single" && before && before !== "single" && running) { setRunning(false); log("The analyzer is in single sweep. Click Run for a live picture."); }
     $("conn").textContent = `${S.model} · GPIB ${S.addr}`; $("conn").className = "ok"; $("conn").title = "Connected through " + S.port;
@@ -161,8 +170,8 @@ $("dbdiv").onchange = () => set("dbdiv", parseFloat($("dbdiv").value));
 $("detector").onchange = () => act("detector", $("detector").value);
 const generator = () => act("tg", !S.tg_on);
 $("tgbtn").onclick = generator;
-const HINT = "Wheel zooms · drag moves · click sets a marker · ? shows all keys";
-function showHint(text = HINT) { $("hint").textContent = text; }
+const HINT = "Wheel zooms · drag moves · click sets a marker · ? shows all keys", FRONT_HINT = "Click the keys · turn the knob with the mouse or its wheel · type numbers · ? shows all keys";
+function showHint(text = document.body.classList.contains("fronted") ? FRONT_HINT : HINT) { $("hint").textContent = text; }
 showHint();
 
 // ---------- running and pausing ----------
@@ -208,7 +217,7 @@ $("eeprom").onclick = backupEeprom;
 // ---------- input protection ----------
 function showGuard(g) {
   if (!g) return;
-  const { att } = past?.S ?? S, limit = Math.min(25, (att ?? 10) - 5);
+  const { att } = nowS(), limit = Math.min(25, (att ?? 10) - 5);
   $("prot").className = g.tx ? "tx" : g.on ? "" : "off";
   $("prot").textContent = g.tx ? "Transmitter mode" : g.on ? "Input protected" : "Protection off";
   $("gstat").textContent = g.tx ? `Transmitter mode: the attenuator stays at ${g.floor} dB or more. Connect the external attenuator to INPUT first, then the radio.`
