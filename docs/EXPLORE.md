@@ -8,6 +8,7 @@ Connect an antenna to INPUT, click **Explore** at the right edge of the page (or
 
 - **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark. The [waterfall](WATERFALL.md) (press **W**) shows when they were.
 - **Found so far** lists what stands at least 10 dB above the noise.
+- **Watch this band** starts a [band watch](BAND-WATCH.md): it tells what's on the air for hours, and how busy each channel is.
 - Something much wider than a channel is marked "interference?". Chargers, LED lamps and solar inverters are common causes. The [noise finder](NOISE-FINDER.md) (press **I**) tells which one it is.
 - **Is it really there?** A strong station nearby can make the analyzer show signals that nobody sends. The [ghost test](GHOST-TEST.md) (press **G**) sorts them out.
 - Band names and channels follow the **US band plan**. Elsewhere, the frequencies are still right but some names won't be.
@@ -16,7 +17,7 @@ Connect an antenna to INPUT, click **Explore** at the right edge of the page (or
 
 In Explore, the analyzer is good to about 1% of the span, and to 0.3% in the FM band, where it sweeps more slowly. That's enough to name FM channels, but not aircraft or ham channels. Those are marked **≈**. When you listen to one, EasyATE first zooms in and finds the exact channel.
 
-Elsewhere, expect up to 2% with automatic sweep time. For an exact reading, zoom in or make the sweep slower.
+Elsewhere, expect up to 2% with automatic sweep time. For an exact reading, zoom in or make the sweep slower. The [survey](SURVEY.md) and the [band watch](BAND-WATCH.md) check the frequencies with the analyzer's test signal and correct them.
 
 ## Listen
 

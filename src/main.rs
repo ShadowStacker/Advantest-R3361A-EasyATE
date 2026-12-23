@@ -1,3 +1,4 @@
+mod activity;
 mod calwizard;
 mod console;
 mod explore;
@@ -9,10 +10,12 @@ mod measure;
 mod noise;
 mod prologix;
 mod r3361;
+mod ruler;
 mod saved;
 mod server;
 mod store;
 mod survey;
+mod watch;
 
 use prologix::{Prologix, Res};
 use r3361::R3361;
@@ -20,7 +23,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Mutex;
-use std::time::Duration;
 
 const HELP: &str = "\
 Advantest R3361A EasyATE
@@ -195,20 +197,10 @@ fn serve(o: Opts) -> Res<()> {
     sa.local()?;
     let app = server::App::new(sa, model, folders);
 
-    // Ctrl+C or closing the window: stop any calibration step or measurement and free the front panel. A survey
-    // still puts the settings back, and saves what it has.
+    // Ctrl+C or closing the window
     let on_exit = app.clone();
     let _ = ctrlc::set_handler(move || {
-        on_exit.cal.stop();
-        on_exit.survey.stop();
-        on_exit.check.stop();
-        for _ in 0..if on_exit.survey.running() || on_exit.check.running() { 150 } else { 30 } {
-            if let Ok(mut sa) = on_exit.sa.try_lock() {
-                let _ = sa.local();
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        on_exit.leave();
         std::process::exit(0);
     });
 

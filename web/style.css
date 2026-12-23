@@ -81,6 +81,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 #when { position: absolute; left: 66px; top: 28px; background: #2a2418ee; border-color: var(--accent); color: var(--accent); font-variant-numeric: tabular-nums; }
 #strip.past input, #strip.past select { color: var(--accent); } #strip.past .cell button, #strip.past #tgcell { visibility: hidden; }
 
+/* how busy each channel was */
+#busy { position: relative; flex: none; height: 56px; border-top: 1px solid var(--line); background: var(--plot); } #busy canvas { cursor: default; }
+
 /* ---------- waterfall ---------- */
 #fall { flex: 0 1 auto; height: var(--high, 44%); min-height: 60px; position: relative; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .fallbox { position: relative; flex: 1; min-height: 0; background: var(--plot); }
@@ -131,8 +134,9 @@ body.fronted #plotbox, body.fronted > .away { display: none !important; }
 
 /* ---------- side panel, and the bar that opens it ---------- */
 #rail { grid-area: rail; display: flex; flex-direction: column; width: 25px; overflow-y: auto; scrollbar-width: none; background: var(--pane); border-left: 1px solid var(--line); }
-#rail button { writing-mode: vertical-rl; background: none; border: 0; border-radius: 0; border-right: 2px solid transparent; padding: clamp(2px, (100vh - 520px) / 16, 11px) 3px clamp(2px, (100vh - 520px) / 16, 11px) 4px; color: var(--dim); line-height: 16px; }
+#rail button { writing-mode: vertical-rl; background: none; border: 0; border-radius: 0; border-right: 2px solid transparent; font-size: clamp(10px, (100vh - 140px) / 39.5, 12px); padding: clamp(1.5px, (100vh - 575px) / 18, 11px) 3px clamp(1.5px, (100vh - 575px) / 18, 11px) 4px; color: var(--dim); line-height: 16px; }
 #rail button:hover { color: var(--text); background: var(--raise); } #rail button.on { color: var(--text); border-color: var(--accent); background: var(--raise); }
+@media (max-height: 760px) { #rail button + button { box-shadow: 0 -1px var(--line2); } }
 #dock { grid-area: dock; position: relative; width: var(--dockw, 350px); max-width: 60vw; border-left: 1px solid var(--line2); background: var(--pane); min-height: 0; }
 .grip { position: absolute; z-index: 2; } #dock .grip { left: 0; top: 0; bottom: 0; width: 5px; cursor: col-resize; } #term .grip, #fall .grip { left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; }
 .grip:hover, .grip.on { background: var(--accent); opacity: .6; }
@@ -175,6 +179,15 @@ body.fronted #plotbox, body.fronted > .away { display: none !important; }
 .pulse button { padding: 2px 8px; } .pulse span { width: 60px; text-align: right; } .pulse .still u { background: var(--line2); } .pulse .still em, .pulse .still b { color: var(--dim); }
 .nowlevel { display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; } .nowlevel b { font-size: 21px; font-weight: 600; line-height: 1.25; } .nowlevel span { color: var(--dim); } .nowlevel .less { color: var(--ok); }
 
+/* Band watch */
+#bwcard > .btns { margin-bottom: 8px; } #bw-past .files { margin-bottom: 0; } #bw-name { margin: 10px 0 2px; } #bw-verdict { margin: 8px 0 6px; } #bw-heard { margin-bottom: 4px; } #bw-count { margin: 0; }
+.chan { display: grid; grid-template-columns: minmax(0, 1fr) 58px; gap: 2px 8px; width: 100%; padding: 4px 8px 5px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--bg); text-align: left; font-variant-numeric: tabular-nums; } .chans { border: 1px solid var(--line); border-top: 0; border-radius: 3px; overflow: hidden; }
+.chan:hover, .chan:focus { background: var(--raise); } .chan.on { box-shadow: inset 2px 0 0 var(--accent); background: var(--raise); } .chan div { overflow: hidden; text-overflow: ellipsis; } .chan b { font-weight: 600; margin-right: 8px; } .chan span, .chan em, .chan small { color: var(--dim); font-size: 11px; } .chan i, .chan em { font-style: normal; text-align: right; } .chan small { grid-column: 1 / -1; white-space: normal; }
+.chan svg { display: block; width: 100%; height: 14px; border-bottom: 1px solid var(--line2); cursor: pointer; } .chan .lit { fill: var(--accent); } .chan .dark { fill: var(--line); }
+.now b::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; background: #fff; }
+.axis { display: flex; justify-content: space-between; margin: 2px 74px 6px 9px; color: var(--dim); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.sig.heard { grid-template-columns: 62px 1fr auto 52px; } .sig.heard em { color: var(--text); } .sig.heard.now b::before { margin-left: -9px; margin-right: 3px; } .sig.day { background: none; border-color: transparent; opacity: 1; margin-top: 6px; } .sig.day b { white-space: nowrap; color: var(--dim); }
+
 /* Learn */
 .lessons button { display: block; width: 100%; white-space: normal; text-align: left; padding: 6px 9px; margin-bottom: 6px; background: var(--bg); border-color: var(--line); }
 .lessons button:hover { border-color: var(--dim); } .lessons span { float: right; color: var(--dim); font-size: 11px; } .lessons small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
@@ -214,7 +227,7 @@ dialog .f { display: grid; grid-template-columns: 165px 1fr 80px; gap: 8px; alig
 .files { max-height: 50vh; overflow-y: auto; margin: 10px 0 14px; border-bottom: 1px solid var(--line); } .files:empty, dialog [role=status]:empty { display: none; } .where { user-select: all; overflow-wrap: anywhere; }
 .filerow { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--line); } .filerow button, .filerow a { border-color: transparent; background: none; color: var(--dim); padding: 3px 7px; text-decoration: none; white-space: nowrap; } .filerow button:not(:disabled):hover, .filerow a:hover { color: var(--text); background: var(--raise); }
 .filerow .open { flex: 1; min-width: 0; display: grid; gap: 8px; text-align: left; color: var(--dim); font-variant-numeric: tabular-nums; } .filerow b { color: var(--text); font-weight: 500; } .filerow b, .filerow span { overflow: hidden; text-overflow: ellipsis; } .filerow input { flex: 1; }
-#recdlg { width: 760px; } #recdlg .open { grid-template-columns: minmax(0, 1fr) 96px 84px 158px 58px; } #recdlg .open span:last-child { text-align: right; }
+#recdlg { width: 800px; } #recdlg .open { grid-template-columns: minmax(0, 1fr) 96px 84px 158px 58px; } #recdlg .open span:last-child { text-align: right; }
 #setdlg { width: 760px; } #setdlg .open { grid-template-columns: minmax(0, 1fr) 176px 92px 96px; } #setdlg .new { display: flex; gap: 6px; }
 
 /* ---------- parts in a window of their own ---------- */

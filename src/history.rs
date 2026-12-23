@@ -3,8 +3,9 @@
 //! A recording is a row of blocks of equal size. So any moment is quick to find, and a file that was cut off
 //! is good up to there. The first block is JSON text about the rest. docs/WATERFALL.md describes the format.
 use crate::prologix::Res;
-use crate::r3361::{Details, Scale, DETECTORS, POINTS, UNITS};
+use crate::r3361::{above_dbm, Details, Scale, DETECTORS, POINTS, UNITS};
 use crate::store::Store;
+use crate::watch::Watch;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::fs::File;
@@ -63,7 +64,7 @@ impl Line {
     }
 
     /// The most time before `t` that it stands for. If the line before is older, there was a break.
-    fn reach(&self) -> f64 {
+    pub fn reach(&self) -> f64 {
         1e3 * (0.7 + 2.0 * self.details.sweep)
     }
 }
@@ -95,10 +96,12 @@ impl Lines for VecDeque<Line> {
 pub struct Tape {
     file: File,
     len: usize,
+    /// If it's one of a band watch.
+    pub watch: Option<Watch>,
 }
 
 impl Tape {
-    fn open(path: &Path) -> Res<Self> {
+    pub fn open(path: &Path) -> Res<Self> {
         let fail = |e: std::io::Error| format!("can't read {}: {e}", path.display());
         let mut file = File::open(path).map_err(fail)?;
         let mut head = vec![0; BLOCK];
@@ -108,7 +111,7 @@ impl Tape {
             return Err(format!("{} isn't a recording this version can read", path.display()));
         }
         let len = file.metadata().map_err(fail)?.len() as usize / BLOCK - 1;
-        Ok(Self { file, len })
+        Ok(Self { file, len, watch: Watch::from_json(&head["watch"]) })
     }
 
     fn seek(&mut self, i: usize) -> Res<()> {
@@ -152,7 +155,7 @@ impl Lines for Tape {
 }
 
 /// Number of the first line at or after `t`.
-fn find(lines: &mut dyn Lines, t: f64) -> Res<usize> {
+pub fn find(lines: &mut dyn Lines, t: f64) -> Res<usize> {
     let (mut lo, mut hi) = (0, lines.len());
     while lo < hi {
         let mid = usize::midpoint(lo, hi);
@@ -218,9 +221,10 @@ pub fn strongest(lines: &mut dyn Lines, from: f64, step: f64, f: f64, reach: f64
     Ok(best.map(|b| b.1))
 }
 
-/// What to add to dBm for a unit, at 50 ohms. The others have nothing to do with it.
-fn above_dbm(unit: &str) -> Option<f64> {
-    [("dBm", 0.0), ("dBmV", 46.99), ("dBuV", 106.99), ("dBuV emf", 113.01), ("dBpW", 90.0)].iter().find(|u| u.0 == unit).map(|u| u.1)
+/// The detector "normal" puts highs and lows side by side. These are the highs only, so that there are no stripes.
+pub fn highs(levels: &[f64]) -> Vec<f64> {
+    let at = |i: usize| levels.get(i).copied();
+    (0..levels.len()).map(|i| levels[i].max((at(i.wrapping_sub(1)).unwrap_or(levels[i]) + at(i + 1).unwrap_or(levels[i])) / 2.0)).collect()
 }
 
 /// Rows for the page to draw, as little-endian numbers. First, as f64: the time of the first and the last
@@ -241,9 +245,7 @@ pub fn picture(lines: &mut dyn Lines, from: f64, step: f64, n: usize, unit: &str
         };
         let mut levels = l.scale.levels(&l.counts);
         if l.details.detector == "normal" {
-            // it puts highs and lows side by side: show the highs only, or there'd be stripes
-            let at = |i: usize| levels.get(i).copied();
-            levels = (0..levels.len()).map(|i| levels[i].max((at(i.wrapping_sub(1)).unwrap_or(levels[i]) + at(i + 1).unwrap_or(levels[i])) / 2.0)).collect();
+            levels = highs(&levels);
         }
         let shift = above_dbm(unit).zip(above_dbm(l.scale.unit)).map_or(0.0, |(to, from)| to - from);
         out.extend(levels.iter().flat_map(|v| (((v + shift) * 100.0).round() as i16).to_le_bytes()));
@@ -259,6 +261,7 @@ struct Recording {
     /// Time of its first line.
     first: Option<f64>,
     lines: usize,
+    watch: Option<Watch>,
 }
 
 pub struct History {
@@ -315,7 +318,7 @@ impl History {
         let (rec, last) = (self.rec.as_ref(), self.ring.back().map(|l| l.t));
         let first = self.longer().and(rec).and_then(|r| r.first).or_else(|| self.ring.front().map(|l| l.t));
         json!({"on": rec.is_some(), "name": self.recording(), "started": rec.map(|r| r.started), "bytes": rec.map(|r| (r.lines + 1) * BLOCK),
-               "first": first, "last": last, "kept": last.zip(self.ring.front()).map(|(t, l)| t - l.t), "full": self.ring.len() >= KEEP, "paused": self.paused, "error": self.error})
+               "watch": self.watch().map(Watch::to_json), "first": first, "last": last, "kept": last.zip(self.ring.front()).map(|(t, l)| t - l.t), "full": self.ring.len() >= KEEP, "paused": self.paused, "error": self.error})
     }
 
     /// The running recording, if it has all that's in memory and more.
@@ -328,18 +331,29 @@ impl History {
         self.rec.as_ref().map(|r| r.name.as_str())
     }
 
-    fn create(&self) -> Res<(String, File)> {
-        let head = json!({"format": FORMAT, "version": 1, "block_bytes": BLOCK, "points": POINTS, "model": self.model,
-                          "program": env!("CARGO_PKG_VERSION"), "units": UNITS, "detectors": DETECTORS.map(|d| d.0)}).to_string();
+    /// The band watch that's running.
+    pub fn watch(&self) -> Option<&Watch> {
+        self.rec.as_ref()?.watch.as_ref()
+    }
+
+    fn create(&self, watch: Option<&Watch>) -> Res<(String, File)> {
+        let mut head = json!({"format": FORMAT, "version": 1, "block_bytes": BLOCK, "points": POINTS, "model": self.model,
+                              "program": env!("CARGO_PKG_VERSION"), "units": UNITS, "detectors": DETECTORS.map(|d| d.0)});
+        if let Some(w) = watch {
+            head["watch"] = w.to_json();
+        }
+        let mut head = head.to_string().into_bytes();
+        head.resize(BLOCK - 1, b' ');
+        head.push(b'\n');
         let (name, mut file) = self.store.create()?;
-        file.write_all(format!("{head:0$}\n", BLOCK - 1).as_bytes()).map_err(|e| format!("could not save {name}: {e}"))?;
+        file.write_all(&head).map_err(|e| format!("could not save {name}: {e}"))?;
         Ok((name, file))
     }
 
-    pub fn start(&mut self, now: f64) -> Res<()> {
+    pub fn start(&mut self, now: f64, watch: Option<Watch>) -> Res<()> {
         if self.rec.is_none() {
-            let (name, file) = self.create()?;
-            (self.rec, self.error) = (Some(Recording { name, file, started: now, first: None, lines: 0 }), None);
+            let (name, file) = self.create(watch.as_ref())?;
+            (self.rec, self.error) = (Some(Recording { name, file, started: now, first: None, lines: 0, watch }), None);
         }
         Ok(())
     }
@@ -357,7 +371,7 @@ impl History {
         if self.ring.is_empty() {
             return Err("there is nothing to save yet".into());
         }
-        let (name, file) = self.create()?;
+        let (name, file) = self.create(None)?;
         let mut file = BufWriter::new(file);
         self.ring.iter().try_for_each(|l| file.write_all(&l.encode())).and_then(|()| file.flush()).map_err(|e| format!("could not save {name}: {e}"))?;
         Ok(name)
@@ -368,7 +382,8 @@ impl History {
             let mut tape = self.open(&name).ok()?;
             let (first, last) = if tape.len > 0 { (tape.line(0).ok()?, tape.line(tape.len - 1).ok()?) } else { return None };
             Some(json!({"name": name, "first": first.t, "last": last.t, "start": first.scale.start, "stop": first.scale.stop,
-                        "same": (first.scale.start, first.scale.stop) == (last.scale.start, last.scale.stop), "bytes": (tape.len + 1) * BLOCK}))
+                        "same": (first.scale.start, first.scale.stop) == (last.scale.start, last.scale.stop), "bytes": (tape.len + 1) * BLOCK,
+                        "watch": tape.watch.as_ref().map(|w| &w.name)}))
         };
         let mut all: Vec<Value> = self.store.names().into_iter().filter_map(entry).collect();
         all.sort_by(|a, b| b["first"].as_f64().partial_cmp(&a["first"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
@@ -424,7 +439,7 @@ mod tests {
         let folder = Folder::new("same");
         let mut h = history(&folder);
         h.push(line(500.0, 1e6, &[]));
-        h.start(900.0).unwrap();
+        h.start(900.0, None).unwrap();
         let mut odd = line(1300.0, 88.123e6, &[(300, 812)]);
         (odd.scale.dbdiv, odd.scale.ndiv, odd.scale.unit) = (None, 12.0, "dBuV");
         odd.details = Details { rbw: 30.0, vbw: 10.0, sweep: 1000.0, att: 50.0, detector: "normal" };
@@ -449,6 +464,29 @@ mod tests {
         assert_eq!(whole.len(), 3 * BLOCK);
         fs::write(&path, &whole[..3 * BLOCK - 7]).unwrap();
         assert_eq!(h.open(&name).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_band_watch_is_known_by_its_recording() {
+        let folder = Folder::new("watch");
+        let mut h = history(&folder);
+        // the longest name there can be
+        let name: String = std::iter::repeat_n('\u{1f4e1}', 60).collect();
+        let w = Watch { name, set: (902e6, 928e6), range: (901_903_217.0, 927_954_321.0), ruler: Some(crate::ruler::Ruler { stretch: 0.992_123_4, shift: -0.000_712_3 }),
+                        width: 250e3, raster: Some((902.125e6, 250e3)), bursts: true, own: true };
+        h.start(0.0, Some(w.clone())).unwrap();
+        h.push(line(1000.0, 1e6, &[]));
+        assert_eq!((h.watch(), Watch::from_json(&h.status()["watch"])), (Some(&w), Some(w.clone())));
+        let file = h.recording().unwrap().to_string();
+        h.stop();
+        assert_eq!((h.watch(), &h.status()["watch"]), (None, &Value::Null));
+        let mut tape = h.open(&file).unwrap();
+        assert_eq!((tape.time(0).unwrap(), tape.len(), tape.watch.as_ref()), (1000.0, 1, Some(&w)));
+        assert_eq!(h.list()["list"][0]["watch"], w.name);
+        // where the frequencies really are
+        let scale = |start: f64, stop: f64| Scale { start, stop, ..line(0.0, 0.0, &[]).scale };
+        assert_eq!(w.correct(scale(902e6, 928e6)), scale(w.range.0, w.range.1));
+        assert_eq!(w.correct(scale(902e6, 929e6)), scale(902e6, 929e6));
     }
 
     #[test]
@@ -503,7 +541,7 @@ mod tests {
         assert_eq!([f(3), f(4), f(5), f(6), f(7)], [1000.0, 1e6, 8e6, 1e4, 0.0]);
         assert_eq!(b.len(), 8 * 11 + 2 * 2 * POINTS);
         let level = |i: usize| i16::from_le_bytes(b[88 + 2 * i..90 + 2 * i].try_into().unwrap());
-        assert_eq!([level(0), level(1), level(350), level(351)], [-8000 + 10699; 4], "only the highs count");
+        assert_eq!([level(0), level(1), level(350), level(351)], [-8000 + 10700; 4], "only the highs count");
     }
 
     #[test]
@@ -516,7 +554,7 @@ mod tests {
             h.push(line(t, 1e6, &[]));
         }
         assert_eq!(h.ring.iter().map(|l| l.t).collect::<Vec<_>>(), [20000.0, 20200.0, 20201.0, 20501.0, 20801.0, 25000.0]);
-        h.start(0.0).unwrap();
+        h.start(0.0, None).unwrap();
         h.push(line(30100.0, 1e6, &[]));
         assert_eq!((h.longer(), &h.status()["first"], &h.status()["full"]), (None, &json!(20000.0), &json!(false)));
         for i in 1..=KEEP {
@@ -534,7 +572,7 @@ mod tests {
     fn a_running_recording_stays() {
         let folder = Folder::new("running");
         let mut h = history(&folder);
-        h.start(0.0).unwrap();
+        h.start(0.0, None).unwrap();
         h.push(line(1000.0, 1e6, &[]));
         let name = h.recording().unwrap().to_string();
         assert!(h.delete(&name).is_err() && h.rename(&name, "x").is_err(), "it's still being made");
@@ -544,7 +582,7 @@ mod tests {
         h.delete(&new).unwrap();
         assert!(h.open(&new).is_err());
         // one without a single line isn't worth keeping
-        h.start(0.0).unwrap();
+        h.start(0.0, None).unwrap();
         assert_eq!(h.store.names().len(), 1);
         h.stop();
         assert_eq!((h.store.names().len(), h.recording()), (0, None));

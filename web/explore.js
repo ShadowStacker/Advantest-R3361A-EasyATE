@@ -100,7 +100,7 @@ async function openBand(b) {
 }
 function renderBand() {
   const on = S.explore?.listening;
-  $("excard").innerHTML = `<div class="btns"><button id="ex-back">← All bands</button><button id="ex-again" title="Forget the blue trace and start collecting again">Start over</button></div>
+  $("excard").innerHTML = `<div class="btns"><button id="ex-back">← All bands</button><button id="ex-again" title="Forget the blue trace and start collecting again">Start over</button><button id="ex-watch" title="For minutes or a whole night: what's on the air, and how busy each channel is" ${WATCHES.some(w => w.id === band.id) ? "" : "hidden"}>Watch this band</button></div>
     <h3 style="margin-top:10px">${band.name}</h3>
     <div class="box see"><b class="lbl">What you'll see</b>${band.see}</div>
     <div id="ex-listen"></div>
@@ -108,6 +108,7 @@ function renderBand() {
     <p class="hint">The blue trace keeps the highest level seen, so short transmissions leave a mark. ${band.mode ? "To hear something that isn't listed, click it on the plot." + (rough(band) ? " ≈ means the exact channel is found when you listen." : "") : "Click the plot to read any point."}</p>`;
   $("ex-back").onclick = async () => { await stopListen(); band = null; setHold(false); renderBands(); };
   $("ex-again").onclick = async () => { await stopListen(); resetHold(); found = []; renderFound(); };
+  $("ex-watch").onclick = () => { const w = WATCHES.find(w => w.id === band.id); band = null; setHold(false); startBandWatch(w); };
   renderListen(); renderFound();
 }
 $("excard").addEventListener("click", e => {

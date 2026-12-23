@@ -5,9 +5,10 @@
 use crate::calwizard::lock;
 use crate::console::Source;
 use crate::guard::Seen;
-use crate::measure::{level, Limits, Stop, ATT, REF};
+use crate::measure::{Limits, Stop, ATT, REF};
 use crate::prologix::Res;
-use crate::r3361::{freq_code, status, POINTS, R3361};
+use crate::r3361::{status, R3361};
+use crate::ruler::{center_code, Ruler};
 use crate::saved::Setup;
 use crate::store::Store;
 use serde_json::{json, Map, Value};
@@ -24,9 +25,6 @@ const FORMAT: &str = "EasyATE survey";
 const NOTHING: i16 = i16::MIN;
 /// The analyzer's own choice would be 1 kHz for the fine one. That lowers the noise by 1.4 dB, but takes three times as long.
 const VBW: f64 = 10e3;
-/// The analyzer's own test signal.
-const TEST_HZ: f64 = 30e6;
-const TEST_DBM: f64 = -20.0;
 
 /// How closely to look.
 struct Detail {
@@ -87,63 +85,6 @@ impl Plan {
     fn done(&self, n: usize) -> usize {
         if n < self.pieces() { (n as f64 * self.detail.piece / self.detail.step) as usize } else { self.points() }
     }
-}
-
-/// Where in a sweep a frequency really is. The analyzer's scale is stretched by up to 1%, and it's shifted a little, by
-/// another amount each day.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Ruler {
-    stretch: f64,
-    shift: f64,
-}
-
-impl Ruler {
-    /// The line through pairs of (where a signal is in the sweep, where it should be), from -0.5 to 0.5.
-    fn fit(pairs: &[(f64, f64)]) -> Self {
-        let mean = |f: fn(&(f64, f64)) -> f64| pairs.iter().map(f).sum::<f64>() / pairs.len() as f64;
-        let (x, y) = (mean(|p| p.0), mean(|p| p.1));
-        let stretch = pairs.iter().map(|p| (p.0 - x) * (p.1 - y)).sum::<f64>() / pairs.iter().map(|p| (p.0 - x).powi(2)).sum::<f64>();
-        Self { stretch, shift: y - stretch * x }
-    }
-
-    /// How far a point is from the center.
-    fn offset(self, point: usize, span: f64) -> f64 {
-        (self.stretch * share(point as f64) + self.shift) * span
-    }
-}
-
-fn share(point: f64) -> f64 {
-    point / (POINTS - 1) as f64 - 0.5
-}
-
-fn center_code(hz: f64) -> String {
-    format!("CF{}", freq_code(hz))
-}
-
-/// Where the strongest signal is, halfway between the points where it's 20 dB lower, and its count.
-fn middle(counts: &[u16]) -> (f64, u16) {
-    let (at, &top) = counts.iter().enumerate().max_by_key(|c| c.1).expect("a trace has points");
-    let (c, cut) = (|i: usize| f64::from(counts[i]), f64::from(top) - 100.0);
-    // between a point above the cut and its neighbor below it
-    let cross = |high: usize, low: usize| low as f64 + (cut - c(low)) / (c(high) - c(low)) * (high as f64 - low as f64);
-    let left = (0..at).rev().find(|i| c(*i) <= cut).map_or(0.0, |low| cross(low + 1, low));
-    let right = (at + 1..counts.len()).find(|i| c(*i) <= cut).map_or((counts.len() - 1) as f64, |low| cross(low - 1, low));
-    ((left + right) / 2.0, top)
-}
-
-/// Find out how the frequencies on the screen are off, with the test signal near both edges and in the middle. None if
-/// that signal isn't there.
-fn ruler(sa: &mut R3361, span: f64, limits: &Limits) -> Result<Option<Ruler>, Stop> {
-    let mut pairs = vec![];
-    for place in [-0.2, -0.4, 0.0, 0.4, -0.4, 0.0, 0.4] {
-        let (at, top) = middle(&limits.sweep(sa, &center_code(TEST_HZ - place * span))?);
-        if (level(top, REF) - TEST_DBM).abs() > 3.0 {
-            return Ok(None);
-        }
-        pairs.push((share(at), place));
-    }
-    let r = Ruler::fit(&pairs[1..]); // the first sweep may still be from before the signal was there
-    Ok(Some(r).filter(|r| (r.stretch - 1.0).abs() < 0.03 && r.shift.abs() < 0.03))
 }
 
 struct Job {
@@ -264,13 +205,14 @@ impl Survey {
             (s.detector, s.trigger, s.cal) = ("posi", "single", true);
         }).apply(sa, ATT, false)?;
         sa.sweep = sa.num("SW?")?;
-        let ruler = ruler(sa, span, limits)?;
+        limits.sweep(sa, "")?; // this one may still be from before the signal was there
+        let ruler = Ruler::measure(span, 20.0, |code| Ok(vec![limits.sweep(sa, code)?, limits.sweep(sa, code)?]))?;
         sa.cal_signal(false)?;
         self.with_job(|j| {
             j.sweeping = Some(Instant::now());
-            j.more.extend([("vbw".into(), json!(VBW)), ("sweep".into(), json!(sa.sweep)), ("ruler".into(), json!(ruler.map(|r| [r.stretch, r.shift])))]);
+            j.more.extend([("vbw".into(), json!(VBW)), ("sweep".into(), json!(sa.sweep)), ("ruler".into(), json!(ruler.map(Ruler::to_json)))]);
         });
-        let ruler = ruler.unwrap_or(Ruler { stretch: 1.0, shift: 0.0 });
+        let ruler = ruler.unwrap_or(Ruler::NONE);
         for n in 0..pieces {
             let center = start + (n as f64 + 0.5) * d.piece;
             let levels = limits.careful_sweep(sa, &center_code(center), (center - span / 2.0, center + span / 2.0), d.rbw)?;
@@ -279,7 +221,7 @@ impl Survey {
             }
             self.with_job(|j| {
                 for (i, l) in levels.iter().enumerate() {
-                    let at = (center + ruler.offset(i, span) - start) / d.step;
+                    let at = (center + ruler.offset(i as f64, span) - start) / d.step;
                     if (-0.5..(stop - start) / d.step + 0.5).contains(&at) {
                         let p = &mut j.levels[at.round() as usize];
                         *p = (*p).max((l * 100.0).round() as i16);
@@ -327,6 +269,8 @@ mod tests {
     use super::*;
     use crate::guard;
     use crate::measure::tests::{analyzer, Air};
+    use crate::r3361::POINTS;
+    use crate::ruler::{TEST_DBM, TEST_HZ};
     use crate::store::tests::Folder;
     use std::sync::Arc;
 
@@ -337,7 +281,7 @@ mod tests {
     fn trace(a: &Air, signals: &[(f64, f64)]) -> Vec<f64> {
         let signals = if a.of("CL") == 1.0 { &[(TEST_HZ, TEST_DBM)] } else { signals };
         (0..POINTS).map(|i| {
-            let f = a.of("CF") + REAL.offset(i, a.of("SP"));
+            let f = a.of("CF") + REAL.offset(i as f64, a.of("SP"));
             signals.iter().map(|(at, l)| l - a.filter(f, *at)).fold(a.noise(i), f64::max)
         }).collect()
     }
@@ -434,15 +378,6 @@ mod tests {
         assert_eq!(Plan::new("quick", 88.12e6, 129e6, 2.6e9).unwrap().pieces(), 3);
         for bad in [("normal", -1.0, 1e9), ("normal", 1e9, 1e9), ("normal", 1e9, 2.7e9), ("normal", 1e9, 1.01e9), ("normal", f64::NAN, 1e9), ("best", 0.0, 1e9)] {
             assert!(Plan::new(bad.0, bad.1, bad.2, 2.6e9).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn middle_of_a_signal() {
-        let hill = |at: f64| (0..POINTS).map(|i| (300.0 - 8.0 * (i as f64 - at).powi(2)).max(20.0) as u16).collect::<Vec<_>>();
-        for at in [350.0, 350.4, 70.0, 630.0] {
-            let (m, top) = middle(&hill(at));
-            assert!((m - at).abs() < 0.6 && top >= 298, "{at}: {m}");
         }
     }
 }

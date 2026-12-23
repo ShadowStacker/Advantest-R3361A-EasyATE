@@ -1,6 +1,6 @@
 [package]
 name = "easyate"
-version = "1.6.0"
+version = "1.7.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/ShadowStacker/Advantest-R3361A-EasyATE"
@@ -17,6 +17,10 @@ ctrlc = { version = "3", features = ["termination"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+# the published version now and then forgets a connection, see vendor/tiny_http/README.md
+[patch.crates-io]
+tiny_http = { path = "vendor/tiny_http" }
 
 [profile.release]
 lto = true

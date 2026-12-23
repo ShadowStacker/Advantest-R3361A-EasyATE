@@ -39,6 +39,8 @@ Click anywhere in the waterfall. The plot then shows that moment, with a marker 
 - **Max hold** shows the highest of everything that's in the waterfall at the moment. With *All of it*, that's what a whole night has brought.
 - **Compare then and now:** click a moment, choose **Store reference** and go back to live. The plot shows the difference.
 
+**Who was that, and how often?** Press **K** for the [band watch](BAND-WATCH.md). It lists the transmissions in the waterfall or in a recording, and tells how busy each channel was.
+
 The program remembers the last 10,000 sweeps: about 40 minutes, or more if the sweeps are slow. Closing the page doesn't matter, but closing the program does. To keep more, record.
 
 ## Recording
@@ -58,6 +60,8 @@ If the program or the computer crashes, the file is still good. At most, the las
 ## The file
 
 For your own programs: a recording is a row of blocks of 1486 bytes. The first is JSON text about the rest, filled up with spaces. Every other block is one sweep. All numbers are little-endian.
+
+If it's from a [band watch](BAND-WATCH.md), the JSON text also has a `watch` with its name, its channels (`raster`: the middle of the first one and the distance between two) and its range in Hz. The analyzer's frequencies are a little off, so the range that was `set` differs from the one that was really measured, from `start` to `stop`. The sweeps have the real one.
 
 | Bytes | | |
 |---|---|---|

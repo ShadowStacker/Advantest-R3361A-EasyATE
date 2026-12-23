@@ -3,8 +3,9 @@
 // traces of the same range, {title, at, start, stop, rbw, vbw, sweep, ref, att, one, two, names, tags, changes}.
 const CK = { job: { state: "idle" }, following: false, trouble: "", about: "", ghosts: null };
 const CHECK_RUNS = "Wait until the measurement is done or stop it first.";
-// whether the program is measuring by itself. It says so when someone wants something else meanwhile
-const atWork = () => surveying() || CK.job.state === "running" && (log(CHECK_RUNS, true), true);
+// Whether the program is measuring by itself. It says so when someone wants something else meanwhile. Some things don't disturb a band watch
+const HARMLESS = ["guard", "guard_ack", "local", "auto_local", "watch_again"];
+const atWork = action => surveying() || CK.job.state === "running" && (log(CHECK_RUNS, true), true) || watching() && !HARMLESS.includes(action) && (log(WATCH_RUNS, true), true);
 // what's in the plot instead of the live picture, if that isn't a moment of the past: it has no time to move in
 const picture = () => past?.survey || past?.pair;
 const scalePicture = change => { if (past.survey) return scaleSurvey(change); Object.assign(S, change); Object.assign(T, change); fill(); draw(); };
@@ -32,13 +33,13 @@ async function checkDone(j) {
   if (!nowS().model) await refreshSettings();   // a page that was loaded meanwhile knows nothing yet
   CK.about = j.what; if (j.state === "error") { CK.trouble = sentence(j.trouble); log(CK.trouble, true); } else if (j.state === "stopped") log("Stopped.");
   try {
-    if (j.what !== "ghosts") await noiseDone(j); else if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); }
+    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what !== "ghosts") await noiseDone(j); else if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); }
   } catch (e) { log(e.message, true); }
   renderCheck();
 }
-const renderCheck = () => { renderGhosts(); renderNoise(); };
+const renderCheck = () => { renderGhosts(); renderNoise(); renderBandWatch(); };
 // what went wrong, in the panel that it's about
-const troubleBox = ghosts => { const d = el("div", "box warn", CK.trouble.replace(/\w$/, "$&.")); d.hidden = !CK.trouble || ghosts !== (CK.about === "ghosts"); return d; };
+const troubleBox = (...of) => { const d = el("div", "box warn", CK.trouble.replace(/\w$/, "$&.")); d.hidden = !CK.trouble || !of.includes(CK.about); return d; };
 function progressBox(what) {
   const box = htmlOf(`<div class="meter"><div id="ck-bar"></div></div><p id="ck-state"></p><div class="btns"><button id="ck-stop">Stop</button></div>`);
   box.prepend(el("p", "", what)); box.querySelector("#ck-stop").onclick = e => { e.target.disabled = true; stopCheck(); }; return box;
@@ -83,11 +84,13 @@ async function openGhosts() {
 // It tests what the plot shows. If that isn't the live picture, the analyzer has to go there first. `again`: the same as the last time.
 async function ghostTest(again) {
   await showPanel("gt"); if (atWork()) return;
-  if (wish || past && !ghostsShown()) if (!again || !ghostsShown()) {
-    const R = range(); clearTimeout(viewTimer); leavePast();
-    if (R.start !== S.start || R.stop !== S.stop) { wish = R; await sendView(true); }
-  }
+  if (!again || !ghostsShown()) await goWherePlotIs();
   await startCheck({ do: "ghosts" });
+}
+async function goWherePlotIs() {
+  if (!wish && (!past || ghostsShown())) return;
+  const R = range(); clearTimeout(viewTimer); leavePast();
+  if (R.start !== S.start || R.stop !== S.stop) { wish = R; await sendView(true); }
 }
 // around one signal: a tenth of the span has less noise in it, if the analyzer chooses the RBW
 async function testCloser(f) {
@@ -126,7 +129,7 @@ function renderGhosts() {
     <div class="btns"><button id="gt-go" class="primary">${shown ? "Test again" : "Test the signals in the plot"}</button></div>`);
   start.querySelector("#gt-go").onclick = () => ghostTest(true);
   if (g) start.firstChild.remove(); else start.append(el("p", "hint", "Takes a few seconds. If a transmitter is connected, keep transmitting until it's done. Your settings stay as they are."));
-  box.replaceChildren(start, troubleBox(true)); if (!g) return;
+  box.replaceChildren(start, troubleBox("ghosts")); if (!g) return;
   const [cls, text] = ghostVerdict(g), by = (g.stop - g.start) / 500, show = el("button", "", "Show the last test"); show.onclick = showGhosts; show.hidden = shown; start.querySelector(".btns").append(show);
   box.append(el("p", "verdict " + cls, text), shown ? pairKeys(past.pair.names) : el("p", "hint", `Tested at ${hms(g.at).slice(0, 5)}, from ${fmtF(tidy(g.start, by))} to ${fmtF(tidy(g.stop, by))}`));
   if (g.signals.some(s => s.kind === "ghost")) {

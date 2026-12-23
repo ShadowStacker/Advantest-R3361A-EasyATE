@@ -25,7 +25,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 46 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.6.0:** the [noise finder](docs/NOISE-FINDER.md) tells which gadget makes the radio noise, and the [ghost test](docs/GHOST-TEST.md) which signals are really there. See [all changes](CHANGELOG.md).
+> **New in 1.7.0:** the [band watch](docs/BAND-WATCH.md) tells who's on the air and when, for a whole night if you like, and how busy each channel is. See [all changes](CHANGELOG.md).
 
 ## What can I do with it?
 
@@ -37,6 +37,7 @@ No installer, no internet, no account.</p>
 | 💡 Find out what makes the noise | **[Noise finder](docs/NOISE-FINDER.md):** switch a gadget on and off, and see what it puts on the air. It also knows noise from the mains, and helps you to hunt it down |
 | 👻 Know which signals are real | **[Ghost test](docs/GHOST-TEST.md):** strong signals can make the analyzer show others that nobody sends. One key sorts them out |
 | 🌊 Catch what comes and goes | **[Waterfall](docs/WATERFALL.md):** every sweep is a line of color. Go back to any moment of the last 40 minutes, or record a whole night |
+| 🕒 Know who's on the air, and when | **[Band watch](docs/BAND-WATCH.md):** logs every transmission in a band for minutes or for a whole night, and shows how busy each channel is. For example, which of the 104 Meshtastic slots are in use |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
 | 💾 Keep the factory calibration safe | **[EEPROM backup](docs/GPIB.md#calibration-eeprom-backup):** saves the data that can't be made again without a lab. It only reads: commands that write to that memory are refused |
@@ -89,6 +90,12 @@ Each line is one sweep, the newest at the top. Stripes are always on, dots are s
 ![The waterfall from 2.4 to 2.5 GHz: two Wi-Fi channels, a microwave oven, and Bluetooth all over the band](docs/images/waterfall-wifi.jpg)
 
 Two Wi-Fi channels, a microwave oven, and Bluetooth hopping all over the place. Click anywhere in the past, and the plot shows that moment.
+
+### Who's on the air, and when?
+
+![A night in the LoRa band: 7 of 104 Meshtastic slots in use, with a small chart of the night for each of them](docs/images/band-watch.jpg)
+
+A whole night in the LoRa band: 7 of the 104 Meshtastic slots were in use, the busiest one for 4% of the time. Each channel has a small chart of when it was busy, and a click shows its transmissions.
 
 ### The whole front panel, on your screen
 
@@ -147,6 +154,7 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 3. Press <kbd>W</kbd> for the waterfall. Now try **LoRa / Meshtastic** or **Wi-Fi / Bluetooth**, and watch things come and go.
 4. Press <kbd>I</kbd> and find out how much noise your desk lamp or phone charger makes.
 5. Press <kbd>Y</kbd> and start a **Quick** survey. Make another one next month, and compare.
+6. Before you go to bed, press <kbd>K</kbd> and click **LoRa / Meshtastic**. In the morning, you'll see who was on the air.
 
 > [!TIP]
 > While the page shows a live picture, the analyzer's own keys are locked. Press <kbd>Space</kbd> or click **Pause** to use them.
@@ -169,6 +177,7 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 | <kbd>M</kbd> | marker to center | <kbd>C</kbd> <kbd>S</kbd> | type a center frequency, a span |
 | <kbd>H</kbd> <kbd>A</kbd> | max hold, average | <kbd>R</kbd> <kbd>B</kbd> | type a reference level, an RBW |
 | <kbd>G</kbd> | ghost test | <kbd>I</kbd> | noise finder |
+| <kbd>K</kbd> | band watch | <kbd>?</kbd> | all the others |
 
 | Mouse | |
 |---|---|
@@ -209,6 +218,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The noise finder](docs/NOISE-FINDER.md) | How to test a gadget, and how to track down noise from the mains |
 | [The ghost test](docs/GHOST-TEST.md) | How it tells real signals from made-up ones, and what helps against those |
 | [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
+| [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
 | [The front panel](docs/FRONT-PANEL.md) | What you can click, and what works by hand only |
 | [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't |
 | [Calibration](docs/CALIBRATION.md) | The wizard's steps by hand, with the specs behind them |
@@ -250,7 +260,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] The front panel on your screen (1.4)
 - [x] Survey and saved settings (1.5)
 - [x] Noise finder and ghost test (1.6)
-- [ ] An event log for the waterfall: what appeared, when, and for how long
+- [x] Band watch: who's on the air, when, and how busy each channel is (1.7)
 - [ ] Filter check with plain-language results, then cables and amplifiers
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
@@ -285,6 +295,8 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/guard.rs` | Input protection rules |
 | `src/history.rs` | The waterfall's memory and recordings |
 | `src/survey.rs` | The survey |
+| `src/watch.rs`, `src/activity.rs` | The band watch: its setup, and how it finds and counts transmissions |
+| `src/ruler.rs` | How far the analyzer's frequencies are off |
 | `src/ghosts.rs` | The ghost test |
 | `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |
 | `src/measure.rs` | What these measurements share, such as putting your settings back |
@@ -294,6 +306,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/server.rs` | Local web server |
 | `src/main.rs` | Command line and start |
 | `web/` | The control page, in plain JavaScript. It's built into the program, so rebuild after changing it |
+| `vendor/tiny_http/` | The web server library, with one correction that its README tells about |
 
 </details>
 

@@ -1,7 +1,7 @@
 // The waterfall below the plot: every sweep is a line of color, the newest at the top. The program keeps the last ones
 // in memory, and longer stretches in recordings. A click shows that moment in the plot, and all of it can be played.
 const fall = $("fallmap"), fallOpen = () => !$("fall").hidden;
-let tape = "";                      // the recording that's shown, or "" for what's in memory
+let tape = "", tapeTitle = "";      // the recording that's shown, or "" for what's in memory
 let ends = { first: 0, last: 0 };   // when its first and its last line were made, in ms
 let topAt = null;                   // the time at the top edge, or null to stay with the newest line
 let rows = new Map(), rowMs = 0;    // the loaded rows, each `rowMs` long, by number: time / rowMs
@@ -201,7 +201,7 @@ function leavePast() {
   stopPlaying(); topAt = null;
   if (tape) { tape = ""; $("fallspan").value = liveSpan; rows.clear(); loaded = ""; tint = tintSet ? tint : null; ends = { first: rec.first || 0, last: rec.last || 0 }; }
   const other = picture(); if (past) { freeLive(); fill(); showMarks(); }
-  showWhen(); draw(); if (other) showPanels();
+  showWhen(); draw(); if (other) showPanels(); sourceChanged();
 }
 function backToLive() { leavePast(); if (running) refreshSettings(); else toggleRun(); }
 function showWhen() {
@@ -331,14 +331,14 @@ function showRec(r) {
   if (!r) return;
   if (rec.on && !r.on && r.error) log(r.error, true);
   rec = r; if (!tape) ends = { first: r.first || 0, last: r.last || 0 }; else if (tape === r.name) ends.last = r.last;
-  recClock();
+  recClock(); sourceChanged();
 }
 function recClock() {
   // it says so when nothing new comes in: paused, in zero span, during a calibration step
   const now = clockNow(), still = now - rec.last > (running ? 5000 : 1500) + 3000 * ((past?.S ?? S).sweep || 0), t = rec.on ? stopwatch(now - rec.started) : "";
   $("recbar").hidden = !rec.on; $("recbar").classList.toggle("still", !!still); $("rectime").textContent = still ? "paused" : t;
-  $("recbar").title = `Recording${still ? " is waiting for new sweeps" : ""}: ${t}, ${megabytes(rec.bytes || 0)}. Click to see it.`;
-  $("rec").classList.toggle("on", !!rec.on); $("rectext").textContent = rec.on ? `Stop recording · ${t} · ${megabytes(rec.bytes || 0)}` : "Record";
+  $("recbar").title = `${rec.watch ? "The band watch" : "Recording"}${still ? " is waiting for new sweeps" : ""}: ${t}, ${megabytes(rec.bytes || 0)}. Click to see it.`;
+  $("rec").classList.toggle("on", !!rec.on); $("rectext").textContent = rec.on ? `Stop ${rec.watch ? "the watch" : "recording"} · ${t} · ${megabytes(rec.bytes || 0)}` : "Record";
 }
 setInterval(() => {
   if (rec.on) { if (polling()) recClock(); else api("/api/recording").then(showRec).catch(() => {}); }
@@ -346,24 +346,25 @@ setInterval(() => {
 }, 1000);
 async function toggleRecord() {
   try {
+    if (rec.watch) return await stopBandWatch();
     const was = rec, { rec: now } = await recordings({ do: was.on ? "stop" : "start" });
     if (now.on) { if (!fallOpen()) showFall(true); if (!running) toggleRun(); log("Recording. It goes on when you close this page, until you stop it or quit EasyATE."); }
     else log(was.bytes < 2000 ? "Nothing was recorded: no new sweep came in." : `Saved ${lasted(clockNow() - was.started)}, ${megabytes(was.bytes)}. It's in the list of recordings.`);
   } catch (e) { log(e.message, true); }
 }
-$("rec").onclick = toggleRecord; $("recbar").onclick = () => showFall(true);
+$("rec").onclick = toggleRecord; $("recbar").onclick = () => { if (tape) leavePast(); showFall(true); if (rec.watch) showPanel("bw"); };
 
-const nameOfRec = r => /^recording-[\d-]+\.easyate$/.test(r.name) ? "Recording" : r.name.replace(/\.easyate$/, "");
+const nameOfRec = r => /^recording-[\d-]+\.easyate$/.test(r.name) ? r.watch || "Recording" : r.name.replace(/\.easyate$/, "");
 async function changeRecordings(body) {
   let j; try { j = await recordings(body); } catch (e) { $("recmsg").textContent = e.message; return; }
-  if (tape && tape === body.name) { if (j.name) tape = j.name; else leavePast(); }   // the one that's shown
+  if (tape && tape === body.name) { if (j.name) { tape = j.name; tapeTitle = nameOfRec(j); sourceChanged(); } else leavePast(); }   // the one that's shown
   await openRecordings(); if (body.do === "save") $("recmsg").textContent = "Saved. It's in the list now.";
 }
 async function openRecordings() {
   let j; try { j = await recordings(); } catch (e) { return log(e.message, true); }
   $("reclist").replaceChildren(...j.list.map(r => {
     const busy = r.name === j.rec.name, f = v => fmtF(tidy(v, (r.stop - r.start) / 500));
-    return fileRow({ name: r.name, title: nameOfRec(r), cells: [dayAndTime(r.first), busy ? "recording…" : lasted(r.last - r.first), r.same ? `${f(r.start)} to ${f(r.stop)}` : "several ranges", megabytes(r.bytes)],
+    return fileRow({ name: r.name, title: nameOfRec(r), cells: [dayAndTime(r.first), busy ? "recording…" : lasted(r.last - r.first), r.watch ? "Band watch" : r.same ? `${f(r.start)} to ${f(r.stop)}` : "several ranges", megabytes(r.bytes)],
       tip: "Show it", folder: "recordings", busy, open: () => { $("recdlg").close(); openTape(r); }, change: changeRecordings });
   }));
   $("recmsg").textContent = "";
@@ -375,8 +376,8 @@ $("recs").onclick = openRecordings;
 $("keep").onclick = () => changeRecordings({ do: "save" });
 async function openTape(r) {
   leavePast(); showFall(true);
-  tape = r.name; ends = { first: r.first, last: r.last }; rows.clear(); loaded = ""; tint = tintSet ? tint : null; $("fallspan").value = "0";
-  try { showPast(await lineAt(r.first, 1), r.first); log(`${nameOfRec(r)}: ${lasted(r.last - r.first)}. Click anywhere in the waterfall, or press Space to play it.`); } catch (e) { log(e.message, true); leavePast(); }
+  tape = r.name; tapeTitle = nameOfRec(r); BW.named = !!r.watch; ends = { first: r.first, last: r.last }; rows.clear(); loaded = ""; tint = tintSet ? tint : null; $("fallspan").value = "0";
+  try { showPast(await lineAt(r.first, 1), r.first); if (r.watch) await showPanel("bw"); sourceChanged(); log(`${nameOfRec(r)}: ${lasted(r.last - r.first)}. Click anywhere in the waterfall, or press Space to play it.`); } catch (e) { log(e.message, true); leavePast(); }
 }
 
 // ---------- saving ----------

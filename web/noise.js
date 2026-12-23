@@ -65,7 +65,7 @@ function renderFirst() {
       <div class="btns" style="margin-top:6px"><button id="nf-mains">Test for mains noise</button>${NF.mains ? `<button id="nf-last">Last result</button>` : ""}</div></div>
     <div id="nf-tested"><b class="lbl2">Tested so far</b><div class="files"></div><p class="hint">Kept until EasyATE is closed.</p></div>`);
   box.querySelector(".files").append(...NF.tests.map(t => { const b = el("button", "sv"); b.append(el("b", "", nameOfTest(t)), el("span", "", summary(t))); b.onclick = () => openTest(t.id).catch(e => log(e.message, true)); return b; }));
-  inNoise(box, troubleBox(false)); $("nf-tested").hidden = !NF.tests.length;
+  inNoise(box, troubleBox("noise", "mains")); $("nf-tested").hidden = !NF.tests.length;
   const name = $("nf-name"), which = $("nf-range"); name.value = NF.name; which.value = NF.range;
   name.oninput = () => { NF.name = name.value; }; which.onchange = () => { NF.range = which.value; };
   $("nf-go").onclick = () => measureGadget(0); $("nf-mains").onclick = () => startCheck({ do: "mains" });
@@ -88,7 +88,7 @@ function noiseRows(t, list, all) {
 function renderTest(t) {
   const head = htmlOf(`<div class="btns"><button id="nf-next">${t.have > 1 ? "← Another gadget" : "← Start over"}</button><button id="nf-forget" title="Take it off the list">Forget this one</button></div><div class="row"><label for="nf-is">Gadget</label><input id="nf-is"></div>`), is = head.querySelector("#nf-is");
   is.value = t.name; is.placeholder = nameOfTest(t); is.onchange = () => renameTest(t, is.value); is.onkeydown = e => { if (e.key === "Enter") is.blur(); };
-  inNoise(head, troubleBox(false)); $("nf-next").onclick = nextGadget; $("nf-forget").onclick = () => forgetTest(t); $("nf-forget").hidden = t.have < 2; const box = $("nfcard");
+  inNoise(head, troubleBox("noise", "mains")); $("nf-next").onclick = nextGadget; $("nf-forget").onclick = () => forgetTest(t); $("nf-forget").hidden = t.have < 2; const box = $("nfcard");
   if (t.have < 2) return box.append(el("div", "box good", "✓ Measured with it on."), stepBox("2. Switch it off", "Best pull its plug, because many gadgets make noise in standby as well. Move nothing else.", "Measure with it off", 1));
   const more = t.changes.filter(c => c.by > 0), less = t.changes.filter(c => c.by < 0), from = gains(t), sure = t.have > 2;
   const [cls, text] = !more.length ? ["pass", "No difference: the antenna picks up no noise from it."] : !sure ? ["fail", `More noise with it on: ${howMuch(more)}.`] : from.length ? ["fail", `It makes noise: ${howMuch(from)}.`] : ["pass", "It didn't come back, so it was something else."];
@@ -107,7 +107,7 @@ function renderTest(t) {
 // ---------- mains noise ----------
 function renderMains(m) {
   const on = m.spots.filter(s => s.pulses), top = on.reduce((a, b) => !a || b.level + b.swing > a.level + a.swing ? b : a, null);
-  const box = htmlOf(`<div class="btns"><button id="nf-back">← Noise finder</button><button id="nf-again">Test again</button></div>`); inNoise(box, troubleBox(false));
+  const box = htmlOf(`<div class="btns"><button id="nf-back">← Noise finder</button><button id="nf-again">Test again</button></div>`); inNoise(box, troubleBox("noise", "mains"));
   $("nf-back").onclick = () => { NF.view = ""; renderNoise(); }; $("nf-again").onclick = () => startCheck({ do: "mains" });
   const card = $("nfcard"), where = on.length > 1 ? `${mega(on[0].f)}–${mega(on.at(-1).f)} MHz` : fmtF(tidy(top?.f ?? 0, 1e5));
   card.append(el("p", "verdict " + (top ? "fail" : "pass"), top ? `Yes, there's mains noise at ${where}.` : "No mains noise."), el("p", "", top ? `The noise there goes up and down in step with the ${m.hz} Hz of the mains. So something that runs on mains power makes it: here, at a neighbor's, or on a power line.` : "The noise doesn't go up and down with the mains, at any of these frequencies."));

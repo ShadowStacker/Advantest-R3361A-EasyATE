@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0
+
+- **Band watch** (press **K**): who's on the air, and when? It looks at one of 12 bands again and again, for minutes or for a whole night, and shows how busy each channel was, with a list of all transmissions. For example, it tells which of the 104 Meshtastic slots are in use. The page can be closed meanwhile
+- It can also count what the waterfall has in memory, and any recording
+
+Fixed:
+
+- Now and then the page stopped halfway while loading, until it was loaded again
+- If you had zoomed into a moment of the past, **Peak** and **Next peak** could jump to signals outside the picture
+
 ## 1.6.0
 
 - **Ghost test** (press **G**): which signals are real, and which does the analyzer make up because something strong overloads it? It measures with and without 10 dB more attenuation, and marks each signal in the plot. That takes a few seconds

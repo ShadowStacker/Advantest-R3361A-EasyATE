@@ -66,7 +66,7 @@ Apache-2.0. Their source code is at https://crates.io.
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2016 Artyom Pavlov
-* tiny_http 0.12.0
+* tiny_http 0.12.0, with one correction (vendor/tiny_http in the source code)
     Copyright (c) 2014-2019 The tiny-http contributors
 * typenum 1.20.1
     Copyright (c) 2014 Paho Lurie-Gregg

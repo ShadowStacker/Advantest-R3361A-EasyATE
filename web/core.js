@@ -92,7 +92,7 @@ async function set(name, value) {
   } catch (e) { log(e.message, true); await refreshSettings(); }
 }
 async function act(name, arg) {
-  if (atWork()) return;
+  if (atWork(name)) return;
   leavePast(); if (name === "view" || name === "linear") await stopWatch();
   try {
     const r = await api("/api/action", { name, arg });
@@ -100,7 +100,8 @@ async function act(name, arg) {
     await refreshSettings(); return r;
   } catch (e) { log(e.message, true); }
 }
-setInterval(() => polling() && refreshSettings(), 4000);
+let polls = 0;   // during a band watch, the settings stay the same, and every question to the analyzer costs time
+setInterval(() => polling() && polls++ % (watching() ? 5 : 1) === 0 && refreshSettings(), 4000);
 
 // ---------- settings strip ----------
 const SHOW = { center: fmtF, span: fmtF, start: fmtF, stop: fmtF, rbw: fmtF, vbw: fmtF, sweep: fmtT, ref: v => fmtL(v, S.unit), att: v => v + " dB", tg: v => fmtL(v, "dBm", 0) };
@@ -177,7 +178,7 @@ $("strip").addEventListener("focusout", () => { fill(); showHint(); });
 document.querySelectorAll("#strip input").forEach(i => { i.autocomplete = "off"; i.spellcheck = false; });
 document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => set(b.dataset.set, b.dataset.val));
 $("dbdiv").onchange = () => { const v = parseFloat($("dbdiv").value); if (picture()) scalePicture({ dbdiv: v }); else set("dbdiv", v); };
-const fullSpan = () => picture() ? goTo(0, maxHz()) : set("span", "full");
+const fullSpan = () => picture() || onlyEnlarges() ? goTo(0, maxHz()) : set("span", "full");
 $("detector").onchange = () => act("detector", $("detector").value);
 const generator = () => act("tg", !S.tg_on);
 $("tgbtn").onclick = generator;
@@ -192,7 +193,10 @@ function setRunning(on) {
   running = on; showRun(); $("fps").textContent = on ? "" : "paused";
   recordings({ do: on ? "run" : "pause" }).catch(() => {});   // while recording, the program reads the analyzer itself
 }
-async function toggleRun() { if (past) return backToLive(); setRunning(!running); if (running) { log(""); await act("continuous"); sendView(); } }
+async function toggleRun() {
+  if (past) return backToLive(); setRunning(!running); log(!running && watching() ? "The picture stands still. The band watch goes on." : "");
+  if (running && !watching()) { await act("continuous"); sendView(); }
+}
 async function singleSweep() {
   if (atWork()) return;
   leavePast(); setRunning(false); log("Single sweep…"); await sendView(true);

@@ -59,6 +59,7 @@
     <div id="banner"></div>
     <div id="alarm"><span></span><button id="findlvl">Find its level</button><button id="ackalarm">Dismiss</button></div>
   </main>
+  <div id="busy" hidden><canvas id="busymap" aria-label="How busy each channel was, as a share of the time"></canvas></div>
   <section id="fall" hidden aria-label="Waterfall">
     <div class="grip" data-grip="fall"></div>
     <div class="tools">
@@ -124,6 +125,10 @@
     <div class="top"><h2>Survey</h2><span>Everything, in fine detail</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (Y)">×</button></div>
     <div class="card" id="svcard"></div>
   </section>
+  <section id="bandpane" class="side" hidden>
+    <div class="top"><h2>Band watch</h2><span>What was on the air, and when?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (K)">×</button></div>
+    <div class="card" id="bwcard"></div>
+  </section>
   <section id="ghostpane" class="side" hidden>
     <div class="top"><h2>Ghost test</h2><span>Which signals are really there?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
     <div class="card" id="gtcard"></div>
@@ -146,6 +151,7 @@
 <nav id="rail" aria-label="Tools">
   <button data-panel="ex" title="See what's on the air, and listen to it (E)">Explore</button>
   <button data-panel="sv" title="Everything in fine detail, and what's new in it (Y)">Survey</button>
+  <button data-panel="bw" title="What was on the air for hours, and how busy each channel is (K)">Band watch</button>
   <button data-panel="gt" title="Which signals are real, and which does the analyzer make up? G starts the test">Ghost test</button>
   <button data-panel="nf" title="Which gadget makes the noise? (I)">Noise finder</button>
   <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
@@ -237,6 +243,7 @@
 <script src="/survey.js"></script>
 <script src="/checks.js"></script>
 <script src="/noise.js"></script>
+<script src="/watch.js"></script>
 <script src="/saved.js"></script>
 <script src="/learn.js"></script>
 <script src="/wizard.js"></script>

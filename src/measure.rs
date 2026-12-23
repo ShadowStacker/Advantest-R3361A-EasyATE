@@ -99,6 +99,26 @@ impl Limits<'_> {
         sa.sweep_with(code, self.cancelled)?.ok_or_else(|| self.no_sweep())
     }
 
+    /// The same for an analyzer that sweeps by itself: two traces from after the command. They are read one after the other, as
+    /// for the live picture. That keeps it busy, and from about the fourth one on, signals are further to the right: by 0.7
+    /// points at the left edge, and 0.15 at the right one (measured on an R3361A with sweeps of 50 ms over 27 MHz).
+    pub fn next_sweeps(&self, sa: &mut R3361, code: &str) -> Result<Vec<Vec<u16>>, Stop> {
+        sa.cmd(code)?;
+        sa.steady_look("A")?;
+        let (start, mut traces) = (Instant::now(), vec![]);
+        while traces.len() < 2 {
+            if (self.cancelled)() {
+                return Err(Stop::Asked);
+            }
+            std::thread::sleep(sa.patience());
+            let look = sa.look("A")?;
+            if look.whole && start.elapsed() > Duration::from_millis(700) {
+                traces.push(look.counts);
+            }
+        }
+        Ok(traces)
+    }
+
     /// One sweep with the reference level and the attenuator at `REF` and `ATT`, in dBm. If something runs off the top, that
     /// part is measured again. `center`: a command that sets it.
     pub fn careful_sweep(&self, sa: &mut R3361, center: &str, range: (f64, f64), rbw: f64) -> Result<Vec<f64>, Stop> {
@@ -139,6 +159,17 @@ pub fn settle(sa: &mut R3361) -> Res<()> {
     Ok(())
 }
 
+/// The middle of a signal: halfway between the points where it's this many dB lower than at its top. The filter's response isn't
+/// quite the same on both sides, so the middle depends on that.
+pub fn middle_at(levels: &[f64], top: usize, below: f64) -> f64 {
+    let cut = levels[top] - below;
+    // between a point above the cut and its neighbor below it
+    let cross = |high: usize, low: usize| low as f64 + (cut - levels[low]) / (levels[high] - levels[low]) * (high as f64 - low as f64);
+    let left = (0..top).rev().find(|i| levels[*i] <= cut).map_or(0.0, |low| cross(low + 1, low));
+    let right = (top + 1..levels.len()).find(|i| levels[*i] <= cut).map_or((levels.len() - 1) as f64, |low| cross(low - 1, low));
+    (left + right) / 2.0
+}
+
 /// A screen of 80 dB below a reference level in dBm.
 pub fn screen((start, stop): (f64, f64), reference: f64) -> Scale {
     Scale { start, stop, reference, dbdiv: Some(10.0), ndiv: 8.0, unit: "dBm" }
@@ -175,6 +206,49 @@ pub fn middle_of(sweeps: &[Vec<f64>]) -> Vec<f64> {
         // of an even number, halfway between the two in the middle
         (part_of(&v, 0.5) + part_of(&v, 0.499)) / 2.0
     }).collect()
+}
+
+/// A signal's highest point, and the first and last one around it before the level has fallen by `dip`.
+#[derive(Debug, PartialEq)]
+pub struct Hill {
+    pub top: usize,
+    pub from: usize,
+    pub to: usize,
+}
+
+/// The separate signals in a trace, the strongest first, and no more than `most`. `first`: where to begin. `floor`: the middle
+/// of the noise at every point. `least`: how far above that a signal has to be. `dip`: how far the level falls between two of them.
+pub fn hills(levels: &[f64], first: usize, floor: &[f64], least: f64, dip: f64, most: usize) -> Vec<Hill> {
+    let mut order: Vec<usize> = (first..levels.len()).filter(|i| levels[*i] >= floor[*i] + least).collect();
+    order.sort_by(|a, b| levels[*b].total_cmp(&levels[*a]));
+    let mut used = vec![false; levels.len()];
+    let mut out = vec![];
+    for top in order {
+        if used[top] || out.len() == most {
+            continue;
+        }
+        used[top] = true;
+        // it counts only if the level falls on both sides before it meets a stronger one
+        let falls = |to: &mut dyn Iterator<Item = usize>| {
+            let mut edge = top;
+            for i in to {
+                if used[i] {
+                    return None;
+                }
+                if levels[i] < levels[top] - dip {
+                    break;
+                }
+                edge = i;
+            }
+            Some(edge)
+        };
+        let (Some(from), Some(to)) = (falls(&mut (first..top).rev()), falls(&mut (top + 1..levels.len()))) else { continue };
+        let side = |i: &usize| levels[*i] > (levels[top] - 5.0 - dip).max(floor[*i] + 4.0);
+        let (a, b) = ((first..from).rev().take_while(side).last().unwrap_or(from), (to + 1..levels.len()).take_while(side).last().unwrap_or(to));
+        used[a..=b].fill(true);
+        out.push(Hill { top, from, to });
+    }
+    out
 }
 
 /// For the page: whether a measurement is running, how far it is, and how the last one ended.
@@ -370,6 +444,30 @@ pub mod tests {
         assert_eq!(clear_from(&sc, &l, 10e3), 14);
         assert_eq!(clear_from(&screen((88e6, 108e6), REF), &l, 10e3), 0, "it isn't there");
         assert_eq!(clear_from(&screen((0.0, 1e6), REF), &l, 1e6), POINTS - 1, "and here, it's everywhere");
+    }
+
+    #[test]
+    fn middle_of_a_signal() {
+        for (at, slow) in [(350.0, 1.0), (350.4, 1.0), (70.0, 1.0), (630.0, 1.0), (350.0, 1.3)] {
+            // it rises faster than it falls
+            let hill: Vec<f64> = (0..POINTS).map(|i| (-20.0 - 1.5 * ((i as f64 - at) / if i as f64 > at { slow } else { 1.0 }).powi(2)).max(-90.0)).collect();
+            let m = [5.0, 20.0].map(|below| middle_at(&hill, f64::round(at) as usize, below) - at);
+            assert!(if slow > 1.0 { m[0] > 0.2 && m[1] > m[0] + 0.2 } else { m[0].abs() < 0.1 && m[1].abs() < 0.1 }, "{at}: {m:?}");
+        }
+    }
+
+    #[test]
+    fn hills_are_signals_once() {
+        let mut l = vec![-90.0; 100];
+        // a wide one with noise on it, a narrow one with skirts, one on the skirt of that, and one at the very end
+        for (i, v) in l.iter_mut().enumerate().take(40).skip(10) { *v = -50.0 - (i * 7 % 5) as f64 / 2.0; }
+        for (i, v) in [(60, -70.0), (61, -55.0), (62, -30.0), (63, -55.0), (64, -62.0), (65, -60.0), (66, -75.0), (99, -60.0)] { l[i] = v; }
+        let floor = [-90.0; 100];
+        let found = hills(&l, 0, &floor, 8.0, 5.0, 40);
+        assert_eq!(found.iter().map(|h| h.top).collect::<Vec<_>>(), [62, 10, 99]);
+        assert_eq!((found[1].from, found[1].to), (10, 39));
+        assert!(hills(&l, 63, &floor, 8.0, 5.0, 40).iter().all(|h| h.top != 62), "what's before `first` doesn't count");
+        assert_eq!((hills(&l, 0, &floor, 35.0, 5.0, 40).len(), hills(&l, 0, &floor, 8.0, 5.0, 1).len()), (2, 1));
     }
 
     #[test]

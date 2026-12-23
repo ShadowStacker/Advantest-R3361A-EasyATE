@@ -5,9 +5,9 @@
 //! through INPUT keeps its level. One that's made by an overload falls, because it gets weaker two or three times as fast
 //! as what makes it. And one that's made farther inside rises by 10 dB, just like the analyzer's own noise.
 use crate::guard::{strongest, MAX_ATT};
-use crate::measure::{clear_from, middle_of, part_of, settle, Limits, Stop, Task};
+use crate::measure::{clear_from, hills, middle_of, part_of, settle, Hill, Limits, Stop, Task};
 use crate::prologix::Res;
-use crate::r3361::{above_dbm, R3361};
+use crate::r3361::{above_dbm, POINTS, R3361};
 use crate::saved::Setup;
 use serde_json::{json, Value};
 
@@ -52,57 +52,13 @@ impl Kind {
     }
 }
 
-/// A signal's highest point, and the first and last one around it before the level has fallen by 5 dB.
-#[derive(Debug, PartialEq)]
-struct Hill {
-    top: usize,
-    from: usize,
-    to: usize,
-}
-
-/// The separate signals in a trace, the strongest first. `first`: where to begin. `floor`: the middle of the noise.
-fn hills(levels: &[f64], first: usize, floor: f64) -> Vec<Hill> {
-    let mut order: Vec<usize> = (first..levels.len()).filter(|i| levels[*i] >= floor + 8.0).collect();
-    order.sort_by(|a, b| levels[*b].total_cmp(&levels[*a]));
-    let mut used = vec![false; levels.len()];
-    let mut out = vec![];
-    for top in order {
-        if used[top] || out.len() == MOST {
-            continue;
-        }
-        used[top] = true;
-        // it counts only if the level falls on both sides before it meets a stronger one
-        let falls = |to: &mut dyn Iterator<Item = usize>| {
-            let mut edge = top;
-            for i in to {
-                if used[i] {
-                    return None;
-                }
-                if levels[i] < levels[top] - 5.0 {
-                    break;
-                }
-                edge = i;
-            }
-            Some(edge)
-        };
-        let (Some(from), Some(to)) = (falls(&mut (first..top).rev()), falls(&mut (top + 1..levels.len()))) else { continue };
-        let side = |i: &usize| levels[*i] > (levels[top] - 10.0).max(floor + 4.0);
-        let (a, b) = ((first..from).rev().take_while(side).last().unwrap_or(from), (to + 1..levels.len()).take_while(side).last().unwrap_or(to));
-        used[a..=b].fill(true);
-        out.push(Hill { top, from, to });
+/// How strong a signal is in one sweep. Frequencies can be a point or two off from one to the next. Wide signals look like
+/// noise, so what counts is their middle.
+fn strength(h: &Hill, sweep: &[f64]) -> f64 {
+    if h.to - h.from >= WIDE {
+        return part_of(&sweep[h.from..=h.to], 0.5);
     }
-    out
-}
-
-impl Hill {
-    /// How strong it is in one sweep. Frequencies can be a point or two off from one to the next. Wide signals look like
-    /// noise, so what counts is their middle.
-    fn strength(&self, sweep: &[f64]) -> f64 {
-        if self.to - self.from >= WIDE {
-            return part_of(&sweep[self.from..=self.to], 0.5);
-        }
-        sweep[self.top.saturating_sub(2)..(self.top + 3).min(sweep.len())].iter().copied().fold(f64::MIN, f64::max)
-    }
+    sweep[h.top.saturating_sub(2)..(h.top + 3).min(sweep.len())].iter().copied().fold(f64::MIN, f64::max)
 }
 
 /// What kind of signal it is, its level, and how that changes. `plain` and `more`: how strong it is in every sweep without
@@ -174,9 +130,9 @@ pub fn test(sa: &mut R3361, limits: &Limits, task: &Task, left: &mut Option<Setu
         let (a, b) = (middle_of(&plain), middle_of(&more));
         // a quarter of the noise is about 1 dB below its middle
         let noise = [&a, &b].map(|l| part_of(&l[first..], 0.25) + 1.0);
-        let signals: Vec<Value> = hills(&a, first, noise[0]).iter().map(|h| {
-            let strength = |sweeps: &[Vec<f64>]| sweeps.iter().map(|s| h.strength(s)).collect::<Vec<_>>();
-            let (kind, level, change) = judge(&strength(&plain), &strength(&more), noise[1], top);
+        let signals: Vec<Value> = hills(&a, first, &[noise[0]; POINTS], 8.0, 5.0, MOST).iter().map(|h| {
+            let each = |sweeps: &[Vec<f64>]| sweeps.iter().map(|s| strength(h, s)).collect::<Vec<_>>();
+            let (kind, level, change) = judge(&each(&plain), &each(&more), noise[1], top);
             let at = if h.to - h.from >= WIDE { (h.from + h.to) as f64 / 2.0 } else { h.top as f64 };
             // one that's lost in the noise may have fallen by more than that
             let gone = kind == Kind::Ghost && level + change <= noise[1] + GONE;
@@ -193,7 +149,6 @@ mod tests {
     use crate::calwizard::lock;
     use crate::guard;
     use crate::measure::tests::{analyzer, Air};
-    use crate::r3361::POINTS;
     use std::sync::{Arc, Mutex};
 
     /// What the analyzer sees. For every signal its frequency, its level at 10 dB of attenuation, and by how much that
@@ -286,19 +241,6 @@ mod tests {
         let mut n = 0;
         let (_, res, _) = run(10.0, 10.0, 0, move |a| { n += 1; trace(a, &[(999e6, if n < 6 { -40.0 - 4.0 * f64::from(n) } else { -70.0 }, 0.0)]) });
         assert_ne!(res.unwrap()["signals"][0]["kind"], "ghost");
-    }
-
-    #[test]
-    fn hills_are_signals_once() {
-        let mut l = vec![-90.0; 100];
-        // a wide one with noise on it, a narrow one with skirts, one on the skirt of that, and one at the very end
-        for (i, v) in l.iter_mut().enumerate().take(40).skip(10) { *v = -50.0 - (i * 7 % 5) as f64 / 2.0; }
-        for (i, v) in [(60, -70.0), (61, -55.0), (62, -30.0), (63, -55.0), (64, -62.0), (65, -60.0), (66, -75.0), (99, -60.0)] { l[i] = v; }
-        let found = hills(&l, 0, -90.0);
-        assert_eq!(found.iter().map(|h| h.top).collect::<Vec<_>>(), [62, 10, 99]);
-        assert_eq!((found[1].from, found[1].to), (10, 39));
-        assert_eq!(found[1].strength(&l), -51.0);
-        assert!(hills(&l, 63, -90.0).iter().all(|h| h.top != 62), "what's before `first` doesn't count");
     }
 
     #[test]

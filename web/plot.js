@@ -21,7 +21,8 @@ const isZero = () => T.stop <= T.start;
 // already, with the last good trace on it.
 const ahead = () => live() && S.at > T.at && !isZero() && S.stop > S.start;
 const range = () => past?.view ?? wish ?? (ahead() ? S : T);
-const waitingForTrace = () => live() && (wish || !T.fresh || ahead() && (S.start !== T.start || S.stop !== T.stop));
+const onlyEnlarges = () => watching() && !past;   // zooming then doesn't change the analyzer
+const waitingForTrace = () => live() && (wish && !watching() || !T.fresh || ahead() && (S.start !== T.start || S.stop !== T.stop));
 const freqAt = i => T.start + (T.stop - T.start) * i / last();
 // no more digits than the trace can tell apart
 const tidy = (f, step = (T.stop - T.start) / last() / 2) => { const p = 10 ** Math.floor(Math.log10(step)); return +(Math.round(f / p) * p).toPrecision(12); };
@@ -43,7 +44,7 @@ function draw() {
     if (!w || !h) return;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const c = canvas.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
-    geo = paint(c, r.width, r.height); readout(); drawFall();
+    geo = paint(c, r.width, r.height); readout(); drawStrip(); drawFall();
   });
 }
 function ticks(a, b, most) {
@@ -85,7 +86,7 @@ function paint(c, W, H, print) {
   if (relative()) dashed(g.x, g.x + g.w, 0);
   const limits = overlay && !relative() && !zero && Math.abs(overlay.freqs[0] - T.start) < 1e3 && Math.abs(overlay.freqs[1] - T.stop) < 1e3;
   if (limits) for (const [, lo, hi, up, down] of overlay.bands) { dashed(xf(lo), xf(hi), overlay.ref30 + up); dashed(xf(lo), xf(hi), overlay.ref30 - down); }
-  c.stroke(); c.setLineDash([]);
+  c.stroke(); c.setLineDash([]); if (!relative() && !zero) paintLimit(c, g, xf, Y);
   if (limits) { c.fillStyle = DIM; c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText("Spec limits, relative to 30 MHz", g.x + 6, Y(overlay.ref30 + overlay.bands[0][3]) - 3); }
   if (!print && (busyMsg || waitingForTrace())) c.globalAlpha = .45;
   const d = tf(shown());
@@ -186,11 +187,17 @@ function firstReal() {
   const by = (T.stop - T.start) / last(), i = Math.ceil(((past?.survey ? 20 * (S.rbw || 0) + by / 2 : pastSpike(by)) - T.start) / by);
   return i > 0 && i < last() ? i : 0;
 }
-function highest(d) { let best = firstReal(); for (let i = best; i <= last(); i++) if (d[i] > d[best]) best = i; return best; }
+// the part of the trace that's in the picture
+function inPicture() {
+  if (isZero()) return [0, last()];
+  const R = range(), first = firstReal(), at = f => clamp((f - T.start) / (T.stop - T.start), 0, 1) * last(), a = Math.max(first, Math.ceil(at(R.start))), b = Math.floor(at(R.stop));
+  return a < b ? [a, b] : [first, last()];
+}
+function highest(d) { const [a, b] = inPicture(); let best = a; for (let i = a; i <= b; i++) if (d[i] > d[best]) best = i; return best; }
 function peak() { if (T?.levels.length) setMark(markAt(highest(tf(shown())))); }
 function nextPeak() {
   const now = T && markNow(); if (!T || now == null || isZero()) return peak();
-  const d = tf(shown()), from = firstReal(), next = findSignals(d, T.start, T.stop, {}, S.rbw || 0).find(s => s.i >= from && s.i !== now && Math.abs(s.i - now) > 3 && d[s.i] <= d[now]);
+  const d = tf(shown()), [from, to] = inPicture(), next = findSignals(d, T.start, T.stop, {}, S.rbw || 0).find(s => s.i >= from && s.i <= to && s.i !== now && Math.abs(s.i - now) > 3 && d[s.i] <= d[now]);
   if (next) setMark(markAt(next.i)); else log("No lower peak stands out from the noise.");
 }
 function markerToCenter() {
@@ -206,12 +213,13 @@ let viewTimer;
 function goTo(start, stop, wait = 250) {
   if (past?.survey) return goInSurvey(start, stop);
   if (!past && (tuning || S.explore?.listening)) return;   // until the sound is there, a turn of the wheel would leave the station again
-  const [lo, hi] = past?.pair ? [T.start, T.stop] : [0, maxHz()], span = clamp(stop - start, 1e3, hi - lo), mid = clamp((start + stop) / 2, lo + span / 2, hi - span / 2);
+  const [lo, hi] = past?.pair || onlyEnlarges() ? [T.start, T.stop] : [0, maxHz()], span = clamp(stop - start, 1e3, hi - lo), mid = clamp((start + stop) / 2, lo + span / 2, hi - span / 2);
   wish = { start: mid - span / 2, stop: mid + span / 2 }; draw(); clearTimeout(viewTimer);
+  if (onlyEnlarges()) return log("This only enlarges the picture. The band watch goes on with its whole range.");
   if (live()) viewTimer = setTimeout(sendView, wait); else log(past ? "This only enlarges the picture. Go back to live to measure there." : "Paused: this only enlarges the picture. Click Run to measure there.");
 }
 async function sendView(now) {
-  const w = wish; if (!w || !live() && !now) return;
+  const w = wish; if (!w || !live() && !now || watching()) return;
   const round = v => tidy(v, (w.stop - w.start) / 100), span = round(w.stop - w.start), mid = clamp(round((w.start + w.stop) / 2), span / 2, maxHz() - span / 2);
   if (await act("view", { center: mid, span })) log("");
   if (wish === w) { wish = null; draw(); }
@@ -226,8 +234,9 @@ function back() {
   if (past?.survey) return backInSurvey();
   if (S.explore?.listening) return stopListen();   // back to the band
   if (NF.watch) return stopWatch();
-  if (wish && !live()) { wish = null; return draw(); }
+  if (wish && (!live() || watching())) { wish = null; return draw(); }
   if (past) return backToLive();
+  if (atWork()) return;
   const v = views.pop(); $("back").disabled = !views.length;
   if (v) { goingBack = true; goTo(v.start, v.stop, 0); } else if (S.span === 0) S.span_mode === "zero" ? act("linear") : set("span", "full");
 }
@@ -336,7 +345,7 @@ async function grab() {
   }
   T = j;
   if (moved && prev.stop > prev.start && !goingBack) { views = [...views.slice(-29), { start: prev.start, stop: prev.stop }]; $("back").disabled = false; }
-  if (moved) goingBack = false;
+  if (moved) { goingBack = false; if (watching()) wish = null; }
   if (moved || prev && (prev.ref !== T.ref || prev.dbdiv !== T.dbdiv)) { resetHold(); refreshSettings(); }
   if (refTrace && !fits()) {
     log(`Stored reference cleared: the ${refTrace.unit === T.unit ? "frequency range" : "unit"} changed.`, true);
@@ -358,9 +367,10 @@ async function loop() {
 // ---------- saving ----------
 function savePicture() {
   if (!T) return;
-  const c = document.createElement("canvas"), x = c.getContext("2d"), W = 1200, H = 675 + 16 * marks.length, F = fallOpen() && !picture() ? timeView().n + 36 : 0;
-  c.width = 2 * W; c.height = 2 * (H + F); x.scale(2, 2); const g = paint(x, W, H, true);
-  if (F) { x.fillStyle = BACK; x.fillRect(0, H, W, F); paintFall(x, g.x, H + 6, g.w, F - 36); x.textAlign = "left"; x.fillText(`Waterfall, ${fallDays()}. Colors from ${minus(tint?.lo)} (dark) to ${minus(tint?.hi)} ${T.unit} (bright)`, g.x, H + F - 12); }
+  const c = document.createElement("canvas"), x = c.getContext("2d"), W = 1200, top = 675 + 16 * marks.length, B = stripOpen() ? 76 : 0, H = top + B, F = fallOpen() && !picture() ? timeView().n + 36 : 0;
+  c.width = 2 * W; c.height = 2 * (H + F); x.scale(2, 2); const g = paint(x, W, top, true); x.fillStyle = BACK; x.fillRect(0, top, W, B + F);
+  if (B) { paintStrip(x, g, range(), top, 54); x.font = "11px system-ui, sans-serif"; x.fillStyle = DIM; x.textAlign = "left"; x.textBaseline = "middle"; x.fillText(`How busy it was, ${fromTo(BW.data.from, BW.data.to)}`, g.x, top + 64); }
+  if (F) { paintFall(x, g.x, H + 6, g.w, F - 36); x.textAlign = "left"; x.fillText(`Waterfall, ${fallDays()}. Colors from ${minus(tint?.lo)} (dark) to ${minus(tint?.hi)} ${T.unit} (bright)`, g.x, H + F - 12); }
   c.toBlob(b => download(b, "png"));
 }
 function saveCsv() {

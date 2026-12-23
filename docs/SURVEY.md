@@ -56,7 +56,7 @@ This works between different ranges and details, too. Two of the same kind compa
 
 ## What it can't show
 
-**A survey sees every frequency for a moment only,** in *Normal* for less than a thousandth of a second. It finds what's always on: radio and TV stations, cell towers, beacons, interference. Things that transmit now and then, like handhelds, garage remotes, Wi-Fi, Bluetooth and LoRa, are there only by chance. So something **new** may only have been silent before, and something **gone** may only be pausing. To be sure, make another one, or watch the place with the [waterfall](WATERFALL.md).
+**A survey sees every frequency for a moment only,** in *Normal* for less than a thousandth of a second. It finds what's always on: radio and TV stations, cell towers, beacons, interference. Things that transmit now and then, like handhelds, garage remotes, Wi-Fi, Bluetooth and LoRa, are there only by chance. So something **new** may only have been silent before, and something **gone** may only be pausing. To be sure, make another one, or let the [band watch](BAND-WATCH.md) look at the place for a while.
 
 Also good to know:
 

@@ -1,4 +1,5 @@
 //! Local web server: serves the page and the JSON API it uses.
+use crate::activity::{Activity, Rules};
 use crate::calwizard::{lock, CalJob};
 use crate::console::{Console, Source};
 use crate::explore::Explorer;
@@ -10,6 +11,7 @@ use crate::prologix::Res;
 use crate::r3361::{eeprom_report, max_hz, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
 use crate::saved::{Saved, Setup};
 use crate::survey::{Plan, Survey};
+use crate::watch::Watch;
 use crate::{ghosts, mains, noise};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -25,7 +27,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 17] = [
+const PAGE: [(&str, &str, &str); 18] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -39,6 +41,7 @@ const PAGE: [(&str, &str, &str); 17] = [
     ("/survey.js", "text/javascript", include_str!("../web/survey.js")),
     ("/checks.js", "text/javascript", include_str!("../web/checks.js")),
     ("/noise.js", "text/javascript", include_str!("../web/noise.js")),
+    ("/watch.js", "text/javascript", include_str!("../web/watch.js")),
     ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
@@ -49,9 +52,22 @@ const STATES: [&str; 33] = ["AA", "AL", "AS", "BA", "CA", "CC", "CL", "CN", "CP"
 const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
 const SURVEYING: &str = "A survey is running. The live picture comes back when it's done.";
 const CHECKING: &str = "A measurement is running. The live picture comes back when it's done.";
+const WATCHING: &str = "The band watch is running. Stop it before you change the settings.";
+/// Results of `activity` that are kept, so that only the new lines have to be read.
+const ACTIVITIES: usize = 3;
 
 /// JSON with its status code.
 type Answer = (Value, u16);
+
+/// A measurement that has the analyzer to itself.
+enum Job {
+    Ghosts,
+    Mains,
+    /// Which gadget, whether it's on or off, and the range.
+    Noise(u64, usize, Option<(f64, f64)>),
+    /// Get ready for a band watch, and start it.
+    Watch(Value),
+}
 
 /// Where files go.
 pub struct Folders {
@@ -65,7 +81,7 @@ pub struct App {
     pub sa: Arc<Mutex<R3361>>,
     pub cal: Arc<CalJob>,
     pub survey: Survey,
-    /// The ghost test, the noise finder and the mains test: one of them at a time. And what they found.
+    /// The ghost test, the noise finder, the mains test and the start of a band watch: one of them at a time. And what they found.
     pub check: Task,
     finder: Mutex<Finder>,
     ghosts: Mutex<Value>,
@@ -81,6 +97,10 @@ pub struct App {
     guard: Mutex<GuardState>,
     explorer: Mutex<Explorer>,
     history: Mutex<History>,
+    /// What was on the air, for the recordings that were asked for last. The name is empty for the waterfall's memory.
+    activities: Mutex<Vec<(String, Activity)>>,
+    /// The settings of the band watch, for when someone has changed them with the analyzer's own keys.
+    watching: Mutex<Option<Setup>>,
     saved: Mutex<Saved>,
     /// When a page last asked for a single setting because someone is using the analyzer's own keys.
     glanced: Mutex<Option<Instant>>,
@@ -122,6 +142,8 @@ impl App {
             guard: Mutex::new(GuardState { on: true, tx: false, alarm: None, strong_since: None }),
             explorer: Mutex::default(),
             history: Mutex::new(History::new(folders.recordings, model.clone())),
+            activities: Mutex::default(),
+            watching: Mutex::default(),
             saved: Mutex::new(Saved::new(folders.settings)),
             survey: Survey::new(folders.surveys),
             check: Task::default(),
@@ -137,6 +159,25 @@ impl App {
             auto_local: AtomicBool::new(true),
             eeprom: Mutex::new(obj(json!({"state": "idle"}))),
         })
+    }
+
+    /// The program ends: stop any calibration step or measurement, and free the front panel. A survey still puts the settings
+    /// back, and saves what it has. So does a band watch.
+    pub fn leave(&self) {
+        self.cal.stop();
+        self.survey.stop();
+        self.check.stop();
+        let end = Instant::now() + Duration::from_secs(if self.survey.running() || self.check.running() { 15 } else { 3 });
+        while Instant::now() < end {
+            if let Ok(mut sa) = self.sa.try_lock() {
+                if self.end_recording() {
+                    let _ = lock(&self.explorer).put_back(&mut sa);
+                }
+                let _ = sa.local();
+                return;
+            }
+            sleep(Duration::from_millis(5));
+        }
     }
 
     pub fn serve(self: &Arc<Self>, http: tiny_http::Server) {
@@ -174,7 +215,11 @@ impl App {
                 self.hold_attenuator(sa)?;
                 let mut m = obj(json!({"version": env!("CARGO_PKG_VERSION"), "addr": sa.addr(), "port": sa.port_name(),
                                        "auto_local": self.auto_local.load(Ordering::Relaxed)}));
-                m.extend(sa.settings()?.to_json());
+                let mut s = sa.settings()?;
+                if let Some(w) = lock(&self.history).watch() {
+                    (s.start, s.stop) = w.real((s.start, s.stop)); // as in the trace
+                }
+                m.extend(s.to_json());
                 m.insert("guard".into(), lock(&self.guard).json());
                 m.insert("explore".into(), lock(&self.explorer).json());
                 Ok(m.into())
@@ -209,13 +254,18 @@ impl App {
                 });
                 json_reply(line.map_or_else(|e| (json!({"error": e}), 404), |v| (v, 200)))
             }
+            // what was on the air in a recording, or in what the waterfall has
+            "/api/activity" => {
+                let given = |name: &str| arg(name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
+                json_reply(self.activity(arg("rec"), given).map_or_else(|e| (json!({"error": e}), 404), |v| (v, 200)))
+            }
             "/api/recordings" => json_reply((lock(&self.history).list(), 200)),
             "/api/recording" => json_reply((lock(&self.history).status(), 200)),
             "/api/saved" => json_reply((lock(&self.saved).list(), 200)),
             "/api/surveys" => json_reply((self.survey.list(), 200)),
             // how far the survey is, and with `from` its levels from that point on
             "/api/survey" => json_reply((self.survey.progress(arg("from").map(|_| num("from") as usize)), 200)),
-            // how far the ghost test, the noise finder or the mains test is, and what they found
+            // how far the ghost test, the noise finder, the mains test or the start of a band watch is, and what they found
             "/api/check" => json_reply((self.check.json(), 200)),
             "/api/ghosts" => json_reply((Some(lock(&self.ghosts).clone()).filter(|g| !g.is_null()).unwrap_or(json!({})), 200)),
             "/api/noise" if arg("id").is_some() => {
@@ -259,9 +309,12 @@ impl App {
     /// The live trace. It also goes into the history.
     fn trace(&self, which: &str) -> Answer {
         self.share(which, R3361::patience, |sa| {
-            let look = sa.look(which)?;
+            let mut look = sa.look(which)?;
             self.watch(sa, &look)?;
             let t = now();
+            if let Some(w) = lock(&self.history).watch() {
+                look.scale = w.correct(look.scale);
+            }
             // in zero span, there's nothing to draw a line of
             if which == "A" && look.fresh && look.whole && look.scale.stop > look.scale.start {
                 let line = Line { t, scale: look.scale.clone(), details: sa.details()?, counts: look.counts.clone() };
@@ -294,25 +347,92 @@ impl App {
     }
 
     fn recordings(self: &Arc<Self>, data: &Value) -> Res<Value> {
-        let mut h = lock(&self.history);
         let name = text(data, "name");
+        let history = || lock(&self.history);
+        let forget = |name: &str| lock(&self.activities).retain(|a| a.0 != name);
         let mut res = json!({});
         match text(data, "do")? {
-            "start" if h.recording().is_none() => {
-                h.start(now())?;
-                let (app, name) = (self.clone(), h.recording().map(String::from));
-                std::thread::spawn(move || app.feed(name));
+            "start" => self.record(None)?,
+            "stop" => self.stop_recording()?,
+            "save" => res = json!({"name": history().save()?}),
+            "rename" => {
+                let name = name?;
+                res = json!({"name": history().rename(name, text(data, "to")?)?});
+                forget(name);
             }
-            "start" => {}
-            "stop" => h.stop(),
-            "save" => res = json!({"name": h.save()?}),
-            "rename" => res = json!({"name": h.rename(name?, text(data, "to")?)?}),
-            "delete" => h.delete(name?)?,
-            "pause" => h.paused = true,
-            "run" => h.paused = false,
+            "delete" => {
+                let name = name?;
+                history().delete(name)?;
+                forget(name);
+            }
+            "pause" => {
+                let mut h = history();
+                h.paused = h.watch().is_none(); // a band watch goes on without a picture
+            }
+            "run" => history().paused = false,
             other => return Err(format!("unknown request {other}")),
         }
-        res["rec"] = h.status();
+        res["rec"] = history().status();
+        Ok(res)
+    }
+
+    /// Start a recording, or with `watch` a band watch. That ends another recording.
+    fn record(self: &Arc<Self>, watch: Option<Watch>) -> Res<()> {
+        let mut h = lock(&self.history);
+        if watch.is_some() {
+            h.stop();
+            h.paused = false;
+        }
+        if h.recording().is_none() {
+            h.start(now(), watch)?;
+            let (app, name) = (self.clone(), h.recording().map(String::from));
+            std::thread::spawn(move || app.feed(name));
+        }
+        Ok(())
+    }
+
+    /// End it, and tell whether it's a band watch with settings of its own.
+    fn end_recording(&self) -> bool {
+        let mut h = lock(&self.history);
+        let own = h.watch().is_some_and(|w| w.own);
+        h.stop();
+        own
+    }
+
+    /// If it's a band watch, the analyzer gets the settings from before it.
+    fn stop_recording(&self) -> Res<()> {
+        if self.end_recording() {
+            let (answer, code) = self.with_analyzer(Source::App, |sa| lock(&self.explorer).put_back(sa));
+            if code != 200 {
+                return Err(format!("the watch is saved, but the settings from before didn't come back: {}", answer["error"].as_str().unwrap_or("no answer")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Which transmissions there were in a recording, or in what the waterfall has, and how busy the channels were. The recording
+    /// of a band watch knows its range and what to expect there. For others, `given` has it.
+    fn activity(&self, rec: Option<&str>, given: impl Fn(&str) -> Option<f64>) -> Res<Value> {
+        let name = rec.map(decode).unwrap_or_default();
+        let watch = if name.is_empty() { None } else { lock(&self.history).open(&name)?.watch };
+        let number = |key: &str| given(key).ok_or(format!("missing {key}"));
+        let (start, stop) = match &watch { Some(w) => w.range, None => (number("start")?, number("stop")?) };
+        let rules = Rules {
+            start,
+            stop,
+            margin: given("margin").unwrap_or(10.0).clamp(6.0, 60.0),
+            width: watch.as_ref().map_or_else(|| given("width").unwrap_or(0.0), |w| w.width),
+            raster: watch.as_ref().map_or_else(|| given("base").zip(given("each")), |w| w.raster),
+            bursts: watch.as_ref().map_or_else(|| given("bursts") == Some(1.0), |w| w.bursts),
+        };
+        let mut all = lock(&self.activities);
+        let known = all.iter().position(|(n, a)| *n == name && a.rules == rules);
+        let mut a = known.map_or_else(|| Activity::new(rules), |i| all.remove(i).1);
+        self.with_lines(rec, |lines| a.follow(lines))?;
+        let mut res = a.json(given("log").unwrap_or(200.0) as usize, given("only"));
+        res["watch"] = watch.as_ref().map_or(Value::Null, Watch::to_json);
+        all.insert(0, (name, a));
+        all.truncate(ACTIVITIES);
         Ok(res)
     }
 
@@ -341,6 +461,9 @@ impl App {
             "/api/surveys" => return files(self.surveys(data)),
             "/api/check" => return files(self.checks(data)),
             _ => {}
+        }
+        if disturbs(path, data) && lock(&self.history).watch().is_some() {
+            return json_reply((json!({"error": WATCHING}), 409));
         }
         *lock(&self.glanced) = None;
         json_reply(match path {
@@ -507,6 +630,12 @@ impl App {
                     _ => e.put_back(sa),
                 };
             }
+            // someone has used the analyzer's own keys
+            "watch_again" => {
+                let setup = lock(&self.watching).clone().filter(|_| lock(&self.history).watch().is_some()).ok_or("no band watch is running")?;
+                let floor = lock(&self.guard).floor();
+                setup.apply(sa, floor, false)?;
+            }
             "preset" => {
                 self.allow("IP")?;
                 let before = Setup::read(sa)?;
@@ -559,6 +688,8 @@ impl App {
             Some("wait for the survey to finish, or stop it,")
         } else if self.check.running() {
             Some("wait for the measurement to finish, or stop it,")
+        } else if lock(&self.history).watch().is_some() {
+            Some("stop the band watch")
         } else {
             None
         }
@@ -645,7 +776,7 @@ impl App {
         self.keep_left(self.survey.work(&mut sa, floor, &|seen, att| self.judge("survey", seen, att), &now));
     }
 
-    // --- ghost test, noise finder and mains test ---
+    // --- ghost test, noise finder, mains test and band watch ---
     fn checks(self: &Arc<Self>, data: &Value) -> Res<Value> {
         let id = || data["id"].as_u64().ok_or("missing \"id\"");
         let name = data["name"].as_str().unwrap_or("");
@@ -653,6 +784,7 @@ impl App {
             "ghosts" => "ghosts",
             "noise" => "noise",
             "mains" => "mains",
+            "watch" => "watch",
             "stop" => {
                 self.check.stop();
                 return Ok(json!({}));
@@ -673,24 +805,27 @@ impl App {
         }
         // the ghost test works with more attenuation as well, and is of most use for what a transmitter sends
         if what != "ghosts" && lock(&self.guard).tx {
-            return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: noise needs the attenuator at 10 dB".into());
+            return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: weak signals need the attenuator at 10 dB".into());
         }
-        let mut gadget = (0, 0, None);
-        if what == "noise" {
-            let mut f = lock(&self.finder);
-            let state = data["state"].as_u64().unwrap_or(0) as usize;
-            let range = data["start"].as_f64().zip(data["stop"].as_f64());
-            let id = if state == 0 && data["id"].is_null() { f.begin(name, range, max_hz(&self.model), now())? } else { id()? };
-            gadget = (id, state, f.next(id, state)?);
-        }
-        self.check.begin(what, (gadget.0, gadget.1));
+        let job = match what {
+            "ghosts" => Job::Ghosts,
+            "mains" => Job::Mains,
+            "watch" => Job::Watch(data.clone()),
+            _ => {
+                let mut f = lock(&self.finder);
+                let state = data["state"].as_u64().unwrap_or(0) as usize;
+                let range = data["start"].as_f64().zip(data["stop"].as_f64());
+                let id = if state == 0 && data["id"].is_null() { f.begin(name, range, max_hz(&self.model), now())? } else { id()? };
+                Job::Noise(id, state, f.next(id, state)?)
+            }
+        };
+        self.check.begin(what, if let Job::Noise(id, state, _) = job { (id, state) } else { (0, 0) });
         let app = self.clone();
-        std::thread::spawn(move || app.check_job(what, gadget));
+        std::thread::spawn(move || app.check_job(&job));
         Ok(self.check.json())
     }
 
-    /// `gadget`: for the noise finder, which one, whether it's on or off, and the range.
-    fn check_job(&self, what: &str, (id, state, range): (u64, usize, Option<(f64, f64)>)) {
+    fn check_job(self: &Arc<Self>, job: &Job) {
         let mut sa = lock(&self.sa);
         sa.source = Source::Check;
         let floor = lock(&self.guard).floor();
@@ -704,10 +839,23 @@ impl App {
                 }
             }
             let (task, keep) = (&self.check, |place: &Mutex<Value>, v: Option<Value>| v.map(|v| *lock(place) = v));
-            Ok(match what {
-                "ghosts" => keep(&self.ghosts, ghosts::test(&mut sa, &limits, task, &mut left, now())?),
-                "mains" => keep(&self.mains, mains::test(&mut sa, &limits, task, &mut left, now())?),
-                _ => noise::measure(&mut sa, &limits, task, &mut left, range)?.map(|parts| lock(&self.finder).keep(id, state, parts)),
+            Ok(match job {
+                Job::Ghosts => keep(&self.ghosts, ghosts::test(&mut sa, &limits, task, &mut left, now())?),
+                Job::Mains => keep(&self.mains, mains::test(&mut sa, &limits, task, &mut left, now())?),
+                Job::Noise(id, state, range) => noise::measure(&mut sa, &limits, task, &mut left, *range)?.map(|parts| lock(&self.finder).keep(*id, *state, parts)),
+                Job::Watch(plan) => {
+                    let mut e = lock(&self.explorer);
+                    let Some((watch, setup)) = Watch::prepare(&mut sa, &mut e, &limits, task, &mut left, plan)? else { return Ok(None) };
+                    *lock(&self.watching) = Some(setup);
+                    let own = watch.own;
+                    if let Err(e2) = self.record(Some(watch)) {
+                        if own {
+                            e.put_back(&mut sa)?;
+                        }
+                        return Err(e2);
+                    }
+                    Some(())
+                }
             })
         };
         let res = catch_unwind(AssertUnwindSafe(&mut measure)).unwrap_or_else(|_| Err("internal error, see the console".into()));
@@ -919,6 +1067,18 @@ fn from_other_site(req: &Request) -> bool {
     get("Origin").is_some_and(|o| o.split_once("://").map(|x| x.1) != get("Host").as_deref())
 }
 
+/// Whether a request changes the analyzer's settings, so that a band watch would go wrong.
+fn disturbs(path: &str, data: &Value) -> bool {
+    let is = |key: &str, list: &[&str]| data[key].as_str().is_some_and(|x| list.contains(&x));
+    match path {
+        "/api/set" | "/api/key" => true,
+        "/api/saved" => is("do", &["recall", "back"]),
+        "/api/action" => !is("name", &["guard", "guard_ack", "local", "auto_local", "watch_again"]),
+        "/api/raw" => data["text"].as_str().is_some_and(|t| !t.trim().ends_with('?')),
+        _ => false,
+    }
+}
+
 fn states(names: &str) -> Vec<&str> {
     names.split(',').filter(|n| STATES.contains(n)).collect()
 }
@@ -1071,6 +1231,30 @@ mod tests {
 
     fn get(app: &App, path: &str, query: &str) -> Value {
         serde_json::from_reader(app.get(path, query).into_reader()).unwrap()
+    }
+
+    #[test]
+    fn every_connection_gets_an_answer() {
+        // A browser opens several at once, and keeps them. tiny_http 0.12.0 forgets some of them now and then
+        let http = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let at = http.server_addr().to_ip().unwrap();
+        let (app, _) = app((88e6, 108e6), off_the_top(&[]));
+        std::thread::spawn(move || app.serve(http));
+        let mut kept = vec![];
+        for _ in 0..20 {
+            let mut some: Vec<_> = (0..8).map(|_| std::net::TcpStream::connect(at).unwrap()).collect();
+            for c in &mut some {
+                std::io::Write::write_all(c, b"GET /style.css HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            }
+            for c in &mut some {
+                let mut start = [0; 12];
+                c.read_exact(&mut start).expect("an answer");
+                assert_eq!(&start, b"HTTP/1.1 200");
+            }
+            // some stay open, so there are always new threads needed
+            kept.extend(some.into_iter().take(6));
+        }
     }
 
     #[test]
@@ -1404,5 +1588,105 @@ mod tests {
         }
         assert_eq!((get(&app, "/api/check", "")["state"].as_str(), &get(&app, "/api/noise", "")["tests"]), (Some("stopped"), &json!([])));
         assert!(get(&app, "/api/trace", "which=A")["busy"].is_null());
+    }
+
+    #[test]
+    fn a_band_watch_from_start_to_stop() {
+        use crate::r3361::POINTS;
+        use crate::ruler::{Ruler, TEST_DBM, TEST_HZ};
+        const REAL: Ruler = Ruler { stretch: 1.009, shift: -0.002 };
+        let mut n = 0;
+        // one transmitter, and noise that's never the same
+        let (sa, air) = crate::measure::tests::analyzer(20.0, move |a| {
+            n += 1;
+            let (at, level) = if a.of("CL") == 1.0 { (TEST_HZ, TEST_DBM) } else { (906.875e6, -50.0) };
+            (0..POINTS).map(|i| (level - a.filter(a.of("CF") + REAL.offset(i as f64, a.of("SP")), at)).max(a.noise(i * n % 700))).collect()
+        });
+        let folder = std::env::temp_dir().join(format!("easyate-test-{}-watch", std::process::id()));
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let post = |path: &str, v: Value| {
+            let r = app.post(path, &v);
+            let code = r.status_code().0;
+            (serde_json::from_reader::<_, Value>(r.into_reader()).unwrap(), code)
+        };
+        let start = |v: Value| {
+            assert_eq!(post("/api/check", v).0["state"], "running");
+            while app.check.running() {
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(get(&app, "/api/check", "")["trouble"], Value::Null);
+            get(&app, "/api/recording", "")
+        };
+        let is = |keys: [&str; 4]| keys.map(|k| lock(&air).set[k]);
+        let plan = json!({"do": "watch", "name": "LoRa", "start": 902e6, "stop": 928e6, "rbw": 100e3, "width": 250e3, "raster": [902.125e6, 250e3], "bursts": true});
+        post("/api/recordings", json!({"do": "start"}));
+        let rec = start(plan.clone());
+        assert_eq!(is(["CF", "SP", "CL", "TM"]), [915e6, 27.04e6, 0.0, 0.0]);
+        let w = &rec["watch"];
+        assert!(w["start"].as_f64().unwrap() < 902e6 && w["stop"].as_f64().unwrap() > 928e6, "{w}");
+        assert!((w["ruler"][0].as_f64().unwrap() - REAL.stretch).abs() < 1e-3 && (w["ruler"][1].as_f64().unwrap() - REAL.shift).abs() < 1e-3, "{w}");
+        let name = rec["name"].as_str().unwrap().to_string();
+
+        // meanwhile, the settings stay
+        for (path, data) in [("/api/set", json!({"name": "span", "value": 1e6})), ("/api/key", json!({"keys": "CF1GZ"})), ("/api/raw", json!({"text": "CF1GZ"})), ("/api/action", json!({"name": "put_back"})),
+                             ("/api/surveys", json!({"do": "start", "detail": "quick", "start": 0, "stop": 1e9})), ("/api/check", json!({"do": "ghosts"})), ("/api/check", plan.clone())] {
+            let (answer, code) = post(path, data);
+            assert!(code == 409 && answer["error"].as_str().unwrap().to_lowercase().contains("stop"), "{path}: {answer}");
+        }
+        assert_eq!((post("/api/raw", json!({"text": "CF?"})).1, post("/api/action", json!({"name": "guard", "arg": true})).1), (200, 200));
+
+        // the frequencies are right, in the live picture as well. And without one, it goes on
+        post("/api/recordings", json!({"do": "pause"}));
+        sleep(Duration::from_millis(1500));
+        for path in ["/api/trace", "/api/settings"] {
+            let live = get(&app, path, "which=A");
+            assert_eq!((&live["start"], &live["stop"]), (&w["start"], &w["stop"]));
+        }
+        let a = get(&app, "/api/activity", &format!("rec={name}"));
+        assert!(a["sweeps"].as_u64().unwrap() >= 2 && a["others"] == 0, "{a}");
+        let p = &a["places"][0];
+        assert!((p["f"].as_f64().unwrap() - 906.875e6).abs() < 25e3 && p["channel"] == 19 && p["busy"] == 1.0 && a["places"].as_array().unwrap().len() == 1, "{a}");
+        // someone turns the knob
+        lock(&air).set.insert("CF".into(), 100e6);
+        sleep(Duration::from_millis(1500));
+        assert!(get(&app, "/api/activity", &format!("rec={name}&margin=20"))["others"].as_u64().unwrap() > 0);
+        assert_eq!((post("/api/action", json!({"name": "watch_again"})).1, is(["CF", "SP", "RB", "TM"])), (200, [915e6, 27.04e6, 100e3, 0.0]));
+
+        // at the end, everything is as before
+        let (r, code) = post("/api/recordings", json!({"do": "stop"}));
+        assert_eq!((code, &r["rec"]["on"], &r["rec"]["watch"], is(["CF", "SP", "AT", "TM"])), (200, &json!(false), &Value::Null, [1e9, 5e6, 20.0, 0.0]));
+        assert_eq!(post("/api/action", json!({"name": "watch_again"})).1, 500);
+        let list = get(&app, "/api/recordings", "");
+        assert_eq!(list["list"].as_array().unwrap().iter().filter(|r| r["watch"] == "LoRa").count(), 1);
+        post("/api/recordings", json!({"do": "rename", "name": name, "to": "Night"}));
+        assert_eq!(get(&app, "/api/activity", "rec=Night.easyate")["places"][0]["channel"], 19);
+        assert_eq!(app.get("/api/activity", &format!("rec={name}")).status_code(), 404);
+
+        // what's on the screen now
+        let w = start(json!({"do": "watch", "name": "Now"}))["watch"].clone();
+        assert_eq!((&w["set"], &w["own"], &w["raster"], is(["CF", "SP", "AT", "TM"])), (&json!([997.5e6, 1002.5e6]), &json!(false), &Value::Null, [1e9, 5e6, 20.0, 0.0]));
+        assert_eq!((post("/api/recordings", json!({"do": "stop"})).1, is(["CF", "SP", "AT", "TM"])), (200, [1e9, 5e6, 20.0, 0.0]));
+
+        // the program ends in the middle of one
+        start(plan.clone());
+        app.leave();
+        assert_eq!((&get(&app, "/api/recording", "")["on"], is(["CF", "SP", "AT", "TM"])), (&json!(false), [1e9, 5e6, 20.0, 0.0]));
+
+        // one that's stopped before it has begun
+        let (stop, set) = (app.clone(), air.clone());
+        let stops = std::thread::spawn(move || {
+            while lock(&set).set["CL"] != 1.0 {
+                sleep(Duration::from_millis(5));
+            }
+            stop.check.stop();
+        });
+        let rec = start(plan);
+        stops.join().unwrap();
+        assert_eq!((&rec["on"], get(&app, "/api/check", "")["state"].as_str(), is(["CF", "SP", "AT", "TM"])), (&json!(false), Some("stopped"), [1e9, 5e6, 20.0, 0.0]));
+        // what the waterfall has in its memory
+        let a = get(&app, "/api/activity", "start=997500000&stop=1002500000");
+        assert!(a["watch"].is_null() && a["count"] == 0, "{a}");
+        assert_eq!(app.get("/api/activity", "").status_code(), 404);
+        let _ = fs::remove_dir_all(folder);
     }
 }
