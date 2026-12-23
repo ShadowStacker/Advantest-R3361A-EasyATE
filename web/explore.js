@@ -215,7 +215,7 @@ onPlotClick = i => {
   return true;
 };
 function afterTrace() {
-  showTime();
+  showTime(); showWatch();
   const m = $("ex-lvl"); if (!m || !tuned || T.stop > T.start) return;
   const avg = T.levels.reduce((a, b) => a + b, 0) / T.levels.length;
   m.style.width = Math.max(0, Math.min(100, (avg + 90) / 70 * 100)) + "%";
@@ -232,12 +232,14 @@ function drawNames(c, g, R, xf, Y) {
     if (x1 - x0 < w + 4 || mid - w / 2 < right) continue;
     c.fillStyle = DIM; c.fillText(name, mid, g.y - 14); right = mid + w / 2 + 4;
   }
-  const peaks = past?.survey ? past.survey.found : panelOpen("ex") && band && !relative() ? found : [];
-  c.textBaseline = "bottom"; c.fillStyle = INK; const boxes = [];
+  const peaks = past?.survey ? past.survey.found : past?.pair ? past.pair.tags ?? [] : panelOpen("ex") && band && !relative() ? found : [];
+  const under = tf(shown()), tips = marks.map(idx).filter(i => i != null).map(i => [g.X(i), g.tip(under[i])]);
+  c.textBaseline = "bottom"; const boxes = [];
   for (const s of [...peaks].sort((a, b) => b.level - a.level)) {
     if (s.f < R.start || s.f > R.stop) continue;
-    const t = String(+(s.f / 1e6).toFixed(3)), w = c.measureText(t).width / 2 + 3, x = clamp(xf(s.f), g.x + w, g.x + g.w - w), y = clamp(Y(s.level) - 4, g.y + 14, g.y + g.h);
+    const t = s.text ?? String(+(s.f / 1e6).toFixed(3)), w = c.measureText(t).width / 2 + 3, x = clamp(xf(s.f), g.x + w, g.x + g.w - w); let y = clamp(Y(s.level) - 4, g.y + 14, g.y + g.h);
+    for (const [at, tip] of tips) if (Math.abs(at - x) < w + 5 && y > tip - 23 && y - 12 < tip) y = Math.max(tip - 23, g.y + 14);   // over the marker's number
     if (boxes.some(b => Math.abs(b[0] - x) < b[1] + w && Math.abs(b[2] - y) < 13)) continue;
-    boxes.push([x, w, y]); c.fillText(t, x, y);
+    boxes.push([x, w, y]); c.fillStyle = s.color ?? INK; c.fillText(t, x, y);
   }
 }

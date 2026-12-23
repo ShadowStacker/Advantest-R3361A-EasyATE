@@ -19,6 +19,9 @@ pub const FLOOR: f64 = 10.0;
 pub const TX_FLOOR: f64 = 30.0;
 pub const MAX_ATT: f64 = 50.0;
 
+/// The LO feedthrough reads +13 dBm at 10 dB attenuation, and more with more.
+pub const SPIKE_DBM: f64 = -10.0;
+
 pub fn limit_dbm(att: f64) -> f64 {
     (att + MAX_AFTER_ATT_DBM).min(MAX_INPUT_DBM)
 }
@@ -38,10 +41,23 @@ pub enum Seen {
     Unknown,
 }
 
+/// From which frequency on the analyzer's own LO feedthrough at 0 Hz is out of the way. Frequencies can be off by 1.7% of the
+/// span, so this spike isn't always where it belongs. `big`: whether a point is as strong as the spike or off the top of
+/// the screen. `skirt`: how far it reaches to the side, in filter widths.
+pub fn past_spike(freqs: &[f64], rbw: f64, skirt: f64, big: impl Fn(usize) -> bool) -> f64 {
+    let step = freqs[1] - freqs[0];
+    let least = (20.0 * rbw).max(6.0 * step);
+    let near = freqs.partition_point(|f| *f < 0.02 * (freqs[freqs.len() - 1] - freqs[0]));
+    let Some(from) = (0..near).find(|i| big(*i)) else { return least };
+    let to = (from..freqs.len()).take_while(|i| big(*i)).last().unwrap_or(from);
+    least.max(freqs[to] + skirt * rbw + step)
+}
+
 /// Strongest external signal in a trace. Skips the analyzer's own LO feedthrough near 0 Hz.
 pub fn strongest(sc: &Scale, counts: &[u16], rbw: f64) -> Seen {
     let freqs = sc.freqs();
-    let lo_end = (20.0 * rbw).max(6.0 * (freqs[1] - freqs[0]));
+    let big = |i: usize| f64::from(counts[i]) >= TOP || to_dbm(sc.levels(&counts[i..=i])[0], sc.unit).is_some_and(|l| l >= SPIKE_DBM);
+    let lo_end = past_spike(&freqs, rbw, 5.0, big);
     let Some(top) = freqs.iter().zip(counts).filter(|(f, _)| **f > lo_end).map(|(_, c)| *c).max() else {
         return Seen::Unknown;
     };
@@ -202,6 +218,26 @@ mod tests {
         assert_eq!(strongest(&sc, &c, 1e6), Seen::OffScreen(0.0));
         sc.unit = "V";
         assert_eq!(strongest(&sc, &c, 1e6), Seen::Unknown);
+    }
+
+    #[test]
+    fn finds_the_lo_feedthrough_where_it_does_not_belong() {
+        // measured: 0 to 500 MHz with an RBW of 300 kHz. The spike is at 6.4 MHz, and off the top of the screen
+        let look = |c: &[u16], stop: f64, reference: f64, rbw: f64| strongest(&Scale { start: 0.0, stop, reference, dbdiv: Some(10.0), ndiv: 8.0, unit: "dBm" }, c, rbw);
+        let mut c = vec![50; 701];
+        c[8..=11].copy_from_slice(&[180, 450, 450, 390]);
+        assert_eq!(look(&c, 500e6, 0.0, 3e5), Seen::Peak(-70.0));
+        // a transmitter next to it, just as far off the top
+        c[20] = 450;
+        assert_eq!(look(&c, 500e6, 0.0, 3e5), Seen::OffScreen(0.0));
+        // with a higher reference level all of it is on the screen
+        let mut c = vec![50; 701];
+        c[7..=10].copy_from_slice(&[330, 369, 366, 200]); // the top is at 30 dBm - 31 * 0.2 dB
+        assert_eq!(look(&c, 30e6, 30.0, 1e4), Seen::Peak(-40.0));
+        // and without the spike, a signal close to 0 Hz isn't one, unless it's as strong
+        let mut c = vec![50; 701];
+        c[12] = 290;
+        assert_eq!(look(&c, 30e6, 0.0, 1e4), Seen::Peak(-22.0));
     }
 
     #[test]

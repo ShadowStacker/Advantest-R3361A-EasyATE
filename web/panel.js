@@ -201,7 +201,7 @@ const asks = () => [...new Set([...(SOFT[FP.menu]?.[1] || []).filter(s => s && s
 // Keys go out one after the other. What the screen shows afterwards is read after the last one.
 const STEPS = ["UP", "DN", "CU", "CD", "FU", "FD"];
 function sendKeys(code) {
-  if (surveying()) return notice(SURVEY_RUNS);
+  if (atWork()) return notice($("log").textContent);
   leavePast(); FP.at = performance.now(); FP.queue.push(code); if (!FP.sending) pumpKeys();
 }
 async function pumpKeys() {

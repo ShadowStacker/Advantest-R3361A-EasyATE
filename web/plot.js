@@ -13,7 +13,7 @@ let geo = null, hover = null, sel = null, drag = null;
 
 const shown = () => avgOn && avg ? avg : T.levels;
 const fits = () => !!refTrace && refTrace.start === T.start && refTrace.stop === T.stop && refTrace.unit === T.unit;
-const relative = () => relOn && !past?.survey && fits();
+const relative = () => relOn && !picture() && fits();
 const tf = arr => relative() ? arr.map((v, i) => v - refTrace.levels[i]) : arr;
 const unit = () => relative() ? "dB" : T.unit;
 const isZero = () => T.stop <= T.start;
@@ -28,8 +28,8 @@ const tidy = (f, step = (T.stop - T.start) / last() / 2) => { const p = 10 ** Ma
 const exactly = i => past?.survey ? surveyFreq(i) : tidy(freqAt(i));
 const where = i => isZero() ? fmtT((S.sweep || 0) * i / LAST) : fmtF(exactly(i));
 const noise = () => !T ? NaN : past?.survey ? past.survey.noise : [...T.levels].sort((a, b) => a - b)[last() >> 1];
-// the second trace: max hold, or the survey that's compared
-const blue = () => past?.survey ? past.survey.other?.view : holdOn && !isZero() ? hold : null;
+// the second trace: max hold, or what's compared
+const blue = () => past?.survey ? past.survey.other?.view : past?.pair ? past.pair.two : holdOn && !isZero() ? hold : null;
 // the analyzer doesn't tell how far things are below its bottom line
 function noiseText(v = noise()) { const low = T.ref - (T.ndiv || 8) * (T.dbdiv || 10); return v > low + .1 ? fmtL(v, T.unit) : "below " + fmtL(low, T.unit, 0); }
 
@@ -55,7 +55,7 @@ function ticks(a, b, most) {
 function paint(c, W, H, print) {
   c.fillStyle = BACK; c.fillRect(0, 0, W, H);
   if (!T) return null;
-  const zero = isZero(), R = range(), names = !zero && (showNames || panelOpen("ex")), now = ahead() ? S : T, per = now.dbdiv || 10, N = now.ndiv || 8, top = relative() ? 2 * per : now.ref;
+  const zero = isZero(), R = range(), names = !zero && (showNames || panelOpen("ex") || !!past?.pair?.tags), now = ahead() ? S : T, per = now.dbdiv || 10, N = now.ndiv || 8, top = relative() ? 2 * per : now.ref;
   const y0 = (print ? 34 : 6) + (names ? 15 : 0), left = fallOpen() ? 58 : 40, g = { x: left, y: y0, w: W - left - 12, h: H - y0 - (print ? 44 + 16 * marks.length : 20) };
   const xf = f => g.x + g.w * (f - R.start) / (R.stop - R.start);
   const X = g.X = zero ? i => g.x + g.w * i / LAST : i => xf(freqAt(i)), Y = g.Y = v => g.y + g.h * (top - v) / (N * per);
@@ -96,7 +96,7 @@ function paint(c, W, H, print) {
     for (let i = last(); i >= 0; i--) c.lineTo(X(i), Y(lows[i])); c.fill();
   }
   line(highs(d), LIVE, 1.25);
-  c.globalAlpha = 1; if (past?.survey) paintChanges(c, g, xf);
+  c.globalAlpha = 1; if (picture()) paintChanges(c, g, xf);
   if (!print && sel) { c.fillStyle = "#dfe5ea22"; c.fillRect(Math.min(...sel), g.y, Math.abs(sel[1] - sel[0]), g.h); }
   c.textAlign = "center"; c.textBaseline = "bottom"; c.font = "600 11px system-ui, sans-serif";
   marks.forEach((m, n) => {
@@ -120,7 +120,7 @@ function caption(c, g, W) {
   c.font = "12px system-ui, sans-serif"; c.fillStyle = DIM; c.textAlign = "right"; c.fillText((past ? new Date(past.at) : new Date()).toLocaleString(), W - 12, 10);
   c.textAlign = "left";
   let y = g.y + g.h + 23; const R = range(), part = isZero() ? "Zero span at " + fmtF(T.start) : past?.survey ? `Survey, ${fmtF(tidy(R.start))} to ${fmtF(tidy(R.stop))}` : `Center ${fmtF((T.start + T.stop) / 2)}   Span ${fmtF(T.stop - T.start)}`;
-  c.fillText(`${part}   Ref ${fmtL(T.ref, T.unit)}   ${T.dbdiv || 10} dB/div   Atten ${S.att} dB   RBW ${fmtF(S.rbw)}   VBW ${fmtF(S.vbw)}   Sweep ${fmtT(S.sweep || 0)}${relative() ? "   relative to a stored reference" : ""}${avgOn && avg ? "   average of " + avgN : ""}${past?.survey ? surveyNote() : holdOn ? "   blue: max hold" : ""}`, g.x, y);
+  c.fillText(`${part}   Ref ${fmtL(T.ref, T.unit)}   ${T.dbdiv || 10} dB/div   Atten ${S.att} dB   RBW ${fmtF(S.rbw)}   VBW ${fmtF(S.vbw)}   Sweep ${fmtT(S.sweep || 0)}${relative() ? "   relative to a stored reference" : ""}${avgOn && avg ? "   average of " + avgN : ""}${past?.survey ? surveyNote() : past?.pair ? pairNote() : holdOn ? "   blue: max hold" : ""}`, g.x, y);
   c.fillStyle = INK;
   markRows().forEach(r => { y += 16; c.fillText([r.n, r.at, r.level, r.df, r.dl, r.name].filter(Boolean).join("   "), g.x, y); });
 }
@@ -172,17 +172,25 @@ $("mkrows").addEventListener("click", e => {
   if (e.target.closest("button")) { marks.splice(n, 1); cur = clamp(cur > n ? cur - 1 : cur, 0, Math.max(0, marks.length - 1)); } else cur = n;
   showMarks(); draw();
 });
-// the analyzer's own spike at 0 Hz doesn't count as a signal
+// Where the analyzer's own spike at 0 Hz ends. Frequencies can be off by 1.7% of the span, so it isn't always where it belongs, see guard.rs
+function pastSpike(by) {
+  const big = i => T.levels[i] >= (T.unit === "dBm" ? Math.min(T.ref, -10) : T.ref), near = .02 * last() - T.start / by, rbw = S.rbw || 0; let i = 0;
+  while (i < near && !big(i)) i++;
+  if (i >= near) return Math.max(20 * rbw, 6 * by);
+  while (i < last() && big(i + 1)) i++;
+  return Math.max(20 * rbw, 6 * by, T.start + (i + 1) * by + 5 * rbw);
+}
+// that spike doesn't count as a signal
 function firstReal() {
   if (isZero()) return 0;
-  const by = (T.stop - T.start) / last(), spike = 20 * (S.rbw || 0), i = Math.ceil(((past?.survey ? spike + by / 2 : Math.max(spike, 6 * by)) - T.start) / by);
+  const by = (T.stop - T.start) / last(), i = Math.ceil(((past?.survey ? 20 * (S.rbw || 0) + by / 2 : pastSpike(by)) - T.start) / by);
   return i > 0 && i < last() ? i : 0;
 }
 function highest(d) { let best = firstReal(); for (let i = best; i <= last(); i++) if (d[i] > d[best]) best = i; return best; }
 function peak() { if (T?.levels.length) setMark(markAt(highest(tf(shown())))); }
 function nextPeak() {
   const now = T && markNow(); if (!T || now == null || isZero()) return peak();
-  const d = tf(shown()), next = findSignals(d, T.start, T.stop, {}, S.rbw || 0).find(s => s.i !== now && Math.abs(s.i - now) > 3 && d[s.i] <= d[now]);
+  const d = tf(shown()), from = firstReal(), next = findSignals(d, T.start, T.stop, {}, S.rbw || 0).find(s => s.i >= from && s.i !== now && Math.abs(s.i - now) > 3 && d[s.i] <= d[now]);
   if (next) setMark(markAt(next.i)); else log("No lower peak stands out from the noise.");
 }
 function markerToCenter() {
@@ -198,7 +206,7 @@ let viewTimer;
 function goTo(start, stop, wait = 250) {
   if (past?.survey) return goInSurvey(start, stop);
   if (!past && (tuning || S.explore?.listening)) return;   // until the sound is there, a turn of the wheel would leave the station again
-  const span = clamp(stop - start, 1e3, maxHz()), mid = clamp((start + stop) / 2, span / 2, maxHz() - span / 2);
+  const [lo, hi] = past?.pair ? [T.start, T.stop] : [0, maxHz()], span = clamp(stop - start, 1e3, hi - lo), mid = clamp((start + stop) / 2, lo + span / 2, hi - span / 2);
   wish = { start: mid - span / 2, stop: mid + span / 2 }; draw(); clearTimeout(viewTimer);
   if (live()) viewTimer = setTimeout(sendView, wait); else log(past ? "This only enlarges the picture. Go back to live to measure there." : "Paused: this only enlarges the picture. Click Run to measure there.");
 }
@@ -217,6 +225,7 @@ function move(d) { if (!T || isZero()) return; const R = range(), by = d * (R.st
 function back() {
   if (past?.survey) return backInSurvey();
   if (S.explore?.listening) return stopListen();   // back to the band
+  if (NF.watch) return stopWatch();
   if (wish && !live()) { wish = null; return draw(); }
   if (past) return backToLive();
   const v = views.pop(); $("back").disabled = !views.length;
@@ -289,12 +298,12 @@ canvas.addEventListener("wheel", e => {
 // ---------- max hold, average, reference ----------
 function resetHold() { hold = null; avg = null; avgN = 0; holdFor = ""; }
 const LIVE_ONLY = "That works in the live picture only.";
-function setHold(on) { if (past?.survey) return log(LIVE_ONLY); holdOn = on; hold = null; holdFor = ""; $("hold").classList.toggle("on", on); draw(); }
+function setHold(on) { if (picture()) return log(LIVE_ONLY); holdOn = on; hold = null; holdFor = ""; $("hold").classList.toggle("on", on); draw(); }
 function setAvg(on) { if (past) return log(LIVE_ONLY); avgOn = on; avg = null; avgN = 0; $("avg").classList.toggle("on", on); draw(); }
 function setRel(on) { relOn = on; $("relref").classList.toggle("on", on); showMarks(); draw(); }
 function startOver() { resetHold(); draw(); }
 function storeRef() {
-  if (!T) return; if (past?.survey) return log(LIVE_ONLY);
+  if (!T) return; if (picture()) return log(LIVE_ONLY);
   refTrace = { start: T.start, stop: T.stop, unit: T.unit, levels: shown().slice() };
   $("relref").disabled = false; setRel(true);
   log("Reference stored. The plot now shows the difference to it: 0 dB means no change.");
@@ -313,7 +322,7 @@ let frames = [];
 // returns true if there's nothing to read now
 async function grab() {
   const j = await api("/api/trace?which=" + $("which").value);
-  if (j.busy) { if (j.survey) followSurvey(); showBusy(j.survey && past?.survey ? null : j.busy); return true; }
+  if (j.busy) { if (j.survey) followSurvey(); if (j.check) followCheck(); showBusy(j.survey && past?.survey ? null : j.busy); return true; }
   if (busyMsg) showBusy(null);
   skew = j.t - Date.now(); showGuard(j.guard); showRec(j.rec); j.at = performance.now();
   frames = [...frames.filter(t => j.at - t < 3000), j.at]; if (running) $("fps").textContent = (frames.length / 3).toFixed(1) + " traces/s";
@@ -349,13 +358,13 @@ async function loop() {
 // ---------- saving ----------
 function savePicture() {
   if (!T) return;
-  const c = document.createElement("canvas"), x = c.getContext("2d"), W = 1200, H = 675 + 16 * marks.length, F = fallOpen() && !past?.survey ? timeView().n + 36 : 0;
+  const c = document.createElement("canvas"), x = c.getContext("2d"), W = 1200, H = 675 + 16 * marks.length, F = fallOpen() && !picture() ? timeView().n + 36 : 0;
   c.width = 2 * W; c.height = 2 * (H + F); x.scale(2, 2); const g = paint(x, W, H, true);
   if (F) { x.fillStyle = BACK; x.fillRect(0, H, W, F); paintFall(x, g.x, H + 6, g.w, F - 36); x.textAlign = "left"; x.fillText(`Waterfall, ${fallDays()}. Colors from ${minus(tint?.lo)} (dark) to ${minus(tint?.hi)} ${T.unit} (bright)`, g.x, H + F - 12); }
   c.toBlob(b => download(b, "png"));
 }
 function saveCsv() {
-  if (!T) return; if (past?.survey) return saveSurveyCsv();
+  if (!T) return; if (past?.survey) return saveSurveyCsv(); if (past?.pair) return savePairCsv();
   const cols = [["freq_hz", i => isZero() ? T.start : Math.round(freqAt(i))], ...(isZero() ? [["time_s", i => ((S.sweep || 0) * i / LAST).toPrecision(5)]] : []), ["level", i => T.levels[i].toFixed(2)]];
   if (holdOn && hold) cols.push(["max_hold", i => hold[i].toFixed(2)]);
   if (avgOn && avg) cols.push(["average", i => avg[i].toFixed(2)]);

@@ -1,8 +1,12 @@
 mod calwizard;
 mod console;
 mod explore;
+mod ghosts;
 mod guard;
 mod history;
+mod mains;
+mod measure;
+mod noise;
 mod prologix;
 mod r3361;
 mod saved;
@@ -191,13 +195,14 @@ fn serve(o: Opts) -> Res<()> {
     sa.local()?;
     let app = server::App::new(sa, model, folders);
 
-    // Ctrl+C or closing the window: stop any calibration step or survey and free the front panel. A survey
+    // Ctrl+C or closing the window: stop any calibration step or measurement and free the front panel. A survey
     // still puts the settings back, and saves what it has.
     let on_exit = app.clone();
     let _ = ctrlc::set_handler(move || {
         on_exit.cal.stop();
         on_exit.survey.stop();
-        for _ in 0..if on_exit.survey.running() { 150 } else { 30 } {
+        on_exit.check.stop();
+        for _ in 0..if on_exit.survey.running() || on_exit.check.running() { 150 } else { 30 } {
             if let Ok(mut sa) = on_exit.sa.try_lock() {
                 let _ = sa.local();
                 break;

@@ -81,6 +81,8 @@
       <button id="nextpeak" title="On to the next lower peak (N)">Next peak</button>
       <button id="mk2cf" title="Move the marker's frequency to the center (M)">To center</button>
       <button id="clrmk" title="Remove all markers (Delete)">Clear</button>
+      <span class="sep"></span>
+      <button id="ghostbtn" title="Are these signals real? Overload can make the analyzer show some that nobody sends (G)">Ghost test</button>
       <span class="gap"></span>
       <span id="stats"></span>
     </div>
@@ -122,6 +124,14 @@
     <div class="top"><h2>Survey</h2><span>Everything, in fine detail</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (Y)">×</button></div>
     <div class="card" id="svcard"></div>
   </section>
+  <section id="ghostpane" class="side" hidden>
+    <div class="top"><h2>Ghost test</h2><span>Which signals are really there?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
+    <div class="card" id="gtcard"></div>
+  </section>
+  <section id="noisepane" class="side" hidden>
+    <div class="top"><h2>Noise finder</h2><span>Which gadget makes the noise?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (I)">×</button></div>
+    <div class="card" id="nfcard"></div>
+  </section>
   <section id="learn" class="side" hidden>
     <div class="top"><h2>Learn</h2><span>Get to know your spectrum analyzer</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (L)">×</button></div>
     <div class="card" id="learncard"></div>
@@ -136,6 +146,8 @@
 <nav id="rail" aria-label="Tools">
   <button data-panel="ex" title="See what's on the air, and listen to it (E)">Explore</button>
   <button data-panel="sv" title="Everything in fine detail, and what's new in it (Y)">Survey</button>
+  <button data-panel="gt" title="Which signals are real, and which does the analyzer make up? G starts the test">Ghost test</button>
+  <button data-panel="nf" title="Which gadget makes the noise? (I)">Noise finder</button>
   <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
   <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
   <span class="gap"></span>
@@ -223,6 +235,8 @@
 <script src="/panel.js"></script>
 <script src="/explore.js"></script>
 <script src="/survey.js"></script>
+<script src="/checks.js"></script>
+<script src="/noise.js"></script>
 <script src="/saved.js"></script>
 <script src="/learn.js"></script>
 <script src="/wizard.js"></script>

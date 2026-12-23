@@ -14,6 +14,8 @@ pub enum Source {
     Guard,
     Wizard,
     Survey,
+    /// The ghost test, the noise finder and the mains test.
+    Check,
     Poll,
     Eeprom,
 }
@@ -27,6 +29,7 @@ impl Source {
             Source::Guard => "guard",
             Source::Wizard => "wizard",
             Source::Survey => "survey",
+            Source::Check => "check",
             Source::Poll => "poll",
             Source::Eeprom => "eeprom",
         }

@@ -8,7 +8,8 @@ Connect an antenna to INPUT, click **Explore** at the right edge of the page (or
 
 - **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark. The [waterfall](WATERFALL.md) (press **W**) shows when they were.
 - **Found so far** lists what stands at least 10 dB above the noise.
-- Something much wider than a channel is marked "interference?". Chargers, LED lamps and solar inverters are common causes.
+- Something much wider than a channel is marked "interference?". Chargers, LED lamps and solar inverters are common causes. The [noise finder](NOISE-FINDER.md) (press **I**) tells which one it is.
+- **Is it really there?** A strong station nearby can make the analyzer show signals that nobody sends. The [ghost test](GHOST-TEST.md) (press **G**) sorts them out.
 - Band names and channels follow the **US band plan**. Elsewhere, the frequencies are still right but some names won't be.
 
 ### How exact are the frequencies?

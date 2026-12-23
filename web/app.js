@@ -1,18 +1,21 @@
 // Side panels, menus, keyboard shortcuts, and parts of the page in windows of their own. Starts everything.
 
 // ---------- side panels ----------
-const PANELS = { ex: "explore", sv: "survey", learn: "learn", wiz: "wizard" };
+const PANELS = { ex: "explore", sv: "survey", gt: "ghostpane", nf: "noisepane", learn: "learn", wiz: "wizard" };
 const panelOpen = id => !$(PANELS[id]).hidden;
 async function showPanel(id) {
   const was = Object.keys(PANELS).find(panelOpen);
   if (was === id) return;
   if (was === "ex" && S.explore?.listening) await stopListen();
   if (was === "learn" && LS.id) await leaveLesson();
+  if (was === "nf") await stopWatch();
   if (!id) putBack("dock"); else if (id !== "ex") inPlot(() => {})();   // these are about what's in the plot
   for (const p in PANELS) { $(PANELS[p]).hidden = p !== id; document.querySelector(`[data-panel=${p}]`).classList.toggle("on", p === id); }
   $("dock").hidden = !id; if (id) $(PANELS[id]).scrollTop = 0; draw();
   if (id === "ex") renderBands();
   if (id === "sv") openSurveys();
+  if (id === "gt") openGhosts();
+  if (id === "nf") openNoise();
   if (id === "learn") renderLearn();
   if (id === "wiz") { renderWizard(); pollWizard(); }
 }
@@ -75,7 +78,7 @@ const MENUS = {
     ["Save picture", "", inPlot(savePicture)], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
   ],
   Measure: [
-    ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "Y", () => togglePanel("sv"), () => panelOpen("sv")], ["Connect a transmitter…", "", transmitter], 0,
+    ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "Y", () => togglePanel("sv"), () => panelOpen("sv")], ["Ghost test", "G", () => ghostTest()], ["Noise finder", "I", () => togglePanel("nf"), () => panelOpen("nf")], ["Connect a transmitter…", "", transmitter], 0,
     ["Highest peak", "P", inPlot(peak)], ["Next peak", "N", inPlot(nextPeak)], ["Marker to center", "M", markerToCenter], ["Clear markers", "Delete", clearMarks], 0,
     ["Max hold", "H", inPlot(() => setHold(!holdOn), () => holdOn), () => holdOn], ["Average", "A", inPlot(() => setAvg(!avgOn), () => avgOn), () => avgOn], ["Start both over", "X", startOver], 0,
     ["Store reference", "", inPlot(storeRef)], ["Show relative to it", "", inPlot(() => refTrace && setRel(!relOn), () => relOn), () => relOn],
@@ -94,14 +97,14 @@ const MENUS = {
     ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Back up the EEPROM…", "", () => $("eedlg").showModal()],
   ],
   Window: [
-    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
+    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Ghost test", "", () => togglePanel("gt"), () => panelOpen("gt")], ["Noise finder", "", () => togglePanel("nf"), () => panelOpen("nf")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
     ["Front panel in its own window", "", () => { if (away.front) return putBack("front"); if (!frontOpen()) showFront(true); popOut("front"); }, () => !!away.front],
     ["Plot in its own window", "", () => away.plotbox ? putBack("plotbox") : popOut("plotbox"), () => !!away.plotbox],
     ["Terminal in its own window", "", () => { if (away.term) return putBack("term"); if (!termOpen()) setTerm(true); popOut("term"); }, () => !!away.term],
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };
@@ -109,8 +112,8 @@ const inMenu = m => typeof m === "function" ? m() : m;
 const KEYS = {};
 for (const i of Object.values(MENUS).flatMap(inMenu)) if (i && i[1]) KEYS[i[1].toLowerCase()] ??= i[2];
 const field = id => () => $(id).focus();
-// a moment of the past, and not a survey: that has no time
-const wasThen = () => past && !past.survey;
+// a moment of the past, and not a survey or a comparison: these have no time
+const wasThen = () => past && !picture();
 Object.assign(KEYS, { " ": () => wasThen() ? play() : toggleRun(), escape: () => (past || topAt != null) && backToLive(), "-": KEYS["−"], "=": KEYS["+"], c: field("center"), s: field("span"), r: field("ref"), b: field("rbw"),
   arrowleft: () => move(-1), arrowright: () => move(1), arrowup: () => wasThen() ? stepLine(1) : stepSetting("ref", 1), arrowdown: () => wasThen() ? stepLine(-1) : stepSetting("ref", -1) });
 
@@ -184,7 +187,7 @@ document.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => b.clo
 if (localStorage.getItem("easyate_front")) showFront(true);
 if (localStorage.getItem("easyate_term")) setTerm(true);
 if (localStorage.getItem("easyate_fallopen")) showFall(true);
-eepromPoll(); followSurvey();
+eepromPoll(); followSurvey(); followCheck();
 refreshSettings().then(() => {
   // analyzer left in single-sweep mode: start paused rather than re-reading a frozen trace
   setRunning(S.trigger !== "single"); if (!running) grab().catch(() => {});

@@ -40,14 +40,15 @@ It's on every time the program starts. **Input protected** at the top right show
 - **The [front panel](FRONT-PANEL.md) on your screen** follows the same rules. Keys that would set the attenuator too low are refused, and so are those that could lower it in transmitter mode, like PRESET.
 - **[Saved settings](SAVED-SETTINGS.md)** with a lower attenuator than allowed get the lowest that is.
 - **[Surveys](SURVEY.md)** need the attenuator at 10 dB, so there are none in transmitter mode. If it was higher before, they first look at everything with 50 dB. They watch every piece, and stop with the attenuator at 50 dB if something is too strong.
+- **The [noise finder](NOISE-FINDER.md)** needs 10 dB as well, and follows the same rules as surveys. The [ghost test](GHOST-TEST.md) keeps the 30 dB of transmitter mode, so it works there, too.
 - **Strong signals.** Within 5 dB of the limit for the present setting, it raises the attenuator to 50 dB and warns. At +20 dBm it tells you to stop transmitting.
 - **Signals off the top of the screen.** Their real level can't be seen, so it raises the attenuator to 30 dB. **Find its level** then measures the signal with full attenuation.
 
 ## What it can't do
 
-- It only watches while the **live picture is running** in an open browser page, or during a survey, and only the frequencies being swept.
+- It only watches while the **live picture is running** in an open browser page, or during a survey or another measurement, and only the frequencies being swept.
 - It reacts after the fact, in a fraction of a second at best. That's too late for a big overload.
-- It ignores the lowest part of the sweep (below 20 × RBW) because of the analyzer's own LO feedthrough. For HF work, use a narrower span or RBW.
+- It ignores the lowest part of the sweep (below 20 × RBW, and the tall spike there) because of the analyzer's own LO feedthrough. For HF work, use a narrower span or RBW.
 - It trusts the numbers you type in.
 
 For very small signals you may want 0 dB attenuation. Click **Input protected**, then **Turn guard off** for that, with no transmitter nearby.

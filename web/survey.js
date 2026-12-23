@@ -87,7 +87,7 @@ function backInSurvey() {
 }
 function scaleSurvey(change) { const v = past.survey; v.fit = false; Object.assign(v.scale, change); viewSurvey(); }
 async function lookLive() {
-  if (surveying()) return; const R = past.view; leavePast(); if (!running) await toggleRun();
+  if (atWork()) return; const R = range(); leavePast(); if (!running) await toggleRun();
   goTo(R.start, R.stop, 0);
 }
 const surveyNote = () => past.survey.other ? `   yellow: ${titleOf(past.survey)}   blue: ${titleOf(past.survey.other)}` : "";
@@ -129,7 +129,7 @@ async function surveyDone(j) {
   const v = past?.survey; await listSurveys();
   if (v?.growing) { if (j.name) await openSurvey(j.name, v.n < v.levels.length && past.view.stop >= v.stop ? null : past.view); else leavePast(); }
   renderSurveys();
-  if (j.state === "error") log(j.trouble[0].toUpperCase() + minus(j.trouble.slice(1)), true);
+  if (j.state === "error") log(sentence(j.trouble), true);
   else log(j.state === "done" ? "The survey is done and saved." : j.name ? "Stopped. What was done until then is saved." : "Stopped.");
 }
 
@@ -177,7 +177,7 @@ async function compareWith(name) {
 }
 // in the plot: a stripe where something is different, yellow for more and blue for less than before
 function paintChanges(c, g, xf) {
-  for (const x of past.survey.changes ?? []) {
+  for (const x of picture().changes ?? []) {
     const a = xf(x.lo), b = Math.max(xf(x.hi), a + 1), color = x.now ? LIVE : HOLD, mid = (a + b) / 2; if (b < g.x || a > g.x + g.w) continue;
     c.fillStyle = color + "2e"; c.fillRect(a - 1, g.y, b - a + 2, g.h);
     c.fillStyle = color; c.beginPath(); c.moveTo(mid, g.y + 9); c.lineTo(mid - 4, g.y + 2); c.lineTo(mid + 4, g.y + 2); c.fill();
@@ -236,7 +236,7 @@ function renderSurvey(v) {
   const box = htmlOf(`<div class="btns"><button id="sv-all">← All surveys</button><button id="sv-live" title="Set the analyzer to what the plot shows">Look here live</button></div><div class="files"></div>
     <div class="row"><label for="sv-other">Compare</label><select id="sv-other"><option value="">with nothing</option></select></div><div id="sv-new"></div>
     <b class="lbl2">In use</b><div class="bands sv-bands"></div><b class="lbl2">Quiet</b><p class="names"></p>
-    <div><b class="lbl2">Nothing but noise, though more of it than elsewhere</b><p class="names noisy"></p><p class="hint">That often comes from electronics nearby, such as chargers, LED lamps and computers.</p></div>
+    <div><b class="lbl2">Nothing but noise, though more of it than elsewhere</b><p class="names noisy"></p><p class="hint">That often comes from electronics nearby, such as chargers, LED lamps and computers.</p><div class="btns"><button id="sv-noise">Find out which</button></div></div>
     <p class="hint">Click a band to zoom in, Backspace leads back. The bar shows how much of the band is in use. The names follow the band plan of the US and the Americas.</p>`);
   const took = v.ended - v.began, about = [dayAndTime(v.began), rangeOf(v), `${v.detail} detail, ${fmtF(v.rbw)} RBW`, lasted(took)].slice(plainName(v) ? 0 : 1).join(" · ");
   const row = fileRow({ name: v.name, title: titleOf(v), cells: [], tip: "Show all of it", folder: "surveys", open: () => goTo(v.start, v.stop), change: changeSurvey });
@@ -250,7 +250,7 @@ function renderSurvey(v) {
     e.append(el("b", "", b.name), el("span", "", at), bar, el("em", "", fmtL(b.top, "dBm", 0))); box.querySelector(".bands").append(e);
   }
   box.querySelectorAll(".names").forEach(p => { if (!p.childElementCount) (p.matches(".noisy") ? p.parentNode : p).replaceChildren(p.matches(".noisy") ? "" : "None."); });
-  inCard(box); if (v.other) renderChanges(v);
+  inCard(box); if (v.other) renderChanges(v); if ($("sv-noise")) $("sv-noise").onclick = () => showPanel("nf");
   $("sv-all").onclick = () => { leavePast(); }; $("sv-live").onclick = lookLive; $("sv-other").onchange = () => compareWith($("sv-other").value);
 }
 function renderChanges(v) {

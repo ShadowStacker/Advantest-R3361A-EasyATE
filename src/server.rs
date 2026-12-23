@@ -4,15 +4,19 @@ use crate::console::{Console, Source};
 use crate::explore::Explorer;
 use crate::guard::{self, Seen};
 use crate::history::{self, History, Line, Lines};
+use crate::measure::{Limits, Task};
+use crate::noise::Finder;
 use crate::prologix::Res;
 use crate::r3361::{eeprom_report, max_hz, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
 use crate::saved::{Saved, Setup};
 use crate::survey::{Plan, Survey};
+use crate::{ghosts, mains, noise};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
@@ -21,7 +25,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 15] = [
+const PAGE: [(&str, &str, &str); 17] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -33,6 +37,8 @@ const PAGE: [(&str, &str, &str); 15] = [
     ("/panel.js", "text/javascript", include_str!("../web/panel.js")),
     ("/explore.js", "text/javascript", include_str!("../web/explore.js")),
     ("/survey.js", "text/javascript", include_str!("../web/survey.js")),
+    ("/checks.js", "text/javascript", include_str!("../web/checks.js")),
+    ("/noise.js", "text/javascript", include_str!("../web/noise.js")),
     ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
@@ -42,6 +48,7 @@ const PAGE: [(&str, &str, &str); 15] = [
 const STATES: [&str; 33] = ["AA", "AL", "AS", "BA", "CA", "CC", "CL", "CN", "CP", "CR", "DC", "DL", "DM", "DV", "FC", "FO", "FX", "LL", "MN", "MPA", "NI", "PU", "QP", "RO", "SG", "SPM", "SWM", "TA", "TB", "TG", "TM", "UN", "VA"];
 const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
 const SURVEYING: &str = "A survey is running. The live picture comes back when it's done.";
+const CHECKING: &str = "A measurement is running. The live picture comes back when it's done.";
 
 /// JSON with its status code.
 type Answer = (Value, u16);
@@ -58,11 +65,16 @@ pub struct App {
     pub sa: Arc<Mutex<R3361>>,
     pub cal: Arc<CalJob>,
     pub survey: Survey,
+    /// The ghost test, the noise finder and the mains test: one of them at a time. And what they found.
+    pub check: Task,
+    finder: Mutex<Finder>,
+    ghosts: Mutex<Value>,
+    mains: Mutex<Value>,
     backups: PathBuf,
     model: String,
     /// Give the front panel back after every request.
     auto_local: AtomicBool,
-    /// Progress of the EEPROM backup. Also held while starting a backup, a calibration step or a survey,
+    /// Progress of the EEPROM backup. Also held while starting a backup, a calibration step or a measurement,
     /// so that no two of them can start at the same time.
     eeprom: Mutex<Map<String, Value>>,
     console: Arc<Console>,
@@ -112,6 +124,10 @@ impl App {
             history: Mutex::new(History::new(folders.recordings, model.clone())),
             saved: Mutex::new(Saved::new(folders.settings)),
             survey: Survey::new(folders.surveys),
+            check: Task::default(),
+            finder: Mutex::default(),
+            ghosts: Mutex::default(),
+            mains: Mutex::default(),
             model,
             glanced: Mutex::default(),
             answers: Mutex::default(),
@@ -199,6 +215,13 @@ impl App {
             "/api/surveys" => json_reply((self.survey.list(), 200)),
             // how far the survey is, and with `from` its levels from that point on
             "/api/survey" => json_reply((self.survey.progress(arg("from").map(|_| num("from") as usize)), 200)),
+            // how far the ghost test, the noise finder or the mains test is, and what they found
+            "/api/check" => json_reply((self.check.json(), 200)),
+            "/api/ghosts" => json_reply((Some(lock(&self.ghosts).clone()).filter(|g| !g.is_null()).unwrap_or(json!({})), 200)),
+            "/api/noise" if arg("id").is_some() => {
+                json_reply(lock(&self.finder).traces(num("id") as u64).map_or_else(|e| (json!({"error": e}), 404), |v| (v, 200)))
+            }
+            "/api/noise" => json_reply((json!({"tests": lock(&self.finder).json(), "mains": *lock(&self.mains)}), 200)),
             // for while someone uses the analyzer's own keys: one setting, with as little traffic as possible
             "/api/glance" => {
                 let name = arg("name").unwrap_or("");
@@ -316,6 +339,7 @@ impl App {
         match path {
             "/api/recordings" => return files(self.recordings(data)),
             "/api/surveys" => return files(self.surveys(data)),
+            "/api/check" => return files(self.checks(data)),
             _ => {}
         }
         *lock(&self.glanced) = None;
@@ -414,6 +438,9 @@ impl App {
             if self.survey.running() {
                 return (json!({"busy": SURVEYING, "survey": true}), 200);
             }
+            if self.check.running() {
+                return (json!({"busy": CHECKING, "check": true}), 200);
+            }
             let free = self.sa.try_lock();
             if let Some(v) = ready() {
                 return (v, 200);
@@ -476,6 +503,7 @@ impl App {
                     "listen" => e.listen(sa, arg),
                     "sound" => e.sound(sa, arg),
                     "listen_stop" => e.listen_stop(sa),
+                    _ if arg["keep"] == true => e.keep(sa),
                     _ => e.put_back(sa),
                 };
             }
@@ -529,6 +557,8 @@ impl App {
             Some("wait for the calibration step to finish")
         } else if self.survey.running() {
             Some("wait for the survey to finish, or stop it,")
+        } else if self.check.running() {
+            Some("wait for the measurement to finish, or stop it,")
         } else {
             None
         }
@@ -592,20 +622,99 @@ impl App {
         })
     }
 
+    /// Whether a signal is too strong for this much attenuation: how much it needs, and why. It also raises the alarm.
+    /// `what`: what has to stop.
+    fn judge(&self, what: &str, seen: Seen, att: f64) -> Option<(f64, String)> {
+        let mut g = lock(&self.guard);
+        let r = guard::react(seen, att).filter(|_| g.on)?;
+        g.alarm = Some(json!({"danger": r.danger, "text": r.text}));
+        Some((r.att, format!("the {what} was stopped to protect the input. {}", r.text)))
+    }
+
+    /// The settings that a measurement couldn't put back.
+    fn keep_left(&self, left: Option<Setup>) {
+        if let Some(setup) = left {
+            lock(&self.saved).before = Some((setup, Value::Null));
+        }
+    }
+
     fn survey_job(&self) {
         let mut sa = lock(&self.sa);
         let _ = lock(&self.explorer).abandon(&mut sa); // it's no use to go on listening
-        let judge = |seen: Seen, att: f64| {
-            let mut g = lock(&self.guard);
-            let r = guard::react(seen, att).filter(|_| g.on)?;
-            let why = format!("the survey was stopped to protect the input. {}", r.text);
-            g.alarm = Some(json!({"danger": r.danger, "text": r.text}));
-            Some(why)
-        };
         let floor = lock(&self.guard).floor();
-        if let Some(setup) = self.survey.work(&mut sa, floor, &judge, &now) {
-            lock(&self.saved).before = Some((setup, Value::Null));
+        self.keep_left(self.survey.work(&mut sa, floor, &|seen, att| self.judge("survey", seen, att), &now));
+    }
+
+    // --- ghost test, noise finder and mains test ---
+    fn checks(self: &Arc<Self>, data: &Value) -> Res<Value> {
+        let id = || data["id"].as_u64().ok_or("missing \"id\"");
+        let name = data["name"].as_str().unwrap_or("");
+        let what = match text(data, "do")? {
+            "ghosts" => "ghosts",
+            "noise" => "noise",
+            "mains" => "mains",
+            "stop" => {
+                self.check.stop();
+                return Ok(json!({}));
+            }
+            "rename" => {
+                lock(&self.finder).rename(id()?, name);
+                return Ok(json!({}));
+            }
+            "forget" => {
+                lock(&self.finder).forget(Some(id()?));
+                return Ok(json!({}));
+            }
+            other => return Err(format!("unknown request {other}")),
+        };
+        let eeprom = lock(&self.eeprom);
+        if let Some(work) = self.at_work(&eeprom) {
+            return Err(format!("{work} first"));
         }
+        // the ghost test works with more attenuation as well, and is of most use for what a transmitter sends
+        if what != "ghosts" && lock(&self.guard).tx {
+            return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: noise needs the attenuator at 10 dB".into());
+        }
+        let mut gadget = (0, 0, None);
+        if what == "noise" {
+            let mut f = lock(&self.finder);
+            let state = data["state"].as_u64().unwrap_or(0) as usize;
+            let range = data["start"].as_f64().zip(data["stop"].as_f64());
+            let id = if state == 0 && data["id"].is_null() { f.begin(name, range, max_hz(&self.model), now())? } else { id()? };
+            gadget = (id, state, f.next(id, state)?);
+        }
+        self.check.begin(what, (gadget.0, gadget.1));
+        let app = self.clone();
+        std::thread::spawn(move || app.check_job(what, gadget));
+        Ok(self.check.json())
+    }
+
+    /// `gadget`: for the noise finder, which one, whether it's on or off, and the range.
+    fn check_job(&self, what: &str, (id, state, range): (u64, usize, Option<(f64, f64)>)) {
+        let mut sa = lock(&self.sa);
+        sa.source = Source::Check;
+        let floor = lock(&self.guard).floor();
+        let limits = Limits { floor, judge: &|seen, att| self.judge("measurement", seen, att), cancelled: &|| self.check.cancelled() };
+        let mut left = None;
+        let mut measure = || -> Res<Option<()>> {
+            {
+                let mut e = lock(&self.explorer);
+                if e.listening() {
+                    e.listen_stop(&mut sa)?;
+                }
+            }
+            let (task, keep) = (&self.check, |place: &Mutex<Value>, v: Option<Value>| v.map(|v| *lock(place) = v));
+            Ok(match what {
+                "ghosts" => keep(&self.ghosts, ghosts::test(&mut sa, &limits, task, &mut left, now())?),
+                "mains" => keep(&self.mains, mains::test(&mut sa, &limits, task, &mut left, now())?),
+                _ => noise::measure(&mut sa, &limits, task, &mut left, range)?.map(|parts| lock(&self.finder).keep(id, state, parts)),
+            })
+        };
+        let res = catch_unwind(AssertUnwindSafe(&mut measure)).unwrap_or_else(|_| Err("internal error, see the console".into()));
+        lock(&self.finder).forget(None);
+        self.keep_left(left);
+        let _ = sa.local();
+        self.check.end(&res);
     }
 
     // --- input overload guard ---
@@ -1235,5 +1344,65 @@ mod tests {
         assert_eq!(parse_val(&json!("-10")).unwrap(), Val::Num(-10.0));
         assert!(parse_val(&json!("abc")).is_err());
         assert!(parse_val(&json!(null)).is_err());
+    }
+
+    #[test]
+    fn measurements_have_the_analyzer_to_themselves() {
+        // one signal, and a gadget's noise around it as long as that is on
+        let on = Arc::new(AtomicBool::new(true));
+        let gadget = on.clone();
+        let (sa, air) = crate::measure::tests::analyzer(10.0, move |a| {
+            let noise = if gadget.load(Ordering::Relaxed) { -70.0 } else { -90.0 };
+            (0..crate::r3361::POINTS).map(|i| (-40.0 - a.filter(a.of("CF") + crate::measure::tests::Air::share(i) * a.of("SP"), 1e9)).max(noise + (i % 3) as f64)).collect()
+        });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let post = |v: Value| -> Value { serde_json::from_reader(app.post("/api/check", &v).into_reader()).unwrap() };
+        let finish = || {
+            while app.check.running() {
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(get(&app, "/api/check", "")["trouble"], Value::Null);
+        };
+        let refused = |v: Value, why: &str| assert!(post(v.clone())["error"].as_str().is_some_and(|e| e.contains(why)), "{v}");
+        refused(json!({"do": "nonsense"}), "unknown");
+        refused(json!({"do": "noise", "state": 1}), "missing");
+        refused(json!({"do": "noise", "state": 1, "id": 7}), "isn't there");
+
+        // while a transmitter is connected, only the ghost test is possible, and it keeps the attenuator up
+        lock(&app.guard).tx = true;
+        refused(json!({"do": "noise"}), "transmitter");
+        refused(json!({"do": "mains"}), "transmitter");
+        assert_eq!(post(json!({"do": "ghosts"}))["state"], "running");
+        assert_eq!(get(&app, "/api/trace", "which=A")["check"], true);
+        refused(json!({"do": "ghosts"}), "first");
+        finish();
+        let g = get(&app, "/api/ghosts", "");
+        assert_eq!((g["signals"][0]["kind"].as_str(), g["att"].as_f64()), (Some("real"), Some(30.0)));
+        assert!(!lock(&air).sent.iter().any(|l| l.starts_with("AT10") || l.starts_with("AT20")));
+        lock(&app.guard).tx = false;
+
+        // a gadget: on and off
+        let id = post(json!({"do": "noise", "name": "Lamp", "start": 999e6, "stop": 1001e6}))["id"].clone();
+        finish();
+        on.store(false, Ordering::Relaxed);
+        assert_eq!(post(json!({"do": "noise", "state": 1, "id": id}))["id"], id);
+        finish();
+        let n = get(&app, "/api/noise", "");
+        assert_eq!((n["tests"][0]["name"].as_str(), n["tests"][0]["have"].as_u64()), (Some("Lamp"), Some(2)));
+        assert!(n["tests"][0]["changes"][0]["by"].as_f64().unwrap() > 15.0, "{n}");
+        assert_eq!(get(&app, "/api/noise", &format!("id={id}"))["parts"][0]["off"].as_array().unwrap().len(), 701);
+        post(json!({"do": "rename", "id": id, "name": "Desk lamp"}));
+        assert_eq!(get(&app, "/api/noise", "")["tests"][0]["name"], "Desk lamp");
+        post(json!({"do": "forget", "id": id}));
+        assert_eq!(get(&app, "/api/noise", "")["tests"], json!([]));
+
+        // one that's stopped right away leaves nothing behind
+        post(json!({"do": "noise"}));
+        post(json!({"do": "stop"}));
+        while app.check.running() {
+            sleep(Duration::from_millis(5));
+        }
+        assert_eq!((get(&app, "/api/check", "")["state"].as_str(), &get(&app, "/api/noise", "")["tests"]), (Some("stopped"), &json!([])));
+        assert!(get(&app, "/api/trace", "which=A")["busy"].is_null());
     }
 }

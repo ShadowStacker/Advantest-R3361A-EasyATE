@@ -15,8 +15,8 @@ const savedMenu = () => [
 const tell = (text, err) => { log(text, err); if (frontOpen()) notice(text); };
 const MISSED = { ...LABEL, unit: "unit", detector: "detector", trigger: "trigger", cal: "test signal", traces: "traces", offsets: "offsets", att: "attenuator, because of the input protection" };
 async function recall(ask) {
-  if (surveying()) return;
-  leavePast(); if (S.explore?.listening || LS.id) await showPanel(null);
+  if (atWork()) return;
+  leavePast(); if (S.explore?.listening || LS.id || NF.watch) await showPanel(null);
   showBusy("Setting up the analyzer…");
   let j; try { j = await api("/api/saved", { ...ask, page: ofThisPage() }); } catch (e) { return tell(e.message, true); } finally { showBusy(null); readSaved(); }
   if (j.busy) return tell(j.busy, true);
@@ -50,7 +50,7 @@ async function fillSaved() {
 }
 // `win`: the window it was asked for in, when the front panel has one of its own
 async function openSaved(toSave, win = window) {
-  if (past?.survey) leavePast();   // these are its settings, not the analyzer's
+  if (picture()) leavePast();   // these are its settings, not the analyzer's
   const dlg = $("setdlg"), now = nowS(); if (dlg.open) return;
   if (dlg.ownerDocument !== win.document) win.document.body.append(dlg);
   $("setname").value = now.center == null ? "" : `${fmtF(now.center)}, ${now.span > 0 ? "span " + fmtF(now.span) : "zero span"}`;

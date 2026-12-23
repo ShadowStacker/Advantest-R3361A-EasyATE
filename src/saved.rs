@@ -130,6 +130,11 @@ impl Setup {
         s
     }
 
+    /// The same view with other settings. What's added to frequencies and levels stays.
+    pub fn same_view(&self, change: impl FnOnce(&mut Settings)) -> Self {
+        Self { freq_offset: self.freq_offset, level_offset: self.level_offset, ..self.changed(change) }
+    }
+
     /// Set all of it. `floor`: the least attenuation the input protection allows. With `hands_off`, the attenuator stays as
     /// it is, because a transmitter is connected.
     pub fn apply(&self, sa: &mut R3361, floor: f64, hands_off: bool) -> Res<()> {

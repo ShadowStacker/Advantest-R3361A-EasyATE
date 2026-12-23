@@ -141,7 +141,7 @@ function drawFall() {
   if (sel) { c.fillStyle = "#dfe5ea22"; c.fillRect(Math.min(...sel), 0, Math.abs(sel[1] - sel[0]), H); }
   const across = (y, color) => { c.fillStyle = color; c.fillRect(x, Math.round(y), geo.w, 1); }, down = (at, color) => { c.fillStyle = color; c.fillRect(Math.round(at), 0, 1, H); };
   if (hover != null && !pull && !drag && !isZero()) down(geo.X(hover), "#ffffff40");
-  if (past && !past.survey) {
+  if (past && !picture()) {
     holdPast(v); const y = ((v.top + 1) * v.step - past.at) / v.step;
     if (y >= 0 && y < H) { across(y - 1, "#000a"); across(y + 1, "#000a"); across(y, "#ffffff8c"); c.fillStyle = "#fff"; c.beginPath(); c.moveTo(x, y + .5); c.lineTo(x - 6, y - 3.5); c.lineTo(x - 6, y + 4.5); c.fill(); }
   }
@@ -185,29 +185,32 @@ function freeLive() { ({ S, T, hold, avg, avgN } = past); past = null; wish = nu
 const thenS = ({ start, stop, ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector }) => ({ ...past.S, start, stop, center: (start + stop) / 2, span: stop - start, span_mode: "linear", ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector,
   rbw_auto: false, vbw_auto: false, sweep_auto: false, att_auto: false, cal: false, at: 0 });
 function showPast(j, at) {
-  const survey = past?.survey; if (survey) freeLive();
+  const other = picture(); if (other) freeLive();
   if (!past) holdLive();
   Object.assign(past, { at, t: j.t, prev: j.prev, next: j.next });
   S = thenS(j);
   T = { ...j, fresh: true, at: performance.now() };
   // keep the moment on the screen while playing
   const v = timeView(); if (at >= (v.top + 1) * v.step || at < (v.top - v.n + 1) * v.step) scrollTo(at + (player ? .8 : .5) * v.n * v.step);
-  fill(); showMarks(); draw(); showWhen(); if (survey) renderSurveys();
+  fill(); showMarks(); draw(); showWhen(); if (other) showPanels();
 }
+// what the side panels say about the picture in the plot
+function showPanels() { renderSurveys(); renderCheck(); }
 function leavePast() {
   if (!past && topAt == null) return;
   stopPlaying(); topAt = null;
   if (tape) { tape = ""; $("fallspan").value = liveSpan; rows.clear(); loaded = ""; tint = tintSet ? tint : null; ends = { first: rec.first || 0, last: rec.last || 0 }; }
-  const survey = past?.survey; if (past) { freeLive(); fill(); showMarks(); }
-  showWhen(); draw(); if (survey) renderSurveys();
+  const other = picture(); if (past) { freeLive(); fill(); showMarks(); }
+  showWhen(); draw(); if (other) showPanels();
 }
 function backToLive() { leavePast(); if (running) refreshSettings(); else toggleRun(); }
 function showWhen() {
   const back = past || topAt != null; showRun();
-  $("strip").classList.toggle("past", !!past); $("when").hidden = !past; $("playbar").hidden = !past || !!past.survey; $("golive").hidden = !back;
-  $("avg").disabled = $("clr").disabled = !!past; $("which").disabled = $("hold").disabled = $("setref").disabled = !!past?.survey; $("relref").disabled = !!past?.survey || !fits();
+  $("strip").classList.toggle("past", !!past); $("when").hidden = !past; $("playbar").hidden = !past || !!picture(); $("golive").hidden = !back;
+  $("avg").disabled = $("clr").disabled = !!past; $("which").disabled = $("hold").disabled = $("setref").disabled = !!picture(); $("relref").disabled = !!picture() || !fits();
   if (!past) return;
   if (past.survey) { $("when").textContent = past.survey.growing ? `Survey, ${Math.floor(100 * SV.job.share)}%` : "Survey: " + titleOf(past.survey); return; }
+  if (past.pair) { $("when").textContent = past.pair.title; return; }
   const at = `${hms(past.at)}.${Math.floor(past.at / 100) % 10}`; $("when").textContent = tape ? `${dayOf(past.at)}, ${at}` : `${at} · ${lasted(clockNow() - past.at)} ago`;
 }
 // Short signals are lines only a pixel high, and they move while someone aims at them. So a click up to 5 rows off counts,
@@ -243,7 +246,7 @@ async function lookAt(k, f) {
 }
 // one sweep newer (1) or older (−1)
 async function stepLine(d) {
-  if (!past || past.survey) return;
+  if (!past || picture()) return;
   stopPlaying(); const at = d > 0 ? past.next : past.prev; if (at == null) return;
   try { const j = await lineAt(at, 1); if (past) showPast(j, at); } catch (e) { log(e.message, true); }
 }
@@ -257,7 +260,7 @@ async function holdPast(v) {
 // ---------- playing ----------
 function stopPlaying() { player = null; $("play").textContent = "▶ Play"; }
 function play() {
-  if (!past || past.survey) return; if (player) return stopPlaying();
+  if (!past || picture()) return; if (player) return stopPlaying();
   player = { at: performance.now() }; $("play").textContent = "❚❚ Pause"; playOn(player);
 }
 async function playOn(me) {
@@ -312,11 +315,11 @@ fall.addEventListener("pointerup", e => {
 });
 fall.addEventListener("pointercancel", () => { pull = sel = null; draw(); });
 fall.addEventListener("pointerleave", () => { fallAt = hover = null; draw(); });
-$("fallspan").onchange = () => { if (!tape) liveSpan = $("fallspan").value; if (past && !past.survey) { const v = timeView(); topAt = null; scrollTo(past.at + .5 * v.n * v.step); } draw(); };
+$("fallspan").onchange = () => { if (!tape) liveSpan = $("fallspan").value; if (past && !picture()) { const v = timeView(); topAt = null; scrollTo(past.at + .5 * v.n * v.step); } draw(); };
 $("golive").onclick = $("when").onclick = backToLive;
 
 function showFall(on) {
-  if (!on) { if (past?.survey) topAt = null; else leavePast(); }
+  if (!on) { if (picture()) topAt = null; else leavePast(); }
   $("fall").hidden = !on; $("fallbtn").classList.toggle("on", on); localStorage.setItem("easyate_fallopen", on ? "1" : ""); draw();
 }
 const toggleFall = () => showFall(!fallOpen());
@@ -339,7 +342,7 @@ function recClock() {
 }
 setInterval(() => {
   if (rec.on) { if (polling()) recClock(); else api("/api/recording").then(showRec).catch(() => {}); }
-  if (past && !past.survey && !tape && !player) showWhen();
+  if (past && !picture() && !tape && !player) showWhen();
 }, 1000);
 async function toggleRecord() {
   try {

@@ -38,7 +38,7 @@ A survey opens like a moment from the waterfall: you can move and zoom with the 
 
 - **The shading:** where there are more points than pixels, the line shows the highest of them, and the shading reaches down to the lowest. So noise is a shaded band, while a wide signal, such as TV, is dark below: all of its points are high. Zoom in, and the shading disappears.
 - **In use** lists every band with a signal at least 10 dB above the noise, how much of the band is in use, and the highest level. Click a band to zoom to it.
-- **Nothing but noise, though more of it than elsewhere:** often electronics nearby, such as chargers, LED lamps and computers.
+- **Nothing but noise, though more of it than elsewhere:** often electronics nearby, such as chargers, LED lamps and computers. The [noise finder](NOISE-FINDER.md) tells which one it is.
 - **Other** is what lies between the named bands.
 - **Look here live** sets the analyzer to what the plot shows.
 
@@ -52,7 +52,7 @@ Open a survey and choose another one next to **Compare**. The newer one is yello
 
 This works between different ranges and details, too. Two of the same kind compare best.
 
-**Good uses:** what does the new charger, solar inverter or LED lamp put on the air? Make a survey with it switched off, then one with it switched on. Or make one a month and see what has changed around you.
+**Good uses:** make one a month and see what has changed around you. Or compare two antennas. To see what a charger or an LED lamp puts on the air, the [noise finder](NOISE-FINDER.md) is faster, and it finds noise that's only a few dB stronger.
 
 ## What it can't show
 
@@ -63,6 +63,7 @@ Also good to know:
 - **Levels:** the filter is 3 to 30 kHz wide. Wide signals, such as TV and cell towers, have their power spread over megahertz, so they read much lower than their total power. FM stations vary by a few dB from one survey to the next.
 - **Frequencies:** at the start, EasyATE measures its own 30 MHz test signal at several places on the screen, and corrects the frequencies with that. In *Normal*, they're then right to about 20 kHz. In bands with fixed channels, such as FM radio, the labels show the nearest channel.
 - **The spike at 0 Hz** is the analyzer's own.
+- **Ghosts:** strong signals can make the analyzer show others that nobody sends. Zoom in on them and press **G**: the [ghost test](GHOST-TEST.md) tells.
 - **Strong signals:** a survey needs the attenuator at 10 dB. What runs off the top is measured again with more attenuation. If something comes close to what the input can take, the survey stops and the attenuator goes to 50 dB. In [transmitter mode](INPUT-PROTECTION.md), there's no survey at all.
 
 ## The file

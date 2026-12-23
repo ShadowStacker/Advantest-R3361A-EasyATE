@@ -48,12 +48,17 @@ fn sound_code(mode: &str) -> Res<&'static str> {
 }
 
 impl Explorer {
+    pub fn listening(&self) -> bool {
+        self.view.is_some()
+    }
+
     pub fn json(&self) -> Value {
-        json!({"listening": self.view.is_some(), "saved": self.before.is_some()})
+        json!({"listening": self.listening(), "saved": self.before.is_some()})
     }
 
     /// Set up a view: `start`+`stop` or `"full": true`, and optionally `rbw`, `sweep`, `ref`,
     /// `detector`, `cal`.
+    /// With `pulse`, it stays in the middle of that, and shows how the level changes in step with the mains.
     /// Without `ref`, it looks at the picture and picks a level that fits. `save` remembers the present settings
     /// for `put_back`, unless it already has some: lessons can follow one another.
     pub fn prepare(&mut self, sa: &mut R3361, a: &Value) -> Res<Value> {
@@ -86,6 +91,12 @@ impl Explorer {
         sa.set("dbdiv", Val::Num(10.0))?;
         let level = a["ref"].as_f64();
         sa.set("ref", Val::Num(level.unwrap_or(VIEW_REF)))?;
+        if a["pulse"] == true {
+            sa.set("vbw", Val::Num(1e6))?;
+            sa.cmd("ZS")?;
+            sa.set("sweep", Val::Num(0.05))?;
+            sa.ensure("TM?", 1.0, "LI")?;
+        }
         if level.is_none() {
             fit_ref(sa, VIEW_REF)?;
         }
@@ -157,6 +168,18 @@ impl Explorer {
             sa.restore(s)?;
         }
         *self = Self::default();
+        Ok(self.json())
+    }
+
+    /// Someone has left the prepared view with the analyzer's keys. So go on with theirs, and forget the settings from
+    /// before. What `prepare` has fixed doesn't fit any more.
+    pub fn keep(&mut self, sa: &mut R3361) -> Res<Value> {
+        if self.before.take().is_some() {
+            for auto in ["rbw", "vbw", "sweep"] {
+                sa.set(auto, Val::Auto)?;
+            }
+            sa.free_run()?;
+        }
         Ok(self.json())
     }
 
@@ -237,6 +260,7 @@ mod tests {
         reference: f64,
         mode: f64,
         marker: f64,
+        trigger: f64,
         sent: Arc<Mutex<Vec<String>>>,
     }
 
@@ -253,6 +277,8 @@ mod tests {
                 "ZS" => self.mode = 3.0,
                 "VX" | "VD" | "VN" => self.marker = 1.0, // the real one does that, too
                 "MO" => self.marker = 0.0,
+                "FR" => self.trigger = 0.0,
+                "LI" => self.trigger = 1.0,
                 _ => if let Some(r) = c.strip_prefix("RE") { self.reference = r.trim_end_matches("DB").parse().unwrap() }
             }
             Ok(())
@@ -267,6 +293,7 @@ mod tests {
                 "RB?" => 1e5,
                 "SW?" => 0.05,
                 "MN?" => self.marker,
+                "TM?" => self.trigger,
                 _ => 0.0,
             }.to_string())
         }
@@ -279,7 +306,7 @@ mod tests {
 
     fn sim(level: f64) -> (R3361, Arc<Mutex<Vec<String>>>) {
         let sent = Arc::new(Mutex::new(vec![]));
-        let bus = Sim { level, reference: 0.0, mode: 1.0, marker: 0.0, sent: sent.clone() };
+        let bus = Sim { level, reference: 0.0, mode: 1.0, marker: 0.0, trigger: 0.0, sent: sent.clone() };
         (R3361::new(Box::new(bus), 8).unwrap(), sent)
     }
 
@@ -310,6 +337,24 @@ mod tests {
         let sent = lock(&sent);
         assert!(sent.iter().rposition(|c| c == "SOF") > sent.iter().rposition(|c| c == "SON"));
         assert!(sent.contains(&"VN".to_string()), "starts quietly");
+    }
+
+    #[test]
+    fn a_view_in_step_with_the_mains() {
+        let (mut sa, sent) = sim(-60.0);
+        let mut e = Explorer::default();
+        let pulse = json!({"start": 20.5e6, "stop": 21.5e6, "rbw": 1e5, "ref": -20, "pulse": true, "save": true});
+        e.prepare(&mut sa, &pulse).unwrap();
+        assert_eq!(["SPM?", "TM?", "RL?"].map(|q| sa.num(q).unwrap()), [3.0, 1.0, -20.0]);
+        assert!(lock(&sent).contains(&"CF21MZ".to_string()));
+        e.put_back(&mut sa).unwrap();
+        assert_eq!(["SPM?", "TM?", "RL?"].map(|q| sa.num(q).unwrap()), [1.0, 0.0, 0.0]);
+        // someone sets a span with the analyzer's keys: it stays, but the sweeps fit it again
+        e.prepare(&mut sa, &pulse).unwrap();
+        sa.cmd("LS").unwrap();
+        lock(&sent).clear();
+        assert_eq!(e.keep(&mut sa).unwrap(), json!({"listening": false, "saved": false}));
+        assert_eq!(*lock(&sent), ["BA", "VA", "AS", "FR"]);
     }
 
     #[test]

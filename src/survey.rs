@@ -4,9 +4,10 @@
 //! 1/100 dB: one for every `step` Hz from `start` on. docs/SURVEY.md describes that.
 use crate::calwizard::lock;
 use crate::console::Source;
-use crate::guard::{strongest, Seen, MAX_ATT};
+use crate::guard::Seen;
+use crate::measure::{level, Limits, Stop, ATT, REF};
 use crate::prologix::Res;
-use crate::r3361::{max_hz, status, Scale, Val, POINTS, R3361, TOP};
+use crate::r3361::{freq_code, status, POINTS, R3361};
 use crate::saved::Setup;
 use crate::store::Store;
 use serde_json::{json, Map, Value};
@@ -21,13 +22,8 @@ use std::time::Instant;
 const FORMAT: &str = "EasyATE survey";
 /// Stands for "not measured".
 const NOTHING: i16 = i16::MIN;
-/// The screen shows 80 dB below the reference level, so this is the lowest that has all of the noise on it.
-const REF: f64 = -20.0;
-const ATT: f64 = 10.0;
 /// The analyzer's own choice would be 1 kHz for the fine one. That lowers the noise by 1.4 dB, but takes three times as long.
 const VBW: f64 = 10e3;
-/// For signals that run off the top: more attenuation, and room for them on the screen.
-const STRONG: [(f64, f64); 2] = [(30.0, 0.0), (50.0, 30.0)];
 /// The analyzer's own test signal.
 const TEST_HZ: f64 = 30e6;
 const TEST_DBM: f64 = -20.0;
@@ -120,13 +116,8 @@ fn share(point: f64) -> f64 {
     point / (POINTS - 1) as f64 - 0.5
 }
 
-fn level(count: u16, reference: f64) -> f64 {
-    reference + (f64::from(count) - TOP) / 5.0 // 80 dB in 400 steps
-}
-
-/// With the highest setting, a signal that runs off the top is at least that strong.
-fn at_least(seen: Seen) -> Seen {
-    if let Seen::OffScreen(top) = seen { Seen::Peak(top) } else { seen }
+fn center_code(hz: f64) -> String {
+    format!("CF{}", freq_code(hz))
 }
 
 /// Where the strongest signal is, halfway between the points where it's 20 dB lower, and its count.
@@ -138,6 +129,21 @@ fn middle(counts: &[u16]) -> (f64, u16) {
     let left = (0..at).rev().find(|i| c(*i) <= cut).map_or(0.0, |low| cross(low + 1, low));
     let right = (at + 1..counts.len()).find(|i| c(*i) <= cut).map_or((counts.len() - 1) as f64, |low| cross(low - 1, low));
     ((left + right) / 2.0, top)
+}
+
+/// Find out how the frequencies on the screen are off, with the test signal near both edges and in the middle. None if
+/// that signal isn't there.
+fn ruler(sa: &mut R3361, span: f64, limits: &Limits) -> Result<Option<Ruler>, Stop> {
+    let mut pairs = vec![];
+    for place in [-0.2, -0.4, 0.0, 0.4, -0.4, 0.0, 0.4] {
+        let (at, top) = middle(&limits.sweep(sa, &center_code(TEST_HZ - place * span))?);
+        if (level(top, REF) - TEST_DBM).abs() > 3.0 {
+            return Ok(None);
+        }
+        pairs.push((share(at), place));
+    }
+    let r = Ruler::fit(&pairs[1..]); // the first sweep may still be from before the signal was there
+    Ok(Some(r).filter(|r| (r.stretch - 1.0).abs() < 0.03 && r.shift.abs() < 0.03))
 }
 
 struct Job {
@@ -159,20 +165,6 @@ pub struct Survey {
     pub store: Store,
     job: Mutex<Option<Job>>,
     cancel: AtomicBool,
-}
-
-/// Why it ended early.
-enum Stop {
-    Asked,
-    /// Something is too strong for the analyzer's input. The attenuator has to stay up.
-    Alarm(String),
-    Failed(String),
-}
-
-impl From<String> for Stop {
-    fn from(e: String) -> Self {
-        Stop::Failed(e)
-    }
 }
 
 impl Survey {
@@ -222,13 +214,13 @@ impl Survey {
     }
 
     /// Make the survey and save it, no matter how far it gets. The analyzer has nothing else to do meanwhile, and gets its
-    /// settings back at the end. `floor`: the least attenuation. `judge`: whether a signal is too strong for this much
-    /// attenuation, and why. Returns the settings if they couldn't be put back.
-    pub fn work(&self, sa: &mut R3361, floor: f64, judge: &dyn Fn(Seen, f64) -> Option<String>, now: &dyn Fn() -> f64) -> Option<Setup> {
+    /// settings back at the end. `floor` and `judge` are for the `Limits`. Returns the settings if they couldn't be put back.
+    pub fn work(&self, sa: &mut R3361, floor: f64, judge: &dyn Fn(Seen, f64) -> Option<(f64, String)>, now: &dyn Fn() -> f64) -> Option<Setup> {
         sa.source = Source::Survey;
         let began = now();
         let mut left = None;
-        let res = catch_unwind(AssertUnwindSafe(|| self.measure(sa, floor, judge, &mut left))).unwrap_or_else(|_| Err("internal error, see the console".into()));
+        let limits = Limits { floor, judge, cancelled: &|| self.cancelled() };
+        let res = catch_unwind(AssertUnwindSafe(|| self.measure(sa, &limits, &mut left))).unwrap_or_else(|_| Err("internal error, see the console".into()));
         let _ = sa.local();
         let mut errors: Vec<String> = res.err().into_iter().collect();
         let mut job = lock(&self.job);
@@ -250,52 +242,18 @@ impl Survey {
     }
 
     /// `left`: the settings from before, for as long as they aren't back.
-    fn measure(&self, sa: &mut R3361, floor: f64, judge: &dyn Fn(Seen, f64) -> Option<String>, left: &mut Option<Setup>) -> Res<()> {
-        if floor > ATT {
+    fn measure(&self, sa: &mut R3361, limits: &Limits, left: &mut Option<Setup>) -> Res<()> {
+        if limits.floor > ATT {
             return Err("a transmitter is connected, and a survey needs the attenuator at 10 dB".into());
         }
-        let before = left.insert(Setup::read(sa)?).clone();
-        self.with_job(|j| j.more.insert("model".into(), json!(before.main.model)));
-        let res = self.look_first(sa, &before, judge).and_then(|()| self.sweep_all(sa, &before, judge));
-        let alarm = matches!(res, Err(Stop::Alarm(_)));
-        if alarm {
-            sa.set("att", Val::Num(MAX_ATT))?;
-        }
-        let back = before.apply(sa, floor, alarm);
-        if back.is_ok() {
-            *left = None;
-        }
-        match (res, back) {
-            (Err(Stop::Alarm(e)), _) | (Err(Stop::Failed(e)), Ok(())) => Err(e),
-            (Err(Stop::Failed(e)), _) | (_, Err(e)) => Err(format!("the analyzer still has the survey's settings. To get yours back: Save/Recall, Back to the settings before. What went wrong: {e}")),
-            _ => Ok(()),
-        }
+        limits.with_settings_back(sa, left, |sa, before| {
+            self.with_job(|j| j.more.insert("model".into(), json!(before.main.model)));
+            limits.look_first(sa, before)?;
+            self.sweep_all(sa, before, limits)
+        }).map(|_| ())
     }
 
-    /// If the attenuator is up, that may be for a reason. So look at everything through all of it before lowering it.
-    fn look_first(&self, sa: &mut R3361, before: &Setup, judge: &dyn Fn(Seen, f64) -> Option<String>) -> Result<(), Stop> {
-        if before.main.att <= ATT {
-            return Ok(());
-        }
-        let max = max_hz(&before.main.model);
-        before.changed(|s| {
-            (s.unit, s.dbdiv, s.ndiv, s.reference) = ("dBm", Some(10.0), 8.0, 30.0);
-            (s.center, s.span, s.span_mode) = (max / 2.0, max, "linear");
-            (s.att, s.att_auto, s.rbw_auto, s.vbw_auto, s.sweep_auto) = (MAX_ATT, false, true, true, true);
-            (s.detector, s.trigger, s.cal) = ("posi", "single", false);
-        }).apply(sa, MAX_ATT, false)?;
-        if !sa.single_sweep_unless(|| self.cancelled())? {
-            return Err(self.no_sweep());
-        }
-        let (sc, counts, rbw) = (sa.scale()?, sa.trace_counts("A")?, sa.num("RB?")?);
-        judge(at_least(strongest(&sc, &counts, rbw)), ATT).map_or(Ok(()), |why| Err(Stop::Alarm(why)))
-    }
-
-    fn no_sweep(&self) -> Stop {
-        if self.cancelled() { Stop::Asked } else { Stop::Failed("the analyzer didn't report the end of a sweep".into()) }
-    }
-
-    fn sweep_all(&self, sa: &mut R3361, before: &Setup, judge: &dyn Fn(Seen, f64) -> Option<String>) -> Result<(), Stop> {
+    fn sweep_all(&self, sa: &mut R3361, before: &Setup, limits: &Limits) -> Result<(), Stop> {
         let (d, start, stop, pieces) = self.with_job(|j| (j.plan.detail, j.plan.start, j.plan.stop, j.plan.pieces()));
         let span = d.span();
         before.changed(|s| {
@@ -306,7 +264,7 @@ impl Survey {
             (s.detector, s.trigger, s.cal) = ("posi", "single", true);
         }).apply(sa, ATT, false)?;
         sa.sweep = sa.num("SW?")?;
-        let ruler = self.ruler(sa, span)?;
+        let ruler = ruler(sa, span, limits)?;
         sa.cal_signal(false)?;
         self.with_job(|j| {
             j.sweeping = Some(Instant::now());
@@ -315,7 +273,7 @@ impl Survey {
         let ruler = ruler.unwrap_or(Ruler { stretch: 1.0, shift: 0.0 });
         for n in 0..pieces {
             let center = start + (n as f64 + 0.5) * d.piece;
-            let levels = self.piece(sa, center, d, judge)?;
+            let levels = limits.careful_sweep(sa, &center_code(center), (center - span / 2.0, center + span / 2.0), d.rbw)?;
             if sa.last_status & status::UNCAL != 0 {
                 self.with_job(|j| j.more.insert("uncal".into(), json!(true)));
             }
@@ -337,62 +295,6 @@ impl Survey {
             });
         }
         Ok(())
-    }
-
-    fn sweep_at(&self, sa: &mut R3361, center: f64) -> Result<Vec<u16>, Stop> {
-        sa.sweep_at(center, || self.cancelled())?.ok_or_else(|| self.no_sweep())
-    }
-
-    /// Find out how the frequencies on the screen are off, with the test signal near both edges and in the middle. None if
-    /// that signal isn't there.
-    fn ruler(&self, sa: &mut R3361, span: f64) -> Result<Option<Ruler>, Stop> {
-        let mut pairs = vec![];
-        for place in [-0.2, -0.4, 0.0, 0.4, -0.4, 0.0, 0.4] {
-            let center = TEST_HZ - place * span;
-            let (at, top) = middle(&self.sweep_at(sa, center)?);
-            if (level(top, REF) - TEST_DBM).abs() > 3.0 {
-                return Ok(None);
-            }
-            pairs.push((share(at), place));
-        }
-        let r = Ruler::fit(&pairs[1..]); // the first sweep may still be from before the signal was there
-        Ok(Some(r).filter(|r| (r.stretch - 1.0).abs() < 0.03 && r.shift.abs() < 0.03))
-    }
-
-    /// The levels of one piece. If something runs off the top, that part is measured again.
-    fn piece(&self, sa: &mut R3361, center: f64, d: &Detail, judge: &dyn Fn(Seen, f64) -> Option<String>) -> Result<Vec<f64>, Stop> {
-        let look = |counts: &[u16], reference: f64| {
-            let sc = Scale { start: center - d.span() / 2.0, stop: center + d.span() / 2.0, reference, dbdiv: Some(10.0), ndiv: 8.0, unit: "dBm" };
-            strongest(&sc, counts, d.rbw)
-        };
-        let first = self.sweep_at(sa, center)?;
-        let mut levels: Vec<f64> = first.iter().map(|c| level(*c, REF)).collect();
-        let mut seen = look(&first, REF);
-        if !matches!(seen, Seen::OffScreen(_)) {
-            return Ok(levels);
-        }
-        let mut high: Vec<bool> = first.iter().map(|c| f64::from(*c) >= TOP).collect();
-        for (att, reference) in STRONG {
-            sa.set("att", Val::Num(att))?;
-            sa.set("ref", Val::Num(reference))?;
-            let again = self.sweep_at(sa, center)?;
-            for ((l, h), c) in levels.iter_mut().zip(&mut high).zip(&again) {
-                if *h {
-                    *l = l.max(level(*c, reference));
-                    *h = f64::from(*c) >= TOP;
-                }
-            }
-            seen = look(&again, reference);
-            if !matches!(seen, Seen::OffScreen(_)) {
-                break;
-            }
-        }
-        if let Some(why) = judge(at_least(seen), ATT) {
-            return Err(Stop::Alarm(why));
-        }
-        sa.set("ref", Val::Num(REF))?;
-        sa.set("att", Val::Num(ATT))?;
-        Ok(levels)
     }
 
     fn save(&self, head: &Value, levels: &[i16]) -> Res<String> {
@@ -424,99 +326,32 @@ impl Survey {
 mod tests {
     use super::*;
     use crate::guard;
-    use crate::prologix::Bus;
+    use crate::measure::tests::{analyzer, Air};
     use crate::store::tests::Folder;
-    use std::collections::HashMap;
     use std::sync::Arc;
 
-    /// An analyzer that knows what's on the air. Its frequency scale is stretched and shifted, as the real one's is.
-    struct Air {
-        set: HashMap<String, f64>,
-        /// Frequency and level.
-        signals: Vec<(f64, f64)>,
-        sweeps: usize,
-        /// Stop the survey after this many.
-        stop_after: usize,
-        survey: Arc<Survey>,
-        sent: Vec<String>,
-    }
-
-    struct Sim(Arc<Mutex<Air>>);
-
+    /// Its frequency scale is stretched and shifted, as the real one's is.
     const REAL: Ruler = Ruler { stretch: 1.009, shift: -0.002 };
 
-    impl Air {
-        fn trace(&self) -> Vec<u16> {
-            let of = |k: &str| self.set[k];
-            let signals = if of("CL") == 1.0 { vec![(TEST_HZ, TEST_DBM)] } else { self.signals.clone() };
-            (0..POINTS).map(|i| {
-                let f = of("CF") + REAL.offset(i, of("SP"));
-                let noise = -92.0 + of("AT") - 10.0 + (i * 7 % 5) as f64 / 2.0;
-                // the filter is 60 dB down after 5 bandwidths, and a point has the highest of what's up to halfway to the next ones
-                let off = |at: f64| ((f - at).abs() - of("SP") / 1400.0).max(0.0) / of("RB");
-                let l = signals.iter().map(|(at, l)| l - 60.0 * (off(*at) / 5.0).powi(2)).fold(noise, f64::max);
-                ((l - of("RE")) * 5.0 + TOP).round().clamp(0.0, 409.0) as u16
-            }).collect()
-        }
-    }
-
-    impl Bus for Sim {
-        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
-        fn local(&mut self) -> Res<()> { Ok(()) }
-        fn name(&self) -> String { "sim".into() }
-        fn spoll(&mut self) -> Res<Option<u8>> { Ok(Some(status::SWEEP_DONE)) }
-        fn write(&mut self, line: &str) -> Res<()> {
-            let mut a = lock(&self.0);
-            a.sent.push(line.into());
-            for c in line.split(' ') {
-                let (name, number) = c.split_at(c.find(|c: char| c == '-' || c.is_ascii_digit()).unwrap_or(c.len()));
-                let digits = number.trim_end_matches(char::is_alphabetic);
-                if let Ok(v) = digits.parse::<f64>() {
-                    a.set.insert(name.into(), v * match &number[digits.len()..] { "GZ" => 1e9, "MZ" => 1e6, "KZ" => 1e3, "MS" => 1e-3, _ => 1.0 });
-                }
-                match c {
-                    "CLN" => { a.set.insert("CL".into(), 1.0); }
-                    "CLF" => { a.set.insert("CL".into(), 0.0); }
-                    "SI" => { a.set.insert("TM".into(), 5.0); }
-                    "FR" => { a.set.insert("TM".into(), 0.0); }
-                    "SR" => {
-                        a.sweeps += 1;
-                        if a.sweeps == a.stop_after {
-                            a.survey.stop();
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Ok(())
-        }
-        fn query(&mut self, q: &str) -> Res<String> {
-            let a = lock(&self.0);
-            Ok(match q {
-                "TYP?" => "R3261A".into(),
-                "FA?" => (a.set["CF"] - a.set["SP"] / 2.0).to_string(),
-                "FB?" => (a.set["CF"] + a.set["SP"] / 2.0).to_string(),
-                "RL?" => a.set["RE"].to_string(),
-                "TA?" => "00".into(),
-                "TB?" => "20".into(),
-                _ => a.set.get(q.trim_end_matches('?')).unwrap_or(&0.0).to_string(),
-            })
-        }
-        fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> {
-            Ok(lock(&self.0).trace().iter().flat_map(|c| c.to_be_bytes()).collect())
-        }
+    /// What the analyzer sees. `signals`: frequency and level.
+    fn trace(a: &Air, signals: &[(f64, f64)]) -> Vec<f64> {
+        let signals = if a.of("CL") == 1.0 { &[(TEST_HZ, TEST_DBM)] } else { signals };
+        (0..POINTS).map(|i| {
+            let f = a.of("CF") + REAL.offset(i, a.of("SP"));
+            signals.iter().map(|(at, l)| l - a.filter(f, *at)).fold(a.noise(i), f64::max)
+        }).collect()
     }
 
     /// Make a survey of a range. Returns its first line, its levels, and the analyzer afterwards.
     /// `att`: the attenuator before.
     fn run(folder: &Folder, range: (f64, f64), signals: &[(f64, f64)], att: f64, stop_after: usize) -> (Arc<Survey>, Value, Vec<f64>, Arc<Mutex<Air>>) {
         let survey = Arc::new(Survey::new(folder.0.clone()));
-        let set = [("CF", 1e9), ("SP", 5e6), ("RE", 0.0), ("AT", att), ("RB", 30e3), ("VB", 30e3), ("SW", 0.0), ("CL", 0.0)].map(|(k, v)| (k.to_string(), v));
-        let air = Arc::new(Mutex::new(Air { set: HashMap::from(set), signals: signals.to_vec(), sweeps: 0, stop_after, survey: survey.clone(), sent: vec![] }));
-        let mut sa = R3361::new(Box::new(Sim(air.clone())), 8).unwrap();
+        let (signals, stop) = (signals.to_vec(), survey.clone());
+        let (mut sa, air) = analyzer(att, move |a| trace(a, &signals));
+        lock(&air).on_sweep = Box::new(move |n| if n == stop_after { stop.stop() });
         survey.begin(Plan::new("normal", range.0, range.1, 2.6e9).unwrap());
         assert!(survey.running());
-        let judge = |seen: Seen, att: f64| guard::react(seen, att).map(|r| r.text);
+        let judge = |seen: Seen, att: f64| guard::react(seen, att).map(|r| (r.att, r.text));
         survey.work(&mut sa, 10.0, &judge, &|| 1.0);
         assert!(!survey.running());
         let Some(name) = survey.progress(None)["name"].as_str().map(String::from) else { return (survey, Value::Null, vec![], air) };

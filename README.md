@@ -25,7 +25,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 46 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.5.0:** the [survey](docs/SURVEY.md), which shows everything from 0 to 2.6 GHz in one sharp picture, and [saved settings](docs/SAVED-SETTINGS.md). See [all changes](CHANGELOG.md).
+> **New in 1.6.0:** the [noise finder](docs/NOISE-FINDER.md) tells which gadget makes the radio noise, and the [ghost test](docs/GHOST-TEST.md) which signals are really there. See [all changes](CHANGELOG.md).
 
 ## What can I do with it?
 
@@ -34,6 +34,8 @@ No installer, no internet, no account.</p>
 | 📡 See what's on the air | **[Explore](docs/EXPLORE.md):** pick one of 16 bands, from AM radio to Wi-Fi. The analyzer sets itself up, and the page names what it finds |
 | 🎧 Hear it | **[Listen](docs/EXPLORE.md#listen):** one click, and the analyzer is a radio for FM, aircraft, weather radio and more |
 | 🔭 See everything at once, and what's new | **[Survey](docs/SURVEY.md):** the whole range in one picture, 250 times finer than a single sweep. Compare two of them to see what has changed |
+| 💡 Find out what makes the noise | **[Noise finder](docs/NOISE-FINDER.md):** switch a gadget on and off, and see what it puts on the air. It also knows noise from the mains, and helps you to hunt it down |
+| 👻 Know which signals are real | **[Ghost test](docs/GHOST-TEST.md):** strong signals can make the analyzer show others that nobody sends. One key sorts them out |
 | 🌊 Catch what comes and goes | **[Waterfall](docs/WATERFALL.md):** every sweep is a line of color. Go back to any moment of the last 40 minutes, or record a whole night |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
@@ -64,7 +66,19 @@ At the top is what a single sweep shows, below it a survey of the same signals. 
 
 ![Two surveys compared. The list says what's new, weaker and gone](docs/images/survey-compare.jpg)
 
-Compare two surveys, and the list says what's new, stronger, weaker or gone. So what does that new charger put on the air? Make one without it and one with it.
+Compare two surveys, and the list says what's new, stronger, weaker or gone.
+
+### Which gadget makes the noise?
+
+![The noise finder after three measurements: a desk lamp makes up to 26 dB more noise in 3 ranges, marked with stripes in the plot](docs/images/noise-finder.jpg)
+
+Switch it on, off, and on again. EasyATE measures each time, and shows what the gadget does to the bands around it. Don't know which one it is? The test for mains noise gives you a trail to follow.
+
+### Is this signal real?
+
+![The ghost test: two strong FM stations have a green check mark, and five other signals are marked as ghosts](docs/images/ghost-test.jpg)
+
+Two strong FM stations overload the analyzer, and it shows five more signals that nobody sends. The ghost test measures again with 10 dB more attenuation: real signals stay where they are, and ghosts fall.
 
 ### See when signals come and go
 
@@ -131,7 +145,8 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 1. Press <kbd>L</kbd> and take the lesson **Find a signal**. It needs no antenna.
 2. Connect an antenna or a piece of wire to INPUT, press <kbd>E</kbd> and choose **FM radio**. With headphones or a small speaker in the PHONE jack, click **Listen** next to a station.
 3. Press <kbd>W</kbd> for the waterfall. Now try **LoRa / Meshtastic** or **Wi-Fi / Bluetooth**, and watch things come and go.
-4. Press <kbd>Y</kbd> and start a **Quick** survey. Make another one next month, and compare.
+4. Press <kbd>I</kbd> and find out how much noise your desk lamp or phone charger makes.
+5. Press <kbd>Y</kbd> and start a **Quick** survey. Make another one next month, and compare.
 
 > [!TIP]
 > While the page shows a live picture, the analyzer's own keys are locked. Press <kbd>Space</kbd> or click **Pause** to use them.
@@ -153,6 +168,7 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 | <kbd>P</kbd> <kbd>N</kbd> | highest peak, next peak | <kbd>T</kbd> | terminal |
 | <kbd>M</kbd> | marker to center | <kbd>C</kbd> <kbd>S</kbd> | type a center frequency, a span |
 | <kbd>H</kbd> <kbd>A</kbd> | max hold, average | <kbd>R</kbd> <kbd>B</kbd> | type a reference level, an RBW |
+| <kbd>G</kbd> | ghost test | <kbd>I</kbd> | noise finder |
 
 | Mouse | |
 |---|---|
@@ -190,6 +206,8 @@ The input guard belongs to the control page. Command-line commands bypass it.
 |---|---|
 | [Explore, listen and learn](docs/EXPLORE.md) | What to look for, how the sound works, how exact the frequencies are |
 | [The survey](docs/SURVEY.md) | How to make, read and compare them, and what they can't show |
+| [The noise finder](docs/NOISE-FINDER.md) | How to test a gadget, and how to track down noise from the mains |
+| [The ghost test](docs/GHOST-TEST.md) | How it tells real signals from made-up ones, and what helps against those |
 | [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
 | [The front panel](docs/FRONT-PANEL.md) | What you can click, and what works by hand only |
 | [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't |
@@ -231,6 +249,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Waterfall with recording (1.3)
 - [x] The front panel on your screen (1.4)
 - [x] Survey and saved settings (1.5)
+- [x] Noise finder and ghost test (1.6)
 - [ ] An event log for the waterfall: what appeared, when, and for how long
 - [ ] Filter check with plain-language results, then cables and amplifiers
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
@@ -266,6 +285,9 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/guard.rs` | Input protection rules |
 | `src/history.rs` | The waterfall's memory and recordings |
 | `src/survey.rs` | The survey |
+| `src/ghosts.rs` | The ghost test |
+| `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |
+| `src/measure.rs` | What these measurements share, such as putting your settings back |
 | `src/saved.rs` | Saved settings |
 | `src/store.rs` | Folders with files that people name |
 | `src/console.rs` | Traffic log for the terminal |

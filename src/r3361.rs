@@ -785,11 +785,11 @@ impl R3361 {
     /// One sweep around another frequency, as fast as the analyzer can: 0.5 s and the sweep time itself. It must be in
     /// single sweep already. Measured: with the start of the sweep in the same line, every point is right from the first
     /// sweep on. None if the sweep didn't end, or when `cancelled()`.
-    pub fn sweep_at(&mut self, center: f64, cancelled: impl Fn() -> bool) -> Res<Option<Vec<u16>>> {
+    pub fn sweep_with(&mut self, code: &str, cancelled: impl Fn() -> bool) -> Res<Option<Vec<u16>>> {
         self.last_status = 0;
         self.cmd("S2")?;
         self.status()?;
-        self.cmd(&format!("CF{} SR", freq_code(center)))?;
+        self.cmd(format!("{code} SR").trim_start())?;
         if !self.sweep_ends(self.sweep, 10, cancelled)? {
             return Ok(None);
         }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0
+
+- **Ghost test** (press **G**): which signals are real, and which does the analyzer make up because something strong overloads it? It measures with and without 10 dB more attenuation, and marks each signal in the plot. That takes a few seconds
+- **Noise finder** (press **I**): which gadget makes the radio noise? It measures with the gadget on, off and on again, and shows where that makes a difference, and how much
+- **Mains test,** in the noise finder: does the noise come from something that runs on mains power? If so, you can watch it live while you unplug one thing after the other
+- Names over the peaks make room for markers
+
+Fixed:
+
+- **False alarm of the input protection:** with a wide span and a narrow RBW that was set by hand, for example 0 to 500 MHz and 300 kHz, the analyzer's own spike at 0 Hz could pass for a signal that's far too strong
+
 ## 1.5.0
 
 - **Survey** (press **Y**): goes through everything from 0 to 2.6 GHz, or a part of it, in small pieces and joins them into one sharp picture. A single sweep has a point every 3.7 MHz, a survey every 7.5 to 30 kHz. That takes 1½ to 16 minutes. It names the bands, shows which are in use, and compares two surveys: what's new, stronger, weaker or gone

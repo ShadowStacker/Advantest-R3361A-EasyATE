@@ -8,7 +8,7 @@ let T = null;               // last trace {start, stop, ref, dbdiv, ndiv, unit, 
 let running = true;
 let keysOut = false;        // someone is using the analyzer's own keys: they're locked while we talk to it, so keep quiet
 let trouble = "";           // why the analyzer can't be read
-let past = null;            // set while the plot shows a moment of the past or a survey, see waterfall.js and survey.js. S and T are from then
+let past = null;            // set while the plot shows a moment of the past, a survey or a comparison, see waterfall.js, survey.js and checks.js. S and T are from then
 const polling = () => running && !keysOut, live = () => polling() && !past;
 const nowS = () => past?.S ?? S;   // the settings now, even while the plot shows the past
 const maxHz = () => /D$/.test(nowS().model || "") ? 3.6e9 : 2.6e9;
@@ -37,6 +37,7 @@ function fmtL(v, unit = "dBm", digits = 1) { const t = v.toFixed(digits); return
 // a real minus sign instead of a hyphen, and none for −0.00
 const minus = s => String(s).replace(/(^|[\s(])-(?=0+(\.0+)?(?![\d.]))/g, "$1").replace(/(^|[\s(])-(?=\d)/g, "$1−");
 const plus = v => (v > 0 ? "+" : "") + minus(v);
+const sentence = s => s[0].toUpperCase() + minus(s).slice(1);
 // "2.4G", "50 ms", "−10". 98,5 is 98.5, and 1,300 is 1300. `name`: the setting it's for.
 function parseNum(str, kind, name) {
   const m = String(str).trim().replace("−", "-").replace(/^(-?\d+),(\d\d?)(?!\d)/, "$1.$2").replace(/,/g, "").match(/^(-?[\d.]+)\s*([a-zµ ]*)$/i);
@@ -63,7 +64,7 @@ async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
     .catch(() => { throw new Error("EasyATE isn't running. Start it again, then this page carries on by itself."); });
   const j = await r.json();
-  if (j.error) { const text = minus(j.error); throw new Error(text[0].toUpperCase() + text.slice(1)); }
+  if (j.error) throw new Error(sentence(j.error));
   return j;
 }
 let refreshing = null;
@@ -82,17 +83,17 @@ async function readSettings() {
   } catch (e) { $("conn").textContent = "not connected"; $("conn").className = "bad"; log(e.message, true); }
 }
 async function set(name, value) {
-  if (surveying()) return;
+  if (atWork()) return;
   try {
-    leavePast(); if (S.explore?.listening && ["span", "start", "stop"].includes(name)) await stopListen();
+    leavePast(); if (["span", "start", "stop"].includes(name)) { if (S.explore?.listening) await stopListen(); await stopWatch(); }
     const r = await api("/api/set", { name, value });
     if (r.busy) return log(r.busy, true);
     log(`${LABEL[name] || name} → ${typeof value === "number" && SHOW[name] ? SHOW[name](value) : value}`); resetHold(); await refreshSettings();
   } catch (e) { log(e.message, true); await refreshSettings(); }
 }
 async function act(name, arg) {
-  if (surveying()) return;
-  leavePast();
+  if (atWork()) return;
+  leavePast(); if (name === "view" || name === "linear") await stopWatch();
   try {
     const r = await api("/api/action", { name, arg });
     if (r.busy) { log(r.busy, true); return; }
@@ -144,10 +145,10 @@ function stepSetting(name, d) {
 // Send a typed or stepped value. There's nothing to see below 0 Hz or above the top, so a range that would reach there
 // is made to fit: a new center makes the span smaller, a new span moves the center.
 function apply(name, v) {
-  if (past?.survey && name === "ref") return scaleSurvey({ ref: v });
-  const inside = past?.survey && ["center", "span", "start", "stop"].includes(name);   // that only moves the picture
-  if (!inside) { if (surveying()) return fill(); leavePast(); }
-  const top = maxHz(), { center, span, start, stop } = S;
+  if (picture() && name === "ref") return scalePicture({ ref: v });
+  const inside = picture() && ["center", "span", "start", "stop"].includes(name);   // that only moves the picture
+  if (!inside) { if (atWork()) return fill(); leavePast(); }
+  const top = maxHz(), { start, stop, center = (start + stop) / 2, span = stop - start } = inside ? range() : S;
   let c = center, s = span;
   if (name === "center" && v > 0 && v < top) { c = v; s = Math.min(span, 2 * v, 2 * (top - v)); }
   else if (name === "span" && v > 0) { s = Math.min(v, top); c = clamp(center, s / 2, top - s / 2); }
@@ -175,8 +176,8 @@ $("strip").addEventListener("focusin", e => { if (e.target.dataset.kind) { e.tar
 $("strip").addEventListener("focusout", () => { fill(); showHint(); });
 document.querySelectorAll("#strip input").forEach(i => { i.autocomplete = "off"; i.spellcheck = false; });
 document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => set(b.dataset.set, b.dataset.val));
-$("dbdiv").onchange = () => { const v = parseFloat($("dbdiv").value); if (past?.survey) scaleSurvey({ dbdiv: v }); else set("dbdiv", v); };
-const fullSpan = () => past?.survey ? goTo(0, maxHz()) : set("span", "full");
+$("dbdiv").onchange = () => { const v = parseFloat($("dbdiv").value); if (picture()) scalePicture({ dbdiv: v }); else set("dbdiv", v); };
+const fullSpan = () => picture() ? goTo(0, maxHz()) : set("span", "full");
 $("detector").onchange = () => act("detector", $("detector").value);
 const generator = () => act("tg", !S.tg_on);
 $("tgbtn").onclick = generator;
@@ -193,7 +194,7 @@ function setRunning(on) {
 }
 async function toggleRun() { if (past) return backToLive(); setRunning(!running); if (running) { log(""); await act("continuous"); sendView(); } }
 async function singleSweep() {
-  if (surveying()) return;
+  if (atWork()) return;
   leavePast(); setRunning(false); log("Single sweep…"); await sendView(true);
   const r = await act("single"); await grab(); log(r?.done ? "Single sweep done." : "The sweep didn't finish in time.", !r?.done);
 }
