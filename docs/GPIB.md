@@ -25,7 +25,7 @@ Measured on the development unit, on Linux:
 | A live picture | 240 ms, so 4 a second: the trace, a few questions, and time for a new sweep |
 | A live picture with [Turbo](TURBO.md) | 86 ms, and 24 ms of that for the trace. With 30 ms sweeps, 65 ms |
 
-- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers-how-it-works), the analyzer reaches about 60 kB/s.
+- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers), the analyzer reaches about 60 kB/s.
 - **The baud rate makes no difference.** The times are the same from 9,600 to 3,000,000 baud. The adapter only looks like a serial port: it's a USB device, and its chip ignores that number.
 - **What does help:** ask before you set something, because a question is 10 to 100 times faster. And leave the analyzer alone between two traces, see below.
 

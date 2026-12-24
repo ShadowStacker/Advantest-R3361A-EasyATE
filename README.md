@@ -4,6 +4,7 @@
 
 <p align="center"><b>Your 1990s spectrum analyzer, in the browser.</b><br>
 Live picture, waterfall, radio, lessons and guided calibration, in one small program for Windows and Linux.<br>
+And with <a href="#-turbo"><b>Turbo</b></a>, the analyzer sends its picture two to three times as fast as Advantest made it.<br>
 No installer, no internet, no account.</p>
 
 <p align="center">
@@ -16,6 +17,7 @@ No installer, no internet, no account.</p>
 
 <p align="center">
 <a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+<a href="#-turbo"><b>⚡ Turbo</b></a> &nbsp;·&nbsp;
 <a href="#get-started">Get started</a> &nbsp;·&nbsp;
 <a href="#what-can-i-do-with-it">What can I do with it?</a> &nbsp;·&nbsp;
 <a href="#guides">Guides</a> &nbsp;·&nbsp;
@@ -25,7 +27,40 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.10.0:** [Turbo](docs/TURBO.md). One click, and every sweep of the analyzer arrives on the page: up to 16 a second instead of 4. Its own keys and knob work meanwhile. See [all changes](CHANGELOG.md).
+> **New in 1.10.0:** Turbo, right below. And the tools are tabs at the top of the window now. See [all changes](CHANGELOG.md).
+
+## ⚡ Turbo
+
+**Up to 16 sweeps a second instead of 4. No soldering, no new parts, nothing permanent.**
+
+![Two pictures side by side, of the same 10 seconds with short radio packets. Without Turbo, 3.8 sweeps a second catch 14 of 23 packets. With Turbo, 8.6 sweeps a second catch 20 of them](docs/images/turbo-race.webp)
+
+By itself, the R3361A sends a computer about four sweeps a second, and whatever happens in between is lost. We wanted to know why, so we read its firmware. The answer: its processor isn't too slow, it's busy with the wrong things. So EasyATE lends it a program of its own. It's just 1.7 KB, goes over the same old GPIB cable in three seconds, and is gone when you switch it off.
+
+![Sweeps that reach the PC each second, normal and with Turbo: full span 4.1 and 11.7, with 30 ms sweeps 4.4 and 15.5, 1 GHz 4.0 and 11.7, 100 MHz 3.9 and 9.7, 20 MHz 3.9 and 10.8, 5 MHz 3.1 and 6.5, 1 MHz 3.5 and 8.6](docs/images/turbo-speed.svg)
+
+### How we found it
+
+1. **It wasn't the cable.** From 9,600 to 3,000,000 baud, nothing changed. The adapter can pass on 450 kB a second, and the analyzer sent 24 kB.
+2. **So we looked inside.** With memory commands that aren't in the manual, [found by macafeeje](https://www.eevblog.com/forum/testgear/previously-undocumented-gpib-readwrite-commands-for-advantest-r3361-r3261/), EasyATE copied all 512 KB of the firmware over the GPIB cable. Then we took it apart, 3,010 routines.
+3. **There it was.** For each trace, the firmware does 701 slow divisions and sends every byte the long way round. That takes 122 ms, and the analyzer doesn't sweep meanwhile.
+4. **There was a way in, too.** The same commands can write to working memory, and that's where the firmware looks up which routine answers next. So it can be sent to a program of ours.
+5. **We didn't dare to try that on the real one.** A program that goes astray could damage the factory's calibration. So we built a second R3361A first: a simulation that runs the real firmware, instruction by instruction.
+6. **Then came the big moment.** Our first program inside the real analyzer was 14 bytes long, and all it could say was "HI". It did. A few steps later, 4 sweeps a second had become 12.
+
+### How it works
+
+![Half a second inside the analyzer. Normally, it doesn't sweep while it answers, and 2 sweeps reach the PC. With Turbo, it answers and draws during the next sweep, and 6 sweeps reach the PC](docs/images/turbo-inside.svg)
+
+The sweep hardware writes its values into memory all by itself, so the processor is free while a sweep runs. The firmware uses that time only for its own screen. Turbo uses it for your computer, too: it starts the next sweep at once, and sends the last one meanwhile. So in full span, the analyzer looks at the signals for more than half of the time, instead of a fifth.
+
+For the keys, the knob, the markers and everything else, Turbo calls Advantest's own routines. That's why the analyzer still behaves the way you know it.
+
+The firmware, the calibration and your saved settings are never written to. EasyATE also wants a backup of the calibration first, and it checks that it knows your firmware: Turbo needs version F00 from 1994.
+
+It's brand new. So far, it has run in one real analyzer, and not for hours at a time yet. If you try it, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).
+
+**[The whole story](docs/TURBO.md#how-we-found-it)** · [Is it safe?](docs/TURBO.md#is-that-safe-for-the-analyzer) · [How it's tested](docs/TURBO.md#how-well-is-it-tested) · [The program, with comments](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/helper/turbo.s)
 
 ## What can I do with it?
 

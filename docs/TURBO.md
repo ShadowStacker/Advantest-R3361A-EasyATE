@@ -4,7 +4,11 @@
 
 The analyzer sweeps up to 11 times a second, but the live picture normally shows only 4 of them. Reading a trace over the cable takes that long, and the analyzer doesn't sweep meanwhile.
 
-With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys and knob work while the picture runs.
+With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys and knob work while the picture runs. It's a program of 1.7 KB that EasyATE lends the analyzer, and that's gone when you switch it off.
+
+![Two pictures side by side, of the same 10 seconds with short radio packets. Without Turbo, 3.8 sweeps a second catch 14 of 23 packets. With Turbo, 8.6 sweeps a second catch 20 of them](images/turbo-race.webp)
+
+[What you gain](#what-you-gain) · [Switching it on](#switching-it-on) · [Is that safe?](#is-that-safe-for-the-analyzer) · [How we found it](#how-we-found-it) · [How it works](#how-it-works) · [For programmers](#for-programmers)
 
 ## What you gain
 
@@ -84,7 +88,42 @@ Turbo is the only part of EasyATE that runs a program of its own inside the anal
 - **EasyATE itself ran on that simulation, too:** half an hour of random changes (14,273 pictures, 134 comparisons of the page with the analyzer), 90 rounds of changes made only with the analyzer's keys (9,499 pictures, 90 comparisons), and 450 single key presses at the pace of a person. There was no error, no difference, and no key got lost. With the front panel open on the page, 5 of 64 steps of the knob did.
 - **Not tried yet on the real one:** hours at a time. If you try it, tell us how it went.
 
-## For programmers: how it works
+## How we found it
+
+It began with a simple question: can the connection between the analyzer and the computer be any faster? The live picture showed 4 sweeps a second, and the analyzer makes 11.
+
+**It wasn't the cable.** We set the adapter to everything from 9,600 to 3,000,000 baud, and nothing changed. By itself, the adapter passes on 450 kB a second, and the analyzer sent 24 kB. A single trace took it 122 ms: 64 until the first byte, then 41 µs for each of the 1,403. So the analyzer was the slow one. But why?
+
+**New hardware?** Its processor is a 68000 at 8 MHz, like the one in the first Macintosh. We thought about a modern microcontroller in its place, or an FPGA beside it that listens in on its memory. Both are a lot of soldering. So first, we wanted to know what the old one is so busy with.
+
+**Reading its mind.** The firmware has commands for looking into its memory that aren't in the manual. macafeeje found them and [wrote about them on the EEVblog forum](https://www.eevblog.com/forum/testgear/previously-undocumented-gpib-readwrite-commands-for-advantest-r3361-r3261/). With these, EasyATE copied the whole firmware over the GPIB cable, 512 KB in 18 minutes, without opening the case. You can do that, too, it's part of the [backups](BACKUPS.md). Then we took it apart, 3,010 routines, and followed a sweep on its way from the detector to the cable.
+
+**Busy with the wrong things.** For each of the 701 points, the firmware works out the level with a general division that can do any numbers, and takes its time: 62 ms for one trace. Then a routine that's made for every kind of answer sends it byte by byte, with 334 clock cycles for each. Everything else stands still meanwhile, and so does the sweep. And there's only one sweep for each time that the analyzer redraws its own screen, which takes 91 ms.
+
+**A way in.** The same commands can write to memory. And when the computer asks for something, the firmware looks up in its working memory which routine has the answer. So we can put a program of our own into a corner that the analyzer never uses, change that one address, and the next question runs it. No soldering, no new chips. And after switching off and on, everything is as Advantest made it.
+
+**A second analyzer, made of software.** There was a catch. The factory's calibration is in a memory without write protection, and a program that goes astray could damage it. So we didn't dare to try it on the real one. We built a simulated R3361A first. It runs the real firmware, instruction by instruction, with the sweep, the keys, the screen and the GPIB adapter around it. Two of them ran side by side, one with our program and one without. Both got the same commands, keys and turns of the knob, thousands of them, and then we compared everything. [That's still how each version is tested](#how-well-is-it-tested).
+
+**"HI".** The first program in the real analyzer was 14 bytes long, and all it could do was to answer "HI". It did. The second one had 112 bytes and read a trace in 23 ms instead of 122, with all 701 points the same. Then came the whole thing, and 4 sweeps a second became 12.
+
+**Two surprises** were left, because the simulation didn't know about them:
+
+- The sweep hardware waits 25 ms before each sweep. The firmware is too slow for that to ever show. Without that pause, it would be 16 sweeps a second in full span instead of 12.
+- With Turbo on, the analyzer's own keys and its knob were dead. Every answer locks them, and now there was one answer after the other. So EasyATE gives them back right behind each picture. You can see that on the REMOTE lamp: it glimmers.
+
+The simulation knows both by now.
+
+## How it works
+
+![Half a second inside the analyzer. Normally, it doesn't sweep while it answers, and 2 sweeps reach the PC. With Turbo, it answers and draws during the next sweep, and 6 sweeps reach the PC](images/turbo-inside.svg)
+
+*From the simulation, in full span.*
+
+**Normally,** one thing waits for the other. The computer asks for the trace, and the analyzer works out the levels and sends them. It answers a few more questions, begins to redraw its screen, and only then starts the next sweep. That goes round four times a second, and with a sweep of 50 ms, the analyzer looks at the signals for a fifth of the time.
+
+**With Turbo,** the next sweep starts as soon as one is over. That's possible because the sweep hardware writes its values into memory all by itself, and the processor is free meanwhile. It uses that time to send the last sweep, with a short calculation instead of the long one, and to draw the screen. So the analyzer looks at the signals for more than half of the time. For everything else, such as the keys, the knob, the markers and the calibration, it calls Advantest's own routines. That's why the analyzer still behaves the way you know it.
+
+## For programmers
 
 The program is in [`helper/turbo.s`](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/helper/turbo.s), with comments. It contains nothing of Advantest's, only addresses in the firmware.
 

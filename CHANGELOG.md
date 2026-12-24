@@ -2,7 +2,15 @@
 
 ## 1.10.0
 
-- **Turbo** (press **Q**): every sweep of the analyzer arrives on the page. That's two to three times as many as before: 11.7 a second in full span, and up to 16 with a sweep time of 30 ms. The analyzer's own keys and knob work meanwhile, and the levels come in finer steps. EasyATE loads a small program into working memory that the analyzer doesn't use, after checking that it knows this firmware and that the memory is free. It's off until you switch it on, and gone when the analyzer is switched off. It needs firmware F00 from 1994. More in the [guide](docs/TURBO.md)
+**⚡ Turbo: up to 16 sweeps a second instead of 4.** The R3361A's processor isn't too slow, it's busy with the wrong things. We found that out by reading its firmware. Now EasyATE lends the analyzer a program of its own, 1.7 KB small, over the GPIB cable. [How we found it, and how it works](docs/TURBO.md#how-we-found-it)
+
+- **Every sweep arrives on the page.** That's two to three times as many as before: 11.7 a second in full span instead of 4.1, and 15.5 instead of 4.4 with a sweep time of 30 ms. So short signals show up more often in the waterfall and the band watch
+- **The analyzer's own keys and knob work** while the picture runs, and the levels come in finer steps
+- **Nothing stays in the analyzer.** The program goes into working memory that the analyzer doesn't use, after EasyATE has checked that it knows this firmware and that the memory is free. The firmware, the calibration and your saved settings aren't touched
+- **To switch it on,** click Turbo at the top right, or press **Q**. It needs firmware F00 from 1994. More in the [guide](docs/TURBO.md)
+
+Also new:
+
 - **Tabs at the top:** Explore, Survey, Band watch and the other tools have moved from the right edge of the window to a row below the menus, and their names no longer stand sideways
 - The waterfall keeps the last 30,000 sweeps instead of 10,000. That's about two hours, or 40 minutes with Turbo
 - The terminal says so if the analyzer doesn't know a question. Before, it showed the answer to the last one, because that's what the analyzer sends then
