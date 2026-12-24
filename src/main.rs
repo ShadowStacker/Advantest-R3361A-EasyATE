@@ -132,7 +132,7 @@ fn command(o: &Opts, words: &[&str]) -> Res<()> {
         ["trace", file] => trace(&mut sa, file, o.single),
         ["peak"] => sa.peak().map(|(f, l)| println!("{:.6} MHz  {l:.2}", f / 1e6)),
         ["cmd", text] => sa.cmd(text),
-        ["ask", text] => sa.ask(text).map(|r| println!("{r}")),
+        ["ask", text] => sa.ask_typed(text).map(|r| println!("{r}")),
         [what @ ("eeprom-backup" | "firmware-backup"), file] => {
             let sa = Mutex::new(sa);
             let r = backup(&sa, if *what == "eeprom-backup" { Chips::Eeprom } else { Chips::Firmware }, file);
@@ -205,6 +205,9 @@ fn serve(o: Opts) -> Res<()> {
     let mut sa = connect(&o)?;
     let model = sa.model()?;
     println!("Connected: {model} at GPIB {} via {}", o.addr, sa.port_name());
+    if sa.turbo_left_over() == Ok(true) {
+        println!("Turbo was still running from last time. It's off now.");
+    }
     sa.local()?;
     let app = server::App::new(sa, model, folders);
 

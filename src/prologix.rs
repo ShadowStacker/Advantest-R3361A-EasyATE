@@ -20,6 +20,11 @@ pub trait Bus: Send {
     }
     /// Read `n` bytes of data and the line feed after them.
     fn read_raw(&mut self, n: usize) -> Res<Vec<u8>>;
+    /// Read an answer without asking for it. `done` tells from what has come so far whether that's all. Reading locks the front
+    /// panel, too, so with `release`, it's handed back as fast as possible.
+    fn read_answer(&mut self, _done: &dyn Fn(&[u8]) -> bool, _release: bool) -> Res<Vec<u8>> {
+        Err("this isn't possible with this adapter".into())
+    }
     fn spoll(&mut self) -> Res<Option<u8>>;
     fn local(&mut self) -> Res<()>;
     fn name(&self) -> String;
@@ -286,10 +291,17 @@ impl Bus for Prologix {
     }
 
     fn read_raw(&mut self, n: usize) -> Res<Vec<u8>> {
+        // wait for the line feed as well, or it could pass for the reply to the next question
+        self.read_answer(&|b| b.len() > n, false)
+    }
+
+    fn read_answer(&mut self, done: &dyn Fn(&[u8]) -> bool, release: bool) -> Res<Vec<u8>> {
         self.drain()?;
         self.send(b"++read eoi")?;
-        // wait for the line feed as well, or it could pass for the reply to the next question
-        self.receive(|b| b.len() > n)
+        if release {
+            self.send(b"++loc")?; // as above
+        }
+        self.receive(done)
     }
 
     fn spoll(&mut self) -> Res<Option<u8>> {

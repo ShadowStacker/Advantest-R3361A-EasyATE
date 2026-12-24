@@ -110,7 +110,7 @@ impl Limits<'_> {
             if (self.cancelled)() {
                 return Err(Stop::Asked);
             }
-            std::thread::sleep(sa.patience());
+            std::thread::sleep(sa.patience("A"));
             let look = sa.look("A")?;
             if look.whole && start.elapsed() > Duration::from_millis(700) {
                 traces.push(look.counts);

@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+mod turbo;
+
 pub const POINTS: usize = 701;
 /// Trace count of the top graticule line (= reference level). 400 counts always span the screen height.
 pub const TOP: f64 = 400.0;
@@ -244,9 +246,20 @@ pub struct Scale {
 }
 
 impl Scale {
+    pub fn level(&self, count: f64) -> f64 {
+        self.reference + (count - TOP) * (self.dbdiv.unwrap_or(10.0) * self.ndiv / TOP)
+    }
+
+    /// The same, but for the digits that the analyzer leaves out in its answers.
+    fn alike(&self, other: &Self) -> bool {
+        let hz = 0.004 * (self.stop - self.start).max(1e-6 * self.start).max(1.0);
+        let level = if self.unit == "V" { 0.002 * self.reference } else { 0.06 };
+        (self.start - other.start).abs() <= hz && (self.stop - other.stop).abs() <= hz && (self.reference - other.reference).abs() <= level
+            && (self.dbdiv, self.ndiv, self.unit) == (other.dbdiv, other.ndiv, other.unit)
+    }
+
     pub fn levels(&self, counts: &[u16]) -> Vec<f64> {
-        let k = self.dbdiv.unwrap_or(10.0) * self.ndiv / TOP;
-        counts.iter().map(|&c| self.reference + (f64::from(c) - TOP) * k).collect()
+        counts.iter().map(|&c| self.level(f64::from(c))).collect()
     }
 
     pub fn freqs(&self) -> Vec<f64> {
@@ -265,17 +278,37 @@ pub struct Details {
     pub detector: &'static str,
 }
 
+impl Details {
+    /// The same, but for the digits that the analyzer leaves out in its answers.
+    fn alike(&self, other: &Self) -> bool {
+        let same = |a: f64, b: f64| (a - b).abs() <= 0.01 * a.abs();
+        same(self.rbw, other.rbw) && same(self.vbw, other.vbw) && same(self.sweep, other.sweep) && same(self.att, other.att) && self.detector == other.detector
+    }
+}
+
 /// One look at the screen.
 pub struct Look {
     pub scale: Scale,
     pub counts: Vec<u16>,
+    /// The same more exactly. Only Turbo knows that.
+    fine: Option<Vec<f64>>,
+    /// If they came with the trace.
+    pub details: Option<Details>,
     /// False while the trace may still hold points from before the last change.
     pub fresh: bool,
     /// There was time for a whole sweep since the last look that was both this and fresh. With a slow
     /// sweep, most looks show the same one, a little further on.
     pub whole: bool,
-    /// The analyzer has reported the end of this sweep. That's only so after `single_sweep`.
+    /// It's certain that this is a sweep of its own, even if it looks like the last one: after `single_sweep`, and with Turbo.
     pub done: bool,
+}
+
+impl Look {
+    pub fn levels(&self) -> Vec<f64> {
+        // the smallest step is 0.0003 dB, at 0.1 dB per division
+        let short = |l: f64| (l * 1e4).round() / 1e4;
+        self.fine.as_ref().map_or_else(|| self.scale.levels(&self.counts), |f| f.iter().map(|c| short(self.scale.level(*c))).collect())
+    }
 }
 
 /// How long the analyzer must be left alone until every point of the trace is right, from its first answer
@@ -335,6 +368,15 @@ pub struct R3361 {
     /// Everything sent and received, labelled with `source`.
     pub console: Arc<Console>,
     pub source: Source,
+    /// Leave it out there for now.
+    unseen: bool,
+    /// An answer that means it didn't know the question.
+    stale: Option<String>,
+    /// Its keys are to work whenever nothing else is going on.
+    pub frees_keys: bool,
+    /// They're locked, because something was sent or read since they were freed last.
+    locked: bool,
+    turbo: turbo::Turbo,
 }
 
 fn ms(n: u64) {
@@ -355,7 +397,7 @@ impl R3361 {
         let now = Instant::now();
         let mut sa = Self {
             bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
-            tells: None, last_status: 0, console: Arc::default(), source: Source::App,
+            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, frees_keys: false, locked: false, turbo: turbo::Turbo::default(),
         };
         sa.init_replies()?;
         Ok(sa)
@@ -396,6 +438,7 @@ impl R3361 {
     }
 
     fn send(&mut self, s: &str, check: impl FnOnce(&str) -> Res<()>) -> Res<()> {
+        self.turbo.settings_change();
         let harmless = harmless(s);
         if !harmless && self.scale.take().is_some() {
             self.waiting_since = Instant::now();
@@ -420,15 +463,36 @@ impl R3361 {
         if let Some(rest) = &mut self.settling {
             *rest += idle;
         }
+        self.locked |= tx != "++loc";
+        if !["++read eoi", "++loc"].contains(&tx) {
+            self.turbo.interrupted();
+        }
         let res = io(self);
         self.idle_since = Instant::now();
-        let rx = res.as_ref().map(show).map_err(String::as_str);
-        self.console.log(self.source, tx, rx, t.elapsed());
+        if !self.unseen {
+            let rx = res.as_ref().map(show).map_err(String::as_str);
+            self.console.log(self.source, tx, rx, t.elapsed());
+        }
         res
     }
 
     pub fn ask(&mut self, s: &str) -> Res<String> {
         self.ask_showing(s, Clone::clone)
+    }
+
+    /// A question that someone typed. One that the analyzer doesn't know gets its last answer again. So it's asked something else
+    /// first, with an answer that nothing else has: how its firmware begins.
+    pub fn ask_typed(&mut self, s: &str) -> Res<String> {
+        if s.contains('$') {
+            return self.ask(s);
+        }
+        self.unseen = true;
+        let before = self.ask("$RMLH0");
+        self.unseen = false;
+        self.stale = before.ok().filter(|a| a.len() == 8);
+        let answer = self.ask(s);
+        self.stale = None;
+        answer
     }
 
     /// `show`: what the terminal says about the answer.
@@ -447,7 +511,11 @@ impl R3361 {
             check_safe(s)?;
             check_no_list(s)?; // the analyzer carries out what it can't answer: SM? does the same as SM
             sa.bus.addr(sa.addr)?;
-            sa.bus.query(s)
+            let answer = sa.bus.query(s)?;
+            if sa.stale.as_ref().is_some_and(|old| old == answer.trim()) {
+                return Err("the analyzer doesn't know this question".into());
+            }
+            Ok(answer)
         }, |a| Some(show(&a.trim().to_string())));
         if std::mem::take(&mut self.busy) {
             self.settling = Some(Duration::ZERO);
@@ -468,10 +536,16 @@ impl R3361 {
     }
 
     pub fn local(&mut self) -> Res<()> {
+        self.locked = false;
         self.logged("++loc", |sa| {
             sa.bus.addr(sa.addr)?;
             sa.bus.local()
         }, |()| None)
+    }
+
+    /// The same if they're locked and `frees_keys` is set.
+    pub fn free_keys(&mut self) -> Res<()> {
+        if self.frees_keys && self.locked { self.local() } else { Ok(()) }
     }
 
     /// Serial poll. Reading the status byte clears it.
@@ -514,9 +588,9 @@ impl R3361 {
         let model = self.model()?;
         self.details = None;
         let (details, unit) = (self.details()?, self.unit()?);
-        Ok(Settings {
+        let mut s = Settings {
             sweep: details.sweep,
-            generator: if model.starts_with("R3361") { Some(self.generator(unit)?) } else { None },
+            generator: None,
             model,
             center: self.num("CF?")?,
             span: self.num("SP?")?,
@@ -530,14 +604,26 @@ impl R3361 {
             rbw: details.rbw,
             vbw: details.vbw,
             att: details.att,
-            rbw_auto: self.flag("BA?")?,
-            vbw_auto: self.flag("VA?")?,
-            sweep_auto: self.flag("AS?")?,
-            att_auto: self.flag("AA?")?,
+            rbw_auto: false,
+            vbw_auto: false,
+            sweep_auto: false,
+            att_auto: false,
             detector: details.detector,
             trigger: self.trigger()?,
-            cal: self.flag("CL?")?,
-        })
+            cal: false,
+        };
+        self.switches(&mut s)?;
+        Ok(s)
+    }
+
+    /// Those that don't come with Turbo's pictures.
+    fn switches(&mut self, s: &mut Settings) -> Res<()> {
+        if s.model.starts_with("R3361") {
+            s.generator = Some(self.generator(s.unit)?);
+        }
+        (s.rbw_auto, s.vbw_auto, s.sweep_auto, s.att_auto) = (self.flag("BA?")?, self.flag("VA?")?, self.flag("AS?")?, self.flag("AA?")?);
+        s.cal = self.flag("CL?")?;
+        Ok(())
     }
 
     /// One setting by the name it has in `Settings`, or `marker`: its frequency, 0 if it's off.
@@ -818,7 +904,10 @@ impl R3361 {
 
     /// How much longer to leave the analyzer alone before the next `look`: after a change until the trace
     /// is right, otherwise for one sweep. With slow sweeps not quite as long, to show their progress.
-    pub fn patience(&mut self) -> Duration {
+    pub fn patience(&mut self, which: &str) -> Duration {
+        if let Some(breath) = self.breath().filter(|_| which == "A") {
+            return breath;
+        }
         let settles = self.settles_in();
         let (wait, at_most) = if self.settling.is_some() { (settles, 1.5) } else {
             // a slow sweep is read in parts of about 0.5 s, the last one just as it ends
@@ -851,6 +940,11 @@ impl R3361 {
 
     /// Read a trace with its scale while the analyzer keeps sweeping, for the live view.
     pub fn look(&mut self, which: &str) -> Res<Look> {
+        if which == "A" {
+            if let Some(look) = self.fast_look()? {
+                return Ok(look);
+            }
+        }
         let scale = self.scale()?;
         if self.scale.as_ref().is_some_and(|last| *last != scale) {
             (self.settling, self.details) = (Some(Duration::ZERO), None); // changed with the analyzer's own keys
@@ -869,7 +963,10 @@ impl R3361 {
         if fresh && whole && which == "A" {
             self.swept = Duration::ZERO;
         }
-        Ok(Look { scale, counts, fresh, whole, done })
+        if fresh {
+            self.turbo.settled_without();
+        }
+        Ok(Look { scale, counts, fine: None, details: None, fresh, whole, done })
     }
 
     /// Wait for a trace that's entirely from the present settings, while the analyzer keeps sweeping.
@@ -936,7 +1033,10 @@ impl R3361 {
     // --- memory (read only) ---
     pub fn read_long(&mut self, addr: u32) -> Res<u32> {
         let r = self.ask(&format!("$RMLH{addr:X}"))?;
-        if r.is_empty() || r.len() > 8 || !r.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if r.is_empty() {
+            return Err("no reply from the analyzer when asked about its memory".into());
+        }
+        if r.len() > 8 || !r.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(format!("bad memory read reply at 0x{addr:06X}: {r:?}"));
         }
         u32::from_str_radix(&r, 16).map_err(|e| e.to_string())
@@ -1025,6 +1125,34 @@ mod tests {
         sa.trace_counts("A").unwrap();
         assert_eq!(sent(), "TBA? DL4 HD0 TBA?");
         assert!(sa.settling.is_some()); // its settings are new, so the picture isn't to be trusted yet
+    }
+
+    /// Repeats its last answer when it doesn't know a question.
+    struct Repeats(String);
+
+    impl Bus for Repeats {
+        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
+        fn local(&mut self) -> Res<()> { Ok(()) }
+        fn name(&self) -> String { "sim".into() }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(None) }
+        fn write(&mut self, _: &str) -> Res<()> { Ok(()) }
+        fn query(&mut self, q: &str) -> Res<String> {
+            self.0 = match q { "$RMLH0" => "00ABCDEF".into(), "CF?" => "000000030.00E+6".into(), _ => return Ok(self.0.clone()) };
+            Ok(self.0.clone())
+        }
+        fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> { Ok(vec![]) }
+    }
+
+    #[test]
+    fn an_old_answer_is_no_answer() {
+        let mut sa = R3361::new(Box::new(Repeats(String::new())), 8).unwrap();
+        assert_eq!(sa.ask_typed("CF?").unwrap(), "000000030.00E+6");
+        assert!(sa.ask_typed("HELLO?").unwrap_err().contains("know"));
+        assert_eq!((sa.ask_typed("$RMLH0").unwrap(), sa.ask_typed("CF?").unwrap()), ("00ABCDEF".into(), "000000030.00E+6".into()));
+        // the terminal shows the questions that were typed, and what's wrong with one of them
+        let log = sa.console.since(0, true)["entries"].as_array().unwrap()[2..].to_vec();
+        assert_eq!(log.iter().map(|l| l["tx"].as_str().unwrap()).collect::<Vec<_>>(), ["CF?", "HELLO?", "$RMLH0", "CF?"]);
+        assert!(log[1]["err"].as_str().unwrap().contains("know") && log[1]["rx"].is_null());
     }
 
     /// Always gives the same answers, and notes what it's told.

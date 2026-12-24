@@ -4,7 +4,7 @@
 
 Chargers, LED lamps, screens, solar inverters: many gadgets make radio noise that covers weak signals. The **noise finder** (press **I**) finds out which ones do, how much, and where.
 
-![The noise finder's result for a desk lamp: up to 26 dB more noise in 3 ranges, marked with stripes in the plot](images/noise-finder.jpg)
+![The noise finder's result for a desk lamp: up to 27 dB more noise in 3 ranges, marked with stripes in the plot](images/noise-finder.jpg)
 
 *All pictures on this page come from a simulated analyzer with invented signals.*
 
@@ -30,13 +30,13 @@ Often you don't know where to begin. Then click **Test for mains noise**.
 
 Many kinds of noise go up and down with the mains voltage, mostly 120 times a second where that has 60 Hz, and 100 times where it has 50 Hz. That's typical of sparks on power lines, dimmers and simple power supplies. The analyzer can start its sweeps in step with the mains, and that way it can tell whether noise does that.
 
-![Mains noise from 2.5 to 63 MHz, and what it looks like during two cycles of the mains](images/mains-noise.jpg)
+![Mains noise from 2.7 to 65 MHz, and what it looks like during two cycles of the mains](images/mains-noise.jpg)
 
 The test looks at 16 places between 2 and 228 MHz where no signal is, and takes about 25 seconds. A yellow bar means that the noise there is in step with the mains.
 
 ### Finding the source
 
-![The noise at 2.5 MHz, live: six humps in three cycles of the mains. The panel beside it says how strong it is now, and whether that has changed](images/mains-live.jpg)
+![The noise at 2.7 MHz, live: six humps in three cycles of the mains. The panel beside it says how strong it is now, and whether that has changed](images/mains-live.jpg)
 
 1. **Click Watch it live.** The plot shows the noise during three cycles of the mains, as humps that stand still.
 2. **Unplug one thing after the other.** When it's the right one, the humps shrink and the level falls. The analyzer's own screen shows them too, so you can also switch off the computer's screen for a moment.

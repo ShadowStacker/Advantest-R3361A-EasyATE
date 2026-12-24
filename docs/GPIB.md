@@ -23,8 +23,9 @@ Measured on the development unit, on Linux:
 | A trace, 1403 bytes | 122 ms: 64 ms until the first byte, then 41 µs for each one |
 | A setting | 50 to 700 ms |
 | A live picture | 240 ms, so 4 a second: the trace, a few questions, and time for a new sweep |
+| A live picture with [Turbo](TURBO.md) | 86 ms, and 24 ms of that for the trace. With 30 ms sweeps, 65 ms |
 
-- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s.
+- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers-how-it-works), the analyzer reaches about 60 kB/s.
 - **The baud rate makes no difference.** The times are the same from 9,600 to 3,000,000 baud. The adapter only looks like a serial port: it's a USB device, and its chip ignores that number.
 - **What does help:** ask before you set something, because a question is 10 to 100 times faster. And leave the analyzer alone between two traces, see below.
 
@@ -32,10 +33,10 @@ Measured on the development unit, on Linux:
 
 - In **full span** (`FS`) the analyzer silently ignores `CF`, `SP`, `FA` and `FB`, and its CENTER FREQ and FREQ SPAN keys do nothing either. Send `LS` (linear span) first; it brings back the center and span from before full span. `SPM?` tells you the mode.
 - Use `ZS` for zero span. `SP0HZ` works too, but the analyzer still calls that mode linear, and `LS` won't lead back.
-- **It doesn't sweep while it answers.** Traces read back to back come 8 times a second, but 99% of their points are old. Leave the analyzer alone for one sweep + 50 ms between readings. At a 50 ms sweep that gives nearly 4 whole new sweeps a second.
+- **It doesn't sweep while it answers,** except with [Turbo](TURBO.md). Traces read back to back come 8 times a second, but 99% of their points are old. Leave the analyzer alone for one sweep + 50 ms between readings. At a 50 ms sweep that gives nearly 4 whole new sweeps a second.
 - **After a change, the trace is wrong for a while,** and a peak search (`PS`) finds what isn't there any more. It still holds points from before, and the first sweep afterwards can have wrong frequencies. On the new scale such points mean nothing: an old LO spike can look like a strong signal. So first ask something: the analyzer answers when it's done with the change (up to 0.3 s, for dB/div 0.7 s). Then either leave it alone for 0.8 s + 2.2 × sweep time, or wait 0.3 s and take a single sweep (`SI`, `S2`, `SR`, then poll for bit 2). Going back from single to continuous sweeps (`FR`) counts as a change, too. Two big jumps within half a second sometimes (2 of 70 tries) brought one more bad sweep about 2 s later.
 - **Setting something takes 50 to 700 ms, even if it's set that way already.** A question takes 4 ms, so ask first. Until the next answer, it's about 80 ms for `FR`, `LI` and the detector, 100 ms for `RE`, `RB`, `SW` and `AT`, 180 ms for `ZS`, 240 to 350 ms for `LS` and 500 ms for dB/div.
-- **The analyzer's keys are locked while it's in REMOTE**, and every command puts it there. `++loc` frees them. Asking for one setting takes a few ms and doesn't disturb a half-typed number, so a program can watch what someone does on the front panel.
+- **The analyzer's keys are locked while it's in REMOTE**, and every command, question and reading puts it there. `++loc` frees them. Asking for one setting takes a few ms and doesn't disturb a half-typed number, so a program can watch what someone does on the front panel.
 - **Never send `SM?`.** It switches on *manual sweep* and sweeps stop finishing. `SN` goes back to normal. The query you want is `SWM?`.
 - **Don't send `RC` (RECALL) or `SHRC` (SAVE) unless you've checked the analyzer's memory.** They open its list of saved settings, and [that can crash it](#when-recall-or-save-crashes-the-analyzer). The adapter hangs with it, and only switching the analyzer off and on helps. Leave out `RF` and `RN` (RECALL, too), because they also write to the EEPROM. EasyATE's terminal refuses them all. On its [front panel](FRONT-PANEL.md#save-and-recall), RECALL and SAVE look at that memory first. DEFINE (`SH` `UR`) and MEM CD (`SH` `4`) open a window, too, and haven't been tried.
 - **`TGL-10DB` also switches the tracking generator on.** To set only the level, send `TGL-10DB TGF`.
@@ -49,12 +50,13 @@ Measured on the development unit, on Linux:
 - "Sweep done" comes a little early. For up to 40 ms afterwards, the trace can still have points of the sweep before.
 - `RB`, `VB`, `SW`, `AT`, `CS` and `MPM` without a number don't change the value, but they end its automatic setting.
 - `NIU` (noise in dBµV/√Hz), `AN0` to `AN2` (antennas) and `CRN` (antenna correction) switch all levels to dBµV, and it stays that way after `NIF`, `AF` and `CRF`. `UB` goes back to dBm.
+- **A question that it doesn't know gets its last answer once more.** To find out, first ask something with an answer that can't be mistaken, such as `$RMLH0`. EasyATE's terminal does that.
 - The analyzer doesn't say so when it ignores a command. For example, `SDM`, `DS`, `M1`, `M3`, `ADJ` and `ADG` need both markers, and in manual sweep `SDM`, `SDW` and `PUN` do nothing.
 - Adjacent channel power (`ADJ`) is measured around the first marker, not around the delta marker, whose distance only tells the width. For the 2 MHz around 32 MHz: `MN32MZ`, `MT2MZ`, `ADJ`.
 - Titles (`LON/…/`) come out in capitals.
 - **A signal far above the top of the screen reads too low:** at most 10 dB over the reference level at 10 dB/div, and only 0.4 to 1.25 dB at 1 dB/div and finer, however strong it really is.
 - With automatic sweep time, frequencies are off by up to 1.7% of the span (the worst was +86 kHz at a 5 MHz span). Four times slower, the error stayed within 0.6%. It grows evenly from the center to both edges, so the test signal at a few places on the screen tells how to correct it. The [survey](SURVEY.md) and the [band watch](BAND-WATCH.md) do that, and 1 to 14 kHz are left at a 10 MHz span.
-- **What that can't correct:** the scale is slightly bent, by up to one point (a 700th of the span). If you read one trace after the other, as for a live picture, signals move to the right from about the fourth one on: by 0.7 points at the left edge and 0.15 at the right one, with 50 ms sweeps over 27 MHz. So read the test signal the same way. And at 500 to 600 MHz, with spans of 1 to 2 MHz, the whole picture was 10 to 40 kHz off at some center frequencies, once 77 kHz.
+- **What that can't correct:** the scale is slightly bent, by up to one point (a 700th of the span). If you read one trace after the other, as for a live picture, signals move to the right from about the fourth one on: by 0.7 points at the left edge and 0.15 at the right one, with 50 ms sweeps over 27 MHz. So read the test signal the same way. With [Turbo](TURBO.md#whats-different-in-the-picture), they're elsewhere again, by up to 1.5 points. And at 500 to 600 MHz, with spans of 1 to 2 MHz, the whole picture was 10 to 40 kHz off at some center frequencies, once 77 kHz.
 - **A sweep that begins at 0 Hz shows a tall spike at the left edge.** That's the analyzer's own LO feedthrough, not a signal. It reads +13 to +14 dBm at 10 dB of attenuation, and 10 dB more with every 10 dB you add. It isn't always where it belongs, either: it was found up to 1.6% of the span farther right (at 6.4 MHz with a span of 500 MHz), and in other sweeps it was out of the picture. So a program that looks for strong signals can't just skip the first few points. EasyATE looks for the spike and begins where it ends.
 - Codes are matched longest first. If two could run together, put a space between them: `MF LC`, not `MFLC`. That goes for numbers, too: `AG16GZ` (average 16 sweeps) is read as `AG1` and `6GZ`, and you get 6. `AG 16GZ` works.
 
@@ -145,7 +147,7 @@ The firmware has a memory monitor that isn't in the manual. `$RMLH1A3FE0` return
 
 [Backups](BACKUPS.md) copies the firmware and the EEPROM. The calibration has a checksum: the 16-bit sum of the first 0x290 words is at 1A0520. If the word at 1A3FD0 isn't 1111, it's the sum of 0x280 words, at 1A0500. The firmware has no checksum that's known. Its size isn't written anywhere either, so EasyATE goes by the function calls in it: they lead to all of its chips.
 
-**`$W…` and `$S…` write to that memory.** EasyATE refuses them, and everything else with a `$` that isn't `$RM`. That goes for the terminal and the command line, too.
+**`$W…` and `$S…` write to that memory.** EasyATE refuses them, and everything else with a `$` that isn't `$RM`. That goes for the terminal and the command line, too. Only [Turbo](TURBO.md) writes there, to three places in the working memory.
 
 ### Options
 
@@ -206,6 +208,7 @@ Firmware F00 knows 393 commands, and about 60 of them aren't in the operating ma
 | `PCHN` / `PCHF`, `PNON` / `PNOF`, `PAVN` / `PAVF` | power of the channel, of the noise, average power, each on / off | CDMA |
 | `TMF` / `TMR`, `CMDL` *n* / `CMDH` *n* | transmit direction forward / reverse, channel number | CDMA |
 | `PLT` | the next answer is what a plotter would get to draw the screen | |
+| `TVCH` *n*, `TVCHMODE`, `TVCHED` | TV channels. **Leave out `TVCHED`:** it opens a window, and in a simulation, the analyzer took no more commands after that. Switching it off should help | |
 | **`FCS`** | **writes to the calibration memory: never send it.** It makes the checksum fit whatever is in there, so damage doesn't show any more. EasyATE refuses it | |
 
 That's also why it's a bad idea to try out codes at random.

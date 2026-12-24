@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-> **Easiest way:** open the control page and click **Calibrate** at the right edge. The wizard walks through steps 1 and 2 below one at a time. Each step tells you what to connect, what you should see on the analyzer, and which front-panel keys do the same thing. It runs the step over GPIB and shows a pass/fail table against these specs. At the end it puts your settings back and lets you download a report.
+> **Easiest way:** open the control page and click the tab **Calibrate** at the top. The wizard walks through steps 1 and 2 below one at a time. Each step tells you what to connect, what you should see on the analyzer, and which front-panel keys do the same thing. It runs the step over GPIB and shows a pass/fail table against these specs. At the end it puts your settings back and lets you download a report.
 >
 > Example, from the R3361A this was developed on: CAL CORR had been switched off, and the CAL signal read −21.5 dBm. After CAL ALL (3 min 14 s) it read **−20.08 dBm**, and RBW switching from 1 MHz to 300 Hz stayed within **±0.08 dB**. With an N–N cable from TG OUTPUT to INPUT, the TG read **−9.70 dBm** at 30 MHz (limit −10 ± 0.8). Flatness from 100 kHz to 2.6 GHz was **+0.6 / −1.2 dB** relative to 30 MHz, including −0.85 dB at 2.6 GHz, mostly cable loss.
 >

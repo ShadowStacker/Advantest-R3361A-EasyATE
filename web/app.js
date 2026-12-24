@@ -96,7 +96,7 @@ const MENUS = {
     ["Waterfall", "W", inPlot(toggleFall, fallOpen), fallOpen], ["Band names", "", inPlot(toggleNames, () => showNames), () => showNames],
   ],
   Analyzer: [
-    ["Live picture", "Space", toggleRun, () => running], ["Single sweep", "Enter", singleSweep], 0,
+    ["Live picture", "Space", toggleRun, () => running], ["Single sweep", "Enter", singleSweep], ["Turbo", "Q", toggleTurbo, () => turbo.on], 0,
     ["Everything automatic", "", () => act("all_auto")], ["30 MHz test signal", "", () => act(S.cal ? "cal_off" : "cal_on"), () => S.cal], ["Tracking generator", "", generator, () => S.tg_on], ["Preset…", "", preset], 0,
     ["Release its keys after every request", "", () => act("auto_local", S.auto_local === false), () => S.auto_local], ["Release its keys now", "", () => act("local")],
   ],
@@ -111,7 +111,7 @@ const MENUS = {
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };

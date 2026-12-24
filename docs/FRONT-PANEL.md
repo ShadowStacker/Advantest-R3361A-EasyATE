@@ -48,7 +48,7 @@ A battery in the analyzer keeps that memory alive. If it runs empty, the ten set
 - **USER.** What its softkeys do is stored in the analyzer, and it doesn't tell.
 - **PLOT and ADRS.** A plotter would need the cable that the computer is using, and a new address would cut the connection.
 
-To use the analyzer's own keys, click **LCL** first. It pauses the live picture. **Run** carries on. If you open a window on the analyzer, close it there before you click anything here: while it's open, the analyzer may take no commands and hang.
+To use the analyzer's own keys, click **LCL** first. It pauses the live picture. **Run** carries on. With [Turbo](TURBO.md), they work while the picture runs, but as long as this window is open, one may get lost now and then. If you open a window on the analyzer, close it there before you click anything here: while it's open, the analyzer may take no commands and hang.
 
 ## Good to know
 

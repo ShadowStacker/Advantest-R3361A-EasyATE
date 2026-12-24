@@ -11,7 +11,7 @@ A sweep has 701 points. Over the full 2.6 GHz they are almost 4 MHz apart, so a 
 ## Making one
 
 1. Connect an antenna to INPUT.
-2. Open **Survey** at the right edge of the page, or press **Y**.
+2. Open the tab **Survey** at the top of the page, or press **Y**.
 3. Choose the range and the detail, and click **Start**.
 
 | Detail | Points | Noise | Time for everything |

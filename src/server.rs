@@ -171,7 +171,7 @@ impl App {
     }
 
     /// The program ends: stop any calibration step or measurement, and free the front panel. A survey still puts the settings
-    /// back, and saves what it has. So does a band watch.
+    /// back, and saves what it has. So does a band watch. And the analyzer goes on with its own program.
     pub fn leave(&self) {
         self.cal.stop();
         self.survey.stop();
@@ -182,6 +182,7 @@ impl App {
                 if self.end_recording() {
                     let _ = lock(&self.explorer).put_back(&mut sa);
                 }
+                let _ = sa.turbo_off();
                 let _ = sa.local();
                 return;
             }
@@ -224,13 +225,14 @@ impl App {
                 self.hold_attenuator(sa)?;
                 let mut m = obj(json!({"version": env!("CARGO_PKG_VERSION"), "addr": sa.addr(), "port": sa.port_name(),
                                        "auto_local": self.auto_local.load(Ordering::Relaxed)}));
-                let mut s = sa.settings()?;
+                let mut s = sa.settings_lately()?;
                 if let Some(w) = lock(&self.history).watch() {
                     (s.start, s.stop) = w.real((s.start, s.stop)); // as in the trace
                 }
                 m.extend(s.to_json());
                 m.insert("guard".into(), lock(&self.guard).json());
                 m.insert("explore".into(), lock(&self.explorer).json());
+                m.insert("turbo".into(), sa.turbo());
                 Ok(m.into())
             })),
             "/api/trace" => json_reply(self.trace(arg("which").unwrap_or("A"))),
@@ -330,7 +332,10 @@ impl App {
 
     /// The live trace. It also goes into the history.
     fn trace(&self, which: &str) -> Answer {
-        self.share(which, R3361::patience, |sa| {
+        self.share(which, |sa| sa.patience(which), |sa| {
+            if !lock(&self.backup).running() {
+                sa.turbo_again(); // it rests during measurements
+            }
             let mut look = sa.look(which)?;
             self.watch(sa, &look)?;
             let t = now();
@@ -347,10 +352,14 @@ impl App {
                     lock(&self.history).push(line);
                 }
             }
-            let sc = look.scale;
+            let mut turbo = sa.turbo();
+            if which != "A" {
+                turbo["fast"] = json!(false); // the other trace comes the normal way
+            }
+            let (levels, sc) = (look.levels(), look.scale);
             Ok(json!({"start": sc.start, "stop": sc.stop, "ref": sc.reference, "dbdiv": sc.dbdiv,
-                      "ndiv": sc.ndiv, "unit": sc.unit, "levels": sc.levels(&look.counts), "counts": look.counts, "t": t, "fresh": look.fresh, "sweep": sa.sweep,
-                      "guard": lock(&self.guard).json(), "rec": lock(&self.history).status()}))
+                      "ndiv": sc.ndiv, "unit": sc.unit, "levels": levels, "counts": look.counts, "t": t, "fresh": look.fresh, "sweep": sa.sweep,
+                      "turbo": turbo, "guard": lock(&self.guard).json(), "rec": lock(&self.history).status()}))
         })
     }
 
@@ -549,7 +558,7 @@ impl App {
             "/api/raw" => self.with_analyzer(Source::You, |sa| {
                 let t = text(data, "text")?.trim();
                 self.allow(t)?;
-                let reply = if has_answer(t) { Some(sa.ask(t)?) } else { sa.cmd(t).map(|()| None)? };
+                let reply = if has_answer(t) { Some(sa.ask_typed(t)?) } else { sa.cmd(t).map(|()| None)? };
                 self.hold_attenuator(sa)?;
                 Ok(json!({"reply": reply}))
             }),
@@ -608,11 +617,11 @@ impl App {
             sleep(wait.min(Duration::from_millis(20)));
         };
         sa.source = source;
+        sa.frees_keys = self.auto_local.load(Ordering::Relaxed);
         let out = f(&mut sa).and_then(|v| {
             sa.source = Source::Poll; // returning the panel to local isn't worth showing
-            if self.auto_local.load(Ordering::Relaxed) {
-                sa.local()?;
-            }
+            sa.frees_keys = self.auto_local.load(Ordering::Relaxed); // that may just have changed
+            sa.free_keys()?;
             Ok(v)
         });
         drop(sa);
@@ -671,6 +680,8 @@ impl App {
                 sa.preset()?;
                 lock(&self.saved).before = Some((before, arg.clone()));
             }
+            "turbo" if arg == true => self.turbo_on(sa)?,
+            "turbo" => sa.turbo_off()?,
             "single" => return Ok(json!({"done": sa.single_sweep()?})),
             "continuous" => sa.cmd("FR")?,
             "view" => {
@@ -693,6 +704,17 @@ impl App {
             _ => return Err(format!("unknown action {name}")),
         }
         Ok(json!({}))
+    }
+
+    /// Only with a copy of the factory's calibration at hand. A program of our own in the analyzer could damage that, at least in theory.
+    fn turbo_on(&self, sa: &mut R3361) -> Res<()> {
+        if let Some(what) = self.at_work(&lock(&self.backup)) {
+            return Err(format!("{what} first"));
+        }
+        if !backup::list(&self.backups, Chips::Eeprom).iter().any(|b| b["checksum_ok"] == true) {
+            return Err("make a backup of the calibration memory first. It takes a minute, and you need it only once".into());
+        }
+        sa.turbo_on()
     }
 
     /// What else needs the analyzer for a while, as something to do.
@@ -740,6 +762,7 @@ impl App {
 
     /// The same in the analyzer's own memory, which has ten channels.
     fn channel(&self, sa: &mut R3361, data: &Value) -> Res<Value> {
+        sa.turbo_rests()?;
         let n = data["channel"].as_u64().map(|n| n as usize).filter(|n| *n < channels::CHANNELS).ok_or("missing \"channel\"")?;
         let memory = Memory::read(sa)?;
         match text(data, "do")? {
@@ -815,6 +838,7 @@ impl App {
 
     fn survey_job(&self) {
         let mut sa = lock(&self.sa);
+        let _ = sa.turbo_rests();
         let _ = lock(&self.explorer).abandon(&mut sa); // it's no use to go on listening
         let floor = lock(&self.guard).floor();
         self.keep_left(self.survey.work(&mut sa, floor, &|seen, att| self.judge("survey", seen, att), &now));
@@ -872,6 +896,12 @@ impl App {
     fn check_job(self: &Arc<Self>, job: &Job) {
         let mut sa = lock(&self.sa);
         sa.source = Source::Check;
+        // a band watch measures how far the frequencies are off, and that depends on how the traces are read later
+        if matches!(job, Job::Watch(_)) {
+            sa.turbo_again();
+        } else {
+            let _ = sa.turbo_rests();
+        }
         let floor = lock(&self.guard).floor();
         let limits = Limits { floor, judge: &|seen, att| self.judge("measurement", seen, att), cancelled: &|| self.check.cancelled() };
         let mut left = None;
@@ -925,7 +955,7 @@ impl App {
     fn hold_attenuator(&self, sa: &mut R3361) -> Res<()> {
         let floor = lock(&self.guard).floor();
         sa.source = Source::Poll; // the check itself isn't worth showing
-        if floor > 0.0 && sa.num("AT?")? < floor {
+        if floor > 0.0 && sa.attenuation()? < floor {
             sa.source = Source::Guard;
             sa.set("att", Val::Num(floor))?;
         }
@@ -945,8 +975,11 @@ impl App {
         let (mut reaction, mut att) = (None, 0.0);
         // these settings only matter when something is strong, so don't ask every time
         if strong(guard::strongest(sc, &look.counts, 0.0)) {
-            let rbw = sa.num("RB?")?;
-            att = sa.num("AT?")?;
+            let rbw;
+            (rbw, att) = match &look.details {
+                Some(d) => (d.rbw, d.att),
+                None => (sa.num("RB?")?, sa.num("AT?")?),
+            };
             reaction = guard::react(guard::strongest(sc, &look.counts, rbw), att);
         }
         let strong_for = {
@@ -1041,6 +1074,7 @@ impl App {
     }
 
     fn backup_job(&self, chips: Chips) {
+        let _ = lock(&self.sa).turbo_rests();
         let step = |done, size| {
             lock(&self.backup).step(done, size)?;
             self.sweep_between();
@@ -1266,6 +1300,20 @@ mod tests {
             // some stay open, so there are always new threads needed
             kept.extend(some.into_iter().take(6));
         }
+    }
+
+    #[test]
+    fn turbo_needs_a_backup_and_the_right_firmware() {
+        let folder = std::env::temp_dir().join(format!("easyate-turbo-{}", std::process::id()));
+        let (app, screen) = app_with_folder((88e6, 108e6), off_the_top(&[]), folder.clone());
+        let on = || serde_json::from_reader::<_, Value>(app.post("/api/action", &json!({"name": "turbo", "arg": true})).into_reader()).unwrap()["error"].to_string();
+        assert!(on().contains("backup"), "{}", on());
+        std::fs::create_dir_all(folder.join("backups")).unwrap();
+        std::fs::write(folder.join("backups/eeprom-R361A-1.json"), r#"{"file": "eeprom-R361A-1.bin", "time": "1", "checksum": {"match": "sum"}}"#).unwrap();
+        assert!(on().contains("firmware"), "{}", on()); // the simulated one has none
+        assert_eq!(get(&app, "/api/trace", "which=A")["turbo"], json!({"on": false, "fast": false, "ended": null}));
+        assert!(!lock(&screen).sent.iter().any(|s| s.contains('$')));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

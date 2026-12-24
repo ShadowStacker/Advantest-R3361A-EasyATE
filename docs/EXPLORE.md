@@ -4,7 +4,7 @@
 
 ## Explore
 
-Connect an antenna to INPUT, click **Explore** at the right edge of the page (or press **E**) and pick a band. A piece of wire is enough for strong stations. AM and shortwave need a long one.
+Connect an antenna to INPUT, click the tab **Explore** at the top of the page (or press **E**) and pick a band. A piece of wire is enough for strong stations. AM and shortwave need a long one.
 
 - **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark. The [waterfall](WATERFALL.md) (press **W**) shows when they were.
 - **Found so far** lists what stands at least 10 dB above the noise.
@@ -59,4 +59,4 @@ Explore, Listen and Learn are switched off in transmitter mode, because they low
 
 ## Using the analyzer's own keys
 
-The analyzer locks its keys while a program talks to it, and the live picture does that several times a second. To work on the front panel, click **Pause** first (or press the space bar). In a lesson, click **Use the analyzer's keys** instead.
+The analyzer locks its keys while a program talks to it, and the live picture does that several times a second. To work on the front panel, click **Pause** first (or press the space bar). In a lesson, click **Use the analyzer's keys** instead. With [Turbo](TURBO.md), the keys work while the picture runs.

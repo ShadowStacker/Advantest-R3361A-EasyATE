@@ -334,7 +334,7 @@ async function grab() {
   const j = await api("/api/trace?which=" + $("which").value);
   if (j.busy) { if (j.survey) followSurvey(); if (j.check) followCheck(); showBusy(j.survey && past?.survey ? null : j.busy); return true; }
   if (busyMsg) showBusy(null);
-  skew = j.t - Date.now(); showGuard(j.guard); showRec(j.rec); j.at = performance.now();
+  skew = j.t - Date.now(); showGuard(j.guard); showTurbo(j.turbo); showRec(j.rec); j.at = performance.now();
   frames = [...frames.filter(t => j.at - t < 3000), j.at]; if (running) $("fps").textContent = (frames.length / 3).toFixed(1) + " traces/s";
   frontTrace($("which").value, j); if (past) return draw();   // it goes on in the waterfall
   const prev = T;

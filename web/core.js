@@ -76,7 +76,7 @@ async function readSettings() {
     if (j.busy) { if (!nowS().model) $("conn").textContent = j.survey ? "making a survey" : "busy"; return; }
     const before = (past?.S ?? S).trigger; j.at = performance.now();
     if (past) past.S = j; else S = j;
-    showGuard(j.guard); fill(); if (T) draw(); if (!running) followFront();
+    showGuard(j.guard); showTurbo(j.turbo); fill(); if (T) draw(); if (!running) followFront();
     // someone switched it with the analyzer's keys or a command: nothing moves until the next sweep is asked for
     if (j.trigger === "single" && before && before !== "single" && running) { setRunning(false); log("The analyzer is in single sweep. Click Run for a live picture."); }
     $("conn").textContent = `${j.model} · GPIB ${j.addr}`; $("conn").className = "ok"; $("conn").title = "Connected through " + j.port;
@@ -193,8 +193,10 @@ function showHint(text = document.body.classList.contains("fronted") ? FRONT_HIN
 showHint();
 
 // ---------- running and pausing ----------
-const RUN_TIP = $("run").title;
-function showRun() { $("run").textContent = past ? "Back to live" : running ? "Pause" : "Run"; $("run").title = past ? "Show what the analyzer sees now (Esc)" : RUN_TIP; }
+function showRun() {
+  $("run").textContent = past ? "Back to live" : running ? "Pause" : "Run";
+  $("run").title = past ? "Show what the analyzer sees now (Esc)" : "Pause or run the live picture (Space)." + (turbo.fast ? "" : " The analyzer's own keys only work while it's paused.");
+}
 function setRunning(on) {
   running = on; showRun(); $("fps").textContent = on ? "" : "paused";
   recordings({ do: on ? "run" : "pause" }).catch(() => {});   // while recording, the program reads the analyzer itself
@@ -210,14 +212,53 @@ async function singleSweep() {
 }
 $("run").onclick = toggleRun; $("single").onclick = singleSweep;
 
+// ---------- Turbo ----------
+// A small program in the analyzer's working memory that hands over every sweep as soon as it's done, see docs/TURBO.md
+let turbo = {}, switching = false;   // {on, fast, ended}: `ended` tells why it went off by itself
+const TURBO_ASK = `Switch Turbo on?
+
+The live picture then comes two to three times as often, and the analyzer's own keys work meanwhile.
+
+For this, EasyATE puts a small program into memory that the analyzer doesn't use. First it checks that this is an analyzer it knows, and that the memory is free. The calibration and your saved settings stay as they are. When you switch Turbo or the analyzer off, the program is gone.
+
+Turbo is new, and only one analyzer has run it so far. If yours ever stops responding: pull the GPIB adapter off, switch the analyzer off and on, and plug the adapter in again.`;
+const NO_COPY = `Make a backup first?
+
+Turbo is a program of its own inside the analyzer. Before it goes there, EasyATE wants a copy of the factory's calibration on this computer, to be on the safe side. That takes a minute, and you need it only once.`;
+function showTurbo(t) {
+  if (!t || switching) return;
+  if (turbo.on && t.ended) log(`Turbo is off now: ${t.ended}. Click Turbo to switch it on again.`, true);
+  turbo = t; const b = $("turbo"); b.classList.toggle("on", t.on); b.classList.toggle("waits", t.on && !t.fast); b.setAttribute("aria-pressed", t.on);
+  b.title = t.fast ? "Turbo is on: every sweep arrives as soon as it's done, and the analyzer's own keys work meanwhile (Q)"
+    : t.on ? "Turbo is on, but right now the traces come the normal way. It needs trace A, a free-running sweep of 200 ms or less, and no max hold, average or list of the analyzer's own (Q)"
+    : t.ended ? `Turbo went off by itself: ${t.ended}. Click to switch it on again (Q)` : "Get the live picture two to three times as often (Q)";
+  showRun();
+}
+async function toggleTurbo() {
+  if (switching || atWork("turbo")) return;
+  const on = !turbo.on, copies = BK.job.list?.eeprom;
+  if (on && copies && !copies.some(c => c.checksum_ok)) {
+    if (await askYes(NO_COPY, "Make a backup")) { openBackups(); if (!BK.job.running) startBackup("eeprom"); }
+    return;
+  }
+  if (on && !localStorage.getItem("easyate_turbo") && !await askYes(TURBO_ASK, "Switch it on")) return;
+  switching = true; $("turbo").classList.add("busy"); if (on) log("Loading Turbo into the analyzer…");
+  try {
+    const r = await api("/api/action", { name: "turbo", arg: on }); if (r.busy) log(r.busy, true);
+    else { log(on ? "Turbo is on." : "Turbo is off."); if (on) localStorage.setItem("easyate_turbo", "1"); }
+  } catch (e) { log(e.message, true); }
+  switching = false; $("turbo").classList.remove("busy"); turbo = {}; refreshSettings();
+}
+$("turbo").onclick = toggleTurbo;
+
 // ---------- questions ----------
 // In a box of the page's own: browsers inside other programs often show none and answer Cancel, and the others stop the live picture.
 // What comes before an empty line is the heading. `yes`: what the button says. `win`: the window it was asked in.
 let answer = null;   // where the answer goes, while there's a question
 function question(text, yes, win, value, max) {
   answer?.(null);
-  const box = $("askdlg"), field = $("asktext"), [head, more = ""] = text.split("\n\n");
-  $("askhead").textContent = head; $("askmore").textContent = more; $("askyes").textContent = yes;
+  const box = $("askdlg"), field = $("asktext"), [head, ...more] = text.split("\n\n");
+  $("askhead").textContent = head; $("askmore").textContent = more.join("\n\n"); $("askyes").textContent = yes;
   field.hidden = value == null; field.value = value ?? ""; if (max) field.maxLength = max;
   if (box.ownerDocument !== win.document) win.document.body.append(box);
   box.showModal(); if (!field.hidden) field.select();

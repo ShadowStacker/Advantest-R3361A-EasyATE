@@ -23,9 +23,9 @@ No installer, no internet, no account.</p>
 <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-![EasyATE in 46 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
+![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.9.0:** the [health record](docs/HEALTH.md). The analyzer's self-calibration corrects a worn part so well that nobody notices it. EasyATE keeps what had to be corrected, every time, and shows how it changes over the years. See [all changes](CHANGELOG.md).
+> **New in 1.10.0:** [Turbo](docs/TURBO.md). One click, and every sweep of the analyzer arrives on the page: up to 16 a second instead of 4. Its own keys and knob work meanwhile. See [all changes](CHANGELOG.md).
 
 ## What can I do with it?
 
@@ -36,7 +36,8 @@ No installer, no internet, no account.</p>
 | 🔭 See everything at once, and what's new | **[Survey](docs/SURVEY.md):** the whole range in one picture, 250 times finer than a single sweep. Compare two of them to see what has changed |
 | 💡 Find out what makes the noise | **[Noise finder](docs/NOISE-FINDER.md):** switch a gadget on and off, and see what it puts on the air. It also knows noise from the mains, and helps you to hunt it down |
 | 👻 Know which signals are real | **[Ghost test](docs/GHOST-TEST.md):** strong signals can make the analyzer show others that nobody sends. One key sorts them out |
-| 🌊 Catch what comes and goes | **[Waterfall](docs/WATERFALL.md):** every sweep is a line of color. Go back to any moment of the last 40 minutes, or record a whole night |
+| 🌊 Catch what comes and goes | **[Waterfall](docs/WATERFALL.md):** every sweep is a line of color. Go back up to two hours, or record a whole night |
+| ⚡ Miss less of it | **[Turbo](docs/TURBO.md):** two to three times as many sweeps a second, and the analyzer's own keys work while the picture runs |
 | 🕒 Know who's on the air, and when | **[Band watch](docs/BAND-WATCH.md):** logs every transmission in a band for minutes or for a whole night, and shows how busy each channel is. For example, which of the 104 Meshtastic slots are in use |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
@@ -72,7 +73,7 @@ Compare two surveys, and the list says what's new, stronger, weaker or gone.
 
 ### Which gadget makes the noise?
 
-![The noise finder after three measurements: a desk lamp makes up to 26 dB more noise in 3 ranges, marked with stripes in the plot](docs/images/noise-finder.jpg)
+![The noise finder after three measurements: a desk lamp makes up to 27 dB more noise in 3 ranges, marked with stripes in the plot](docs/images/noise-finder.jpg)
 
 Switch it on, off, and on again. EasyATE measures each time, and shows what the gadget does to the bands around it. Don't know which one it is? The test for mains noise gives you a trail to follow.
 
@@ -106,7 +107,7 @@ The picture is live, and a click on a key does the same as pressing it by hand. 
 
 ### For people who aren't engineers
 
-![A lesson on resolution bandwidth. It says what has changed: the noise went from −81.4 to −92.8 dBm](docs/images/learn.jpg)
+![A lesson on resolution bandwidth. It says what has changed: the noise went from −81.6 to −92.8 dBm](docs/images/learn.jpg)
 
 Three of the four lessons use the analyzer's own test signal, so there's nothing to connect. They measure along with you, and explain what you've just seen.
 
@@ -158,7 +159,7 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 6. Before you go to bed, press <kbd>K</kbd> and click **LoRa / Meshtastic**. In the morning, you'll see who was on the air.
 
 > [!TIP]
-> While the page shows a live picture, the analyzer's own keys are locked. Press <kbd>Space</kbd> or click **Pause** to use them.
+> While the page shows a live picture, the analyzer's own keys are locked. Press <kbd>Space</kbd> or click **Pause** to use them. With [Turbo](docs/TURBO.md), they work while the picture runs.
 
 ## Keyboard and mouse
 
@@ -178,7 +179,8 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 | <kbd>M</kbd> | marker to center | <kbd>C</kbd> <kbd>S</kbd> | type a center frequency, a span |
 | <kbd>H</kbd> <kbd>A</kbd> | max hold, average | <kbd>R</kbd> <kbd>B</kbd> | type a reference level, an RBW |
 | <kbd>G</kbd> | ghost test | <kbd>I</kbd> | noise finder |
-| <kbd>K</kbd> | band watch | <kbd>?</kbd> | all the others |
+| <kbd>K</kbd> | band watch | <kbd>Q</kbd> | Turbo |
+| <kbd>?</kbd> | all the others | | |
 
 | Mouse | |
 |---|---|
@@ -221,6 +223,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The ghost test](docs/GHOST-TEST.md) | How it tells real signals from made-up ones, and what helps against those |
 | [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
 | [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
+| [Turbo](docs/TURBO.md) | What you gain, when it waits, whether it's safe for the analyzer, and how it works |
 | [The front panel](docs/FRONT-PANEL.md) | What you can click, SAVE and RECALL, and what works by hand only |
 | [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't, on the computer or in the analyzer |
 | [Calibration](docs/CALIBRATION.md) | The wizard's steps by hand, with the specs behind them |
@@ -233,13 +236,13 @@ The input guard belongs to the control page. Command-line commands bypass it.
 ## Questions and answers
 
 **How fast is the live picture?**<br>
-About 4 new sweeps a second. The analyzer sets the limit: it sends 24 kB/s, and the adapter could do about 450. The baud rate makes no difference. Here are the [measurements](docs/GPIB.md#how-fast-is-it).
+About 4 new sweeps a second, and 6 to 16 with [Turbo](docs/TURBO.md). The analyzer sets the limit: normally, it sends 24 kB/s, and the adapter could do about 450. The baud rate makes no difference. Here are the [measurements](docs/GPIB.md#how-fast-is-it).
 
 **Does it need the internet?**<br>
 No. The page comes from the program itself, and nothing is sent anywhere. Only the links to these guides lead to GitHub.
 
 **Can it damage my analyzer?**<br>
-It can't change the calibration memory, because it refuses those commands. The real danger is too much power at INPUT, and against that only an attenuator helps. EasyATE tells you which one, and warns you if a signal gets close to the limit.
+It refuses commands that change the calibration memory. [Turbo](docs/TURBO.md#is-that-safe-for-the-analyzer) puts a small program into the analyzer's working memory, but only if you switch it on, and it's gone when the analyzer is switched off. The real danger is too much power at INPUT, and against that only an attenuator helps. EasyATE tells you which one, and warns you if a signal gets close to the limit.
 
 **It says that no adapter was found.**<br>
 On Linux it's usually the access to the port, on Windows the driver: see [Get started](#get-started). Another program that uses the adapter can be the reason, too. If you have several, `--port NAME` picks one.
@@ -267,6 +270,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Band watch: who's on the air, when, and how busy each channel is (1.7)
 - [x] Backup of the firmware, and SAVE and RECALL on the front panel (1.8)
 - [x] Health record: what each calibration had to correct, over the years (1.9)
+- [x] Turbo: every sweep in the live picture (1.10)
 - [ ] Filter check with plain-language results, then cables and amplifiers
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
@@ -296,6 +300,8 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 |---|---|
 | `src/prologix.rs` | GPIB adapter |
 | `src/r3361.rs` | Analyzer driver |
+| `src/r3361/turbo.rs` | Turbo: loads its program into the analyzer, and reads the pictures |
+| `helper/` | That program, for the analyzer's 68000 processor, and a small assembler for it |
 | `src/calwizard.rs` | Calibration steps and limits |
 | `src/health.rs` | The health record: reads and keeps the results of CAL ALL |
 | `src/explore.rs` | Explore, Listen and lesson setups |

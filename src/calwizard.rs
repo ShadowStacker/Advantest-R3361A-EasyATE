@@ -150,6 +150,7 @@ impl CalJob {
     fn work(&self, step: &'static str, warm: Option<bool>) {
         let mut sa = lock(&self.sa);
         sa.source = Source::Wizard;
+        let _ = sa.turbo_rests();
         let mut r = Runner { sa: &mut sa, job: self, uncal: false };
         let res = catch_unwind(AssertUnwindSafe(|| r.step(step))).unwrap_or_else(|_| fail("internal error, see the console"));
         let uncal = r.uncal;

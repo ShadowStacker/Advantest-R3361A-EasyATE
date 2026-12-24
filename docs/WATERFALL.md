@@ -16,13 +16,13 @@ The plot shows one sweep. The **waterfall** (press **W**) shows all of them, one
 | a slanted line | a frequency that drifts, for example while a transmitter warms up |
 | a black line across | nothing was measured: a setting was changed, or the picture was paused |
 
-**What it can't show:** the analyzer passes every frequency three or four times a second, and only for a moment. What's on the air for less than a third of a second can slip through. Slow sweeps miss even more, so keep the sweep time short when you look for short signals. A narrow span or a wide RBW helps with that.
+**What it can't show:** the analyzer passes every frequency three or four times a second, and only for a moment. What's on the air for less than a third of a second can slip through. With [Turbo](TURBO.md), it's two to three times as often. Slow sweeps miss even more, so keep the sweep time short when you look for short signals. A narrow span or a wide RBW helps with that.
 
 ## Looking back
 
 Click anywhere in the waterfall. The plot then shows that moment, with a marker on the signal you clicked, and the settings show how it was measured. The analyzer goes on in the meantime.
 
-![A moment 22 seconds ago: a line marks it in the waterfall, and the plot shows it with a marker](images/waterfall-past.jpg)
+![A moment 42 seconds ago: a line marks it in the waterfall, and the plot shows it with a marker](images/waterfall-past.jpg)
 
 | | |
 |---|---|
@@ -41,15 +41,15 @@ Click anywhere in the waterfall. The plot then shows that moment, with a marker 
 
 **Who was that, and how often?** Press **K** for the [band watch](BAND-WATCH.md). It lists the transmissions in the waterfall or in a recording, and tells how busy each channel was.
 
-The program remembers the last 10,000 sweeps: about 40 minutes, or more if the sweeps are slow. Closing the page doesn't matter, but closing the program does. To keep more, record.
+The program remembers the last 30,000 sweeps: about two hours, or 40 minutes with [Turbo](TURBO.md). Closing the page doesn't matter, but closing the program does. To keep more, record.
 
 ## Recording
 
-Click **Record** above the waterfall. Every sweep then goes into a file, about 22 MB an hour, until you click **Stop recording** or close the program. A red dot at the top shows that it's running.
+Click **Record** above the waterfall. Every sweep then goes into a file, about 22 MB an hour, or 60 with Turbo, until you click **Stop recording** or close the program. A red dot at the top shows that it's running.
 
 - **You can close the page.** The program goes on by itself. Just keep the computer from going to sleep.
 - **You can change the range** while recording. Every line keeps its own frequencies.
-- **The analyzer's own keys stay locked,** even with the page closed. Click **Pause** to use them. The recording then waits.
+- **The analyzer's own keys stay locked,** even with the page closed. Click **Pause** to use them. The recording then waits. With Turbo, they work meanwhile, except with [settings that it waits for](TURBO.md#when-it-waits).
 - **Not recorded:** zero span (which Listen uses) and calibration steps. The recording waits then, too.
 - **Too late?** Under **Recordings…**, **Save the last … min** keeps what's still in memory.
 

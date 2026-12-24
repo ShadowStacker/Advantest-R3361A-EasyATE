@@ -11,6 +11,8 @@
 *.easyate
 *.survey
 *.bin
+!/helper/turbo.bin
+*.sym
 # local only: superseded Python version, and text from the copyrighted manual
 /*.py
 __pycache__/

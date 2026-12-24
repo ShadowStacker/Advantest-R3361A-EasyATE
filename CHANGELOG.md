@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0
+
+- **Turbo** (press **Q**): every sweep of the analyzer arrives on the page. That's two to three times as many as before: 11.7 a second in full span, and up to 16 with a sweep time of 30 ms. The analyzer's own keys and knob work meanwhile, and the levels come in finer steps. EasyATE loads a small program into working memory that the analyzer doesn't use, after checking that it knows this firmware and that the memory is free. It's off until you switch it on, and gone when the analyzer is switched off. It needs firmware F00 from 1994. More in the [guide](docs/TURBO.md)
+- **Tabs at the top:** Explore, Survey, Band watch and the other tools have moved from the right edge of the window to a row below the menus, and their names no longer stand sideways
+- The waterfall keeps the last 30,000 sweeps instead of 10,000. That's about two hours, or 40 minutes with Turbo
+- The terminal says so if the analyzer doesn't know a question. Before, it showed the answer to the last one, because that's what the analyzer sends then
+
+Fixed:
+
+- The frequency and level under the mouse were cut off when a panel was open beside the plot
+
 ## 1.9.0
 
 - **Health record:** *Calibrate → Health record…* shows what the analyzer's self-calibration had to correct, every time it ran, and how that changes over the years. CAL ALL corrects a worn part so well that nobody notices it. Now you do. EasyATE reads the results from the analyzer's memory after each CAL ALL, also after one that you've started on the analyzer itself. Write notes, compare any two, save them all as a table. More in the [guide](docs/HEALTH.md)

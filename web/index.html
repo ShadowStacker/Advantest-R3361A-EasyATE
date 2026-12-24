@@ -15,9 +15,23 @@
   <button id="prot" aria-haspopup="true" title="Input protection. Click for details.">Input protection</button>
   <button id="recbar" hidden><i class="dot"></i><span id="rectime"></span></button>
   <span id="fps"></span>
+  <button id="turbo">Turbo</button>
   <button id="single" title="Make one sweep, then stand still (Enter)">Single sweep</button>
-  <button id="run" class="primary" title="Pause or run the live picture (Space). The analyzer's own keys only work while it's paused.">Pause</button>
+  <button id="run" class="primary">Pause</button>
 </header>
+
+<nav id="tabs" aria-label="Tools">
+  <button data-panel="ex" title="See what's on the air, and listen to it (E)">Explore</button>
+  <button data-panel="sv" title="Everything in fine detail, and what's new in it (Y)">Survey</button>
+  <button data-panel="bw" title="What was on the air for hours, and how busy each channel is (K)">Band watch</button>
+  <button data-panel="gt" title="Which signals are real, and which does the analyzer make up? G starts the test">Ghost test</button>
+  <button data-panel="nf" title="Which gadget makes the noise? (I)">Noise finder</button>
+  <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
+  <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
+  <span class="sep"></span>
+  <button id="frontbtn" title="The analyzer's own keys and screen (V)">Front panel</button>
+  <button id="termbtn" title="Everything sent to and received from the analyzer (T)">Terminal</button>
+</nav>
 
 <section id="strip" aria-label="Settings">
   <div class="cell" title="The frequency in the middle of the plot."><label for="center">Center</label><input id="center" data-kind="freq"></div>
@@ -69,7 +83,7 @@
       <span id="playbar" hidden><button id="play" title="Play from here (Space)">▶ Play</button><select id="speed" aria-label="Speed"><option value="1">1×</option><option value="5">5×</option><option value="20">20×</option><option value="100">100×</option><option value="500">500×</option></select></span>
       <button id="golive" hidden title="Esc">Back to live</button>
       <span class="gap"></span>
-      <button id="rec" title="Keep every sweep in a file, about 22 MB an hour"><i class="dot"></i><span id="rectext">Record</span></button>
+      <button id="rec" title="Keep every sweep in a file: about 22 MB an hour, and three times as much with Turbo"><i class="dot"></i><span id="rectext">Record</span></button>
       <button id="recs" title="Show, rename or delete recordings (O)">Recordings…</button>
       <button class="ico" id="fallclose" title="Close (W)">×</button>
     </div>
@@ -147,19 +161,6 @@
     <div class="card" id="wcard"></div>
   </section>
 </aside>
-
-<nav id="rail" aria-label="Tools">
-  <button data-panel="ex" title="See what's on the air, and listen to it (E)">Explore</button>
-  <button data-panel="sv" title="Everything in fine detail, and what's new in it (Y)">Survey</button>
-  <button data-panel="bw" title="What was on the air for hours, and how busy each channel is (K)">Band watch</button>
-  <button data-panel="gt" title="Which signals are real, and which does the analyzer make up? G starts the test">Ghost test</button>
-  <button data-panel="nf" title="Which gadget makes the noise? (I)">Noise finder</button>
-  <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
-  <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
-  <span class="gap"></span>
-  <button id="frontbtn" title="The analyzer's own keys and screen (V)">Front panel</button>
-  <button id="termbtn" title="Everything sent to and received from the analyzer (T)">Terminal</button>
-</nav>
 
 <footer id="status">
   <span id="conn">connecting…</span>

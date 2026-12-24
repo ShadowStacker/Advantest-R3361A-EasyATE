@@ -182,7 +182,7 @@ function entryText() {
   return [FP.fnName || "", "  " + (FP.minus ? "-" : "") + FP.typed + "_"];
 }
 function showLamps() {
-  const s = nowS(), on = { TA: visible("A"), TB: visible("B"), SH: FP.shift, TG: FP.now.state?.TG ? FP.now.state.TG === "1" : s.tg_on, sweep: !trouble && !!s.trigger && s.trigger !== "single", remote: polling() || s.auto_local === false };
+  const s = nowS(), on = { TA: visible("A"), TB: visible("B"), SH: FP.shift, TG: FP.now.state?.TG ? FP.now.state.TG === "1" : s.tg_on, sweep: !trouble && !!s.trigger && s.trigger !== "single", remote: polling() && !turbo.fast || s.auto_local === false };
   for (const k in on) keyEl(k)?.classList.toggle("on", !!on[k]);
   $("front").classList.toggle("shifted", FP.shift); $("front").classList.toggle("listing", listing());
   const name = `${s.model || "R3361"} SPECTRUM ANALYZER`; if ($("fpmodel").dataset.for !== name) { $("fpmodel").dataset.for = name; $("fpmodel").innerHTML = `${name} <tspan font-size="18" dx="6">9kHz-${maxHz() / 1e9}GHz</tspan>`; }

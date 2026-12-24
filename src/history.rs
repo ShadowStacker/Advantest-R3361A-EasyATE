@@ -12,8 +12,8 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-/// Traces kept in memory: 40 minutes of the fastest sweeps, in 15 MB.
-const KEEP: usize = 10_000;
+/// Traces kept in memory: 40 minutes of the fastest sweeps with Turbo, or two hours without it, in 45 MB.
+const KEEP: usize = 30_000;
 /// The numbers of a line: its time, then its settings in the order of `Line::encode`.
 const NUMBERS: usize = 10;
 const BLOCK: usize = 8 * NUMBERS + 4 + 2 * POINTS;
