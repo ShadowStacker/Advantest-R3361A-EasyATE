@@ -60,7 +60,10 @@ function arrived(win) {
 }
 function putBack(id) {
   const a = away[id]; if (!a) return; delete away[id];
-  if (a.home) { a.win.document.querySelector("dialog[open]")?.close(); a.home.replaceWith($(id)); docs.splice(docs.indexOf(a.win.document), 1); }
+  if (a.home) {
+    a.win.document.querySelectorAll("dialog").forEach(d => { d.close(); document.body.append(d); });
+    a.home.replaceWith($(id)); docs.splice(docs.indexOf(a.win.document), 1);
+  }
   a.win.close(); draw(); placeFront();
 }
 addEventListener("pagehide", () => Object.keys(away).forEach(putBack));
@@ -69,7 +72,10 @@ document.querySelectorAll("[data-pop]").forEach(b => { b.innerHTML = POP; b.titl
 
 // ---------- menus and shortcuts ----------
 const toggleNames = () => { showNames = !showNames; localStorage.setItem("easyate_names", showNames ? "" : "off"); draw(); };
-const preset = async (win = window) => { if (win.confirm("Preset the analyzer to its factory settings?\n\nCalibration data and saved settings aren't affected.")) { resetFront(); if (await act("preset", ofThisPage())) log("Preset. To undo it: Save/Recall, Back to the settings before."); resetHold(); readSaved(); } };
+const preset = async (win = window) => {
+  if (!await askYes("Preset the analyzer to its factory settings?\n\nCalibration data and saved settings aren't affected.", "Preset", win)) return;
+  resetFront(); if (await act("preset", ofThisPage())) log("Preset. To undo it: Save/Recall, Back to the settings before."); resetHold(); readSaved();
+};
 const visit = file => window.open("https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/" + file, "_blank", "noopener");
 // What it says, shortcut, what it does, for things that can be on: whether they are, and whether it can't be used now.
 // 0 is a line.
@@ -95,7 +101,7 @@ const MENUS = {
     ["Release its keys after every request", "", () => act("auto_local", S.auto_local === false), () => S.auto_local], ["Release its keys now", "", () => act("local")],
   ],
   Calibrate: [
-    ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Back up the EEPROM…", "", () => $("eedlg").showModal()],
+    ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Back up calibration and firmware…", "", openBackups],
   ],
   Window: [
     ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "", () => togglePanel("bw"), () => panelOpen("bw")], ["Ghost test", "", () => togglePanel("gt"), () => panelOpen("gt")], ["Noise finder", "", () => togglePanel("nf"), () => panelOpen("nf")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
@@ -105,7 +111,7 @@ const MENUS = {
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };
@@ -122,7 +128,7 @@ function help() {
   const more = [["Type a center frequency", "C"], ["Type a span", "S"], ["Type a reference level", "R"], ["Type an RBW", "B"], ["Move left, right", "← →"], ["Reference level", "↑ ↓"],
     ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Larger or smaller text", "Ctrl + or −"],
     ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"],
-    ["Front panel: type a number", "0–9 . −"], ["Front panel: GHz, MHz, kHz, Hz", "G M K H"], ["Front panel: knob, step keys", "← →  ↑ ↓"]];
+    ["Front panel: type a number", "0–9 . −"], ["Front panel: GHz, MHz, kHz, Hz", "G M K H"], ["Front panel: knob, step keys", "← →  ↑ ↓"], ["Front panel: a channel of RECALL or SAVE", "0–9  Enter"]];
   const keys = Object.values(MENUS).flatMap(inMenu).filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
   $("helpcard").replaceChildren(...[...keys, ...more].map(([t, key]) => { const d = el("div"); d.append(el("span", "", t), el("b", "", key)); return d; }));
   $("helpdlg").showModal();
@@ -188,7 +194,7 @@ document.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => b.clo
 if (localStorage.getItem("easyate_front")) showFront(true);
 if (localStorage.getItem("easyate_term")) setTerm(true);
 if (localStorage.getItem("easyate_fallopen")) showFall(true);
-eepromPoll(); followSurvey(); followCheck();
+followBackup(); followSurvey(); followCheck();
 refreshSettings().then(() => {
   // analyzer left in single-sweep mode: start paused rather than re-reading a frozen trace
   setRunning(S.trigger !== "single"); if (!running) grab().catch(() => {});

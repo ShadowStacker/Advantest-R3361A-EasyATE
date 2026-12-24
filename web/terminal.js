@@ -17,7 +17,7 @@ const CODES = [
   ["CLA", "run CAL ALL (takes minutes)", ""], ["CCN", "CAL CORR on", ""], ["CCF", "CAL CORR off", ""], ["CC", "CAL CORR", "?", { q: ["off", "on"] }], ["FCN", "FREQ CORR on", ""], ["FCF", "FREQ CORR off", ""], ["FC", "FREQ CORR", "?", { q: ["off", "on"] }],
   ["TGL", "tracking generator level", "l"], ["TGF", "tracking generator off", ""], ["TGA", "tracking generator frequency cal", ""], ["TG", "tracking generator on", "", { q: ["off", "on"] }],
   ["TBA", "read trace A (binary)", "?"], ["TBB", "read trace B (binary)", "?"], ["TAA", "read trace A (text)", "?"],
-  ["IP", "preset to factory defaults", ""], ["TYP", "model", "?"], ["VER", "firmware version", "?"], ["UN", "level unit", "?", { q: ["dBm", "dBmV", "dBµV", "dBµV emf", "dBpW", "dB", "V"] }], ["DV", "screen divisions", "?", { q: ["8", "12", "10"] }],
+  ["IP", "preset to factory defaults", ""], ["TYP", "model", "?"], ["VER", "model, as a number", "?"], ["UN", "level unit", "?", { q: ["dBm", "dBmV", "dBµV", "dBµV emf", "dBpW", "dB", "V"] }], ["DV", "screen divisions", "?", { q: ["8", "12", "10"] }],
   ["FON", "frequency offset", "f"], ["RON", "level offset", "l"], ["DLN", "display line", "l"], ["PUN", "pause at the marker", "t"], ["AG", "average trace A", "n"], ["BG", "average trace B", "n"],
   ["MN", "marker on", "f", { q: ["off", "one", "two"] }], ["MO", "markers off", ""], ["MPM", "marker step size", "f"], ["XDB", "x dB down", "l"], ["XDL", "x dB down, left side", "l"], ["XDR", "x dB down, right side", "l"],
   ["NIM", "noise at the marker, in dBm for this bandwidth", "f"], ["NIU", "noise at the marker, in dBµV for this bandwidth", "f"], ["OBW", "occupied bandwidth, percentage", "n"],
@@ -25,7 +25,7 @@ const CODES = [
   ["WN", "measuring window on", "", { q: ["off", "on"] }], ["WLX", "window: position", "f"], ["WLY", "window: height on the screen", "l"], ["WDX", "window: width", "f"], ["WDY", "window: height", "l"], ["WTF", "window: left edge", "f"], ["WPF", "window: right edge", "f"], ["WUL", "window: top", "l"], ["WLL", "window: bottom", "l"],
   ["TA", "trace A", "", { q: ["write", "view", "blank", "normalized", "A − display line", "A − B", "B − A"] }], ["TB", "trace B", "", { q: ["write", "view", "blank", "normalized", "B − display line"] }],
   ["CU", "knob right", ""], ["CD", "knob left", ""], ["FU", "knob right, fine", ""], ["FD", "knob left, fine", ""], ["UP", "one step up", ""], ["DN", "one step down", ""], ...[1, 2, 3, 4, 5, 6].map(n => ["SF" + n, "softkey " + n, ""]),
-  ["RC", "recall: makes the analyzer hang, so it isn't sent", ""], ["SHRC", "save: opens the same list as recall, so it isn't sent", ""], ...[1, 2, 3, 4, 5, 6].map(n => ["UR" + n, "USER softkey " + n, ""]), ["LOF", "no title", ""],
+  ["RC", "recall: only from the front panel, which checks the analyzer's memory first", ""], ["RF", "recall, fast: writes to the calibration memory, so it isn't sent", ""], ["RN", "recall, normal: writes to the calibration memory, so it isn't sent", ""], ["SHRC", "save: only from the front panel, which checks the analyzer's memory first", ""], ...[1, 2, 3, 4, 5, 6].map(n => ["UR" + n, "USER softkey " + n, ""]), ["LOF", "no title", ""],
   ["GPL", "text on the screen", "?"], ["G0", "marker, place on the screen", "?"], ["G1", "second marker, place on the screen", "?"], ["G2", "display line, place on the screen", "?"],
   ["DL4", "end replies with LF + EOI", ""], ["HD0", "no headers in replies", ""], ["S0", "service requests on", ""], ["S1", "service requests off", ""], ["S2", "clear status byte", ""],
 ];
@@ -36,8 +36,9 @@ const FLAGS = ["UNCAL", "cal done", "sweep done", "average done", "", "syntax er
 function explain(tx, rx) {
   if (tx === "++loc") return "front panel back to local";
   if (tx === "++spoll") { const b = parseInt(rx); return "status byte" + (isNaN(b) ? "" : b ? ": " + FLAGS.filter((x, i) => x && b >> i & 1).join(", ") : ": nothing to report"); }
-  if (/^\$RM/i.test(tx)) return "read calibration memory";
+  const place = tx.match(/^\$\s*RM[A-Z]*H([0-9A-F]+)$/i); if (place) { const at = parseInt(place[1], 16); return `read ${at < 0x100000 ? "firmware" : { 0x60: "settings memory", 0x68: "calibration memory" }[at >> 14] ?? "memory"}`; }
   const title = tx.match(/^LON\/(.*)\/$/i); if (title) return "title: " + title[1];
+  const list = tx.match(/^(SH )?RC (\d) (GZ SF4)?/); if (list) return list[3] ? `protect channel ${list[2]}, or end that` : `${list[1] ? "save in" : "recall"} channel ${list[2]}`;
   const all = tx.split(/\s+/).map(w => {
     if (/^-?[\d.]+([A-Z]{2})?$/i.test(w)) return w;
     const u = w.toUpperCase(), c = BYLEN.find(c => u.startsWith(c[0])); if (!c) return u.endsWith("?") ? "" : "?";

@@ -190,13 +190,21 @@
   <div class="navrow"><button data-dismiss>Cancel</button><button id="txgo" class="primary" disabled>Set up the analyzer</button></div>
 </dialog>
 
-<dialog id="eedlg">
-  <h2>Back up the calibration EEPROM</h2>
-  <p>This chip holds the factory calibration. If it's ever lost, only a calibration lab can recreate it, so keep a copy somewhere safe.</p>
-  <p>The chip is only read, never written. It's read twice and compared, which takes a minute or more. You can close this window meanwhile.</p>
-  <div id="eeprom-bar" hidden><div id="eeprom-fill"></div></div>
-  <p id="eeprom-msg"></p>
-  <div class="navrow"><button data-dismiss>Close</button><button id="eeprom" class="primary">Back up now</button></div>
+<dialog id="bkdlg">
+  <h2>Back up the analyzer's chips</h2>
+  <p>They are only read, never written. Everything is read twice and compared. The live picture goes on meanwhile, only slower, and you can close this window.</p>
+  <div class="box" id="bk-eeprom">
+    <button>Back up</button><b>Calibration</b> <span class="hint">EEPROM, 16 KB, takes a minute</span>
+    <p>The factory's corrections for this one analyzer, and which options it has. If that's ever lost, only a calibration lab can make it again.</p>
+    <div class="meter" hidden><div></div></div><p class="state"></p><p class="last hint"></p>
+  </div>
+  <div class="box" id="bk-firmware">
+    <button>Back up</button><b>Firmware</b> <span class="hint">EPROMs, takes about 18 minutes</span>
+    <p>The program that runs the analyzer. Chips from the nineties can forget it, and with a copy you can make new ones. It belongs to Advantest, so keep the copy to yourself.</p>
+    <div class="meter" hidden><div></div></div><p class="state"></p><p class="last hint"></p>
+  </div>
+  <p class="hint">Kept in <span id="bkwhere" class="where"></span></p>
+  <div class="navrow"><span></span><button data-dismiss>Close</button></div>
 </dialog>
 
 <dialog id="recdlg">
@@ -233,6 +241,13 @@
   <div class="navrow"><a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE" target="_blank" rel="noopener">Project page</a><button data-dismiss class="primary">Close</button></div>
 </dialog>
 
+<dialog id="askdlg" role="alertdialog" aria-labelledby="askhead" aria-describedby="askmore">
+  <h2 id="askhead"></h2>
+  <p id="askmore"></p>
+  <input id="asktext" aria-labelledby="askhead" aria-describedby="askmore" autocomplete="off" spellcheck="false">
+  <div class="navrow"><button data-dismiss>Cancel</button><button id="askyes" class="primary"></button></div>
+</dialog>
+
 <script src="/core.js"></script>
 <script src="/plot.js"></script>
 <script src="/waterfall.js"></script>
@@ -245,6 +260,8 @@
 <script src="/noise.js"></script>
 <script src="/watch.js"></script>
 <script src="/saved.js"></script>
+<script src="/channels.js"></script>
+<script src="/backup.js"></script>
 <script src="/learn.js"></script>
 <script src="/wizard.js"></script>
 <script src="/app.js"></script>

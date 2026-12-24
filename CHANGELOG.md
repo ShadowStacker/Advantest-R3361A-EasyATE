@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.0
+
+- **SAVE and RECALL on the front panel:** the ten channels in the analyzer's own memory, with their titles, their main settings and WRITE PROTECT. Prepare your setups on the computer, and use them without it. EasyATE looks at that memory first and sends nothing if the analyzer would crash. More in the [guide](docs/FRONT-PANEL.md#save-and-recall)
+- **Backup of the firmware:** *Calibrate → Back up calibration and firmware…* now copies the program that runs the analyzer, too. Both chips are only read, over the GPIB cable, and everything is read twice and compared. The firmware takes about 18 minutes. Meanwhile the live picture goes on, and you can close the window. `easyate firmware-backup FILE` does it from the command line
+- **Why RECALL and SAVE can crash the analyzer,** how to check whether yours does that, and how to put it right: it's all in the [GPIB notes](docs/GPIB.md#when-recall-or-save-crashes-the-analyzer). The analyzer's own keys show the same list, so check that before you use them. The advice in 1.4.0 left that out. On the development unit, both have worked since its memory was cleared
+- The GPIB notes also tell what's where in the analyzer's memory, how to save and recall over the cable, and which commands and menus the manual leaves out
+- The report of a calibration backup names more options
+
+Fixed:
+
+- Questions such as the one before PRESET come in a box of EasyATE's own. Browsers that show none, for example those inside other programs, took them for cancelled: PRESET, LABEL, deleting and replacing files, ending transmitter mode and turning off the input protection did nothing there. The live picture goes on meanwhile, too
+- That report took the word for the RECALL mode for the printer option
+- `RC?`, `RF` and `RN` open the same list as `RC`, but the terminal still sent them. It refuses them now, and so it does with `FCS`, which writes to the calibration memory
+- The terminal shows the answer when you read the analyzer's memory with `$RM…`. Before, it sent the line and didn't wait. And `VER?` is the model as a number, not the version of the firmware
+
 ## 1.7.0
 
 - **Band watch** (press **K**): who's on the air, and when? It looks at one of 12 bands again and again, for minutes or for a whole night, and shows how busy each channel was, with a list of all transmissions. For example, it tells which of the 104 Meshtastic slots are in use. The page can be closed meanwhile

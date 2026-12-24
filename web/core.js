@@ -1,5 +1,5 @@
-// What every part of the page uses: the analyzer's settings, talking to the server, the settings strip,
-// input protection and the EEPROM backup.
+// What every part of the page uses: the analyzer's settings, talking to the server, the settings strip
+// and input protection.
 const docs = [document];    // this window, and those that parts of the page were moved to
 const away = {};            // which parts those are, see app.js
 const $ = id => { for (const d of docs) { const e = d.getElementById(id); if (e) return e; } return null; };
@@ -111,14 +111,19 @@ function fill() {
   $("dbdiv").value = String(S.dbdiv); $("detector").value = S.detector;
   for (const k of ["rbw", "vbw", "sweep", "att"]) document.querySelector(`[data-set=${k}]`).classList.toggle("on", !!S[k + "_auto"]);
   $("tgcell").hidden = S.tg == null; $("tgcell").classList.toggle("on", !!S.tg_on); $("tgbtn").classList.toggle("on", !!S.tg_on); $("tgbtn").textContent = S.tg_on ? "on" : "off";
-  // things that are easily forgotten: one click puts them right
-  const flags = [S.cal && ["30 MHz test signal is on", "Switch it off", () => act("cal_off")],
-    S.span === 0 && ["Zero span", "Back to a normal span", back], S.span_mode === "log" && ["Log span", "Back to a normal span", () => act("linear")],
-    S.auto_local === false && ["Keys locked", "Release the analyzer's own keys after every request", () => act("auto_local", true)]].filter(Boolean);
+  showFlags();
+}
+// things that are easily forgotten: one click puts them right. And a backup, which takes long
+function showFlags() {
+  const { running, chips, done, size } = BK.job;
+  const flags = [S.cal && ["30 MHz test signal is on ×", "Switch it off", () => act("cal_off")],
+    S.span === 0 && ["Zero span ×", "Back to a normal span", back], S.span_mode === "log" && ["Log span ×", "Back to a normal span", () => act("linear")],
+    S.auto_local === false && ["Keys locked ×", "Release the analyzer's own keys after every request", () => act("auto_local", true)],
+    running && [`Backing up the ${CHIPS[chips]}${size ? ` ${Math.floor(100 * done / size)}%` : "…"}`, "Show how far it is", openBackups]].filter(Boolean);
   const key = flags.map(f => f[0]).join();
   if ($("flags").dataset.key !== key) {
     $("flags").dataset.key = key;
-    $("flags").replaceChildren(...flags.map(([text, tip, run]) => { const b = el("button", "", text + " ×"); b.title = tip; b.onclick = run; return b; }));
+    $("flags").replaceChildren(...flags.map(([text, tip, run]) => { const b = el("button", "", text); b.title = tip; b.onclick = run; return b; }));
   }
 }
 // one step up or down, like the analyzer's own step keys
@@ -204,6 +209,25 @@ async function singleSweep() {
 }
 $("run").onclick = toggleRun; $("single").onclick = singleSweep;
 
+// ---------- questions ----------
+// In a box of the page's own: browsers inside other programs often show none and answer Cancel, and the others stop the live picture.
+// What comes before an empty line is the heading. `yes`: what the button says. `win`: the window it was asked in.
+let answer = null;   // where the answer goes, while there's a question
+function question(text, yes, win, value, max) {
+  answer?.(null);
+  const box = $("askdlg"), field = $("asktext"), [head, more = ""] = text.split("\n\n");
+  $("askhead").textContent = head; $("askmore").textContent = more; $("askyes").textContent = yes;
+  field.hidden = value == null; field.value = value ?? ""; if (max) field.maxLength = max;
+  if (box.ownerDocument !== win.document) win.document.body.append(box);
+  box.showModal(); if (!field.hidden) field.select();
+  return new Promise(done => { answer = a => { answer = null; box.close(); if (box.ownerDocument !== document) document.body.append(box); done(a); }; });
+}
+const askYes = (text, yes, win = window) => question(text, yes, win).then(a => a != null);
+const askText = (text, yes, value, max, win = window) => question(text, yes, win, value.slice(0, max), max);   // null: cancelled
+$("askyes").onclick = () => answer?.($("asktext").value);
+$("asktext").onkeydown = e => { if (e.key === "Enter" && !e.repeat) { e.preventDefault(); $("askyes").click(); } };
+$("askdlg").addEventListener("close", () => { if (!$("askdlg").open) answer?.(null); });
+
 // ---------- files ----------
 // A line in a list of files, such as recordings. A click opens it, and it can be renamed, copied and deleted.
 // `change`: tells the program to do one of these.
@@ -217,7 +241,7 @@ function fileRow({ name, title, cells = [], tip, folder, busy, open, change }) {
     box.value = title; box.title = "Enter saves the name"; b.replaceWith(box); box.select(); box.focus(); box.onblur = done;
     box.onkeydown = e => { if (e.key === "Enter") change({ do: "rename", name, to: box.value }); if (e.key === "Escape") { e.preventDefault(); done(); } };
   };
-  const remove = () => row.ownerDocument.defaultView.confirm(`Delete “${title}”${cells[0] ? ` (${cells[0]})` : ""}?\n\nThis can't be undone.`) && change({ do: "delete", name });
+  const remove = async () => { if (await askYes(`Delete “${title}”${cells[0] ? ` (${cells[0]})` : ""}?\n\nThis can't be undone.`, "Delete", row.ownerDocument.defaultView)) change({ do: "delete", name }); };
   row.append(b, small("Rename", "Give it a name", rename), copy, small("Delete", "Delete it from the disk", remove));
   return row;
 }
@@ -225,26 +249,6 @@ function download(blob, ext) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
   const now = new Date(); a.download = `easyate-${new Date(now - now.getTimezoneOffset() * 6e4).toISOString().replace(/[:.]/g, "-").slice(0, 19)}.${ext}`; a.click();
 }
-
-// ---------- EEPROM backup ----------
-async function eepromPoll() {
-  let j; try { j = await fetch("/api/eeprom").then(r => r.json()); } catch (e) { return; }
-  const msg = $("eeprom-msg"), busy = j.state === "running";
-  $("eeprom-bar").hidden = !busy; $("eeprom").disabled = busy;
-  if (busy) {
-    eeprom_asked = true; const part = `${(100 * j.done / j.total).toFixed(0)}%`; $("eeprom-fill").style.width = part;
-    msg.textContent = `Reading… ${part} (pass ${j.done < j.total / 2 ? 1 : 2} of 2)`; if (!$("eedlg").open) log("Backing up the EEPROM… " + part);
-    setTimeout(eepromPoll, 700);
-  } else if (j.state === "done") {
-    const r = j.report, c = r.checksum, link = (file, text) => { const a = el("a", "", text); a.href = "/backups/" + file; return a; };
-    msg.replaceChildren(`Saved as ${r.file} (model ${r.model}). `, c.match ? `Checksum OK (${c.computed}). ` : `Checksum MISMATCH: computed ${c.computed}, stored ${c.stored}. `,
-      link(r.file, "Download copy"), " · ", link(r.file.replace(/\.bin$/, ".json"), "Report"));
-    if (eeprom_asked) log("EEPROM backup done: " + r.file); eeprom_asked = false;
-  } else if (j.state === "error") { msg.textContent = j.error; log(j.error, true); }
-}
-let eeprom_asked = false;
-async function backupEeprom() { eeprom_asked = true; await act("eeprom_backup"); eepromPoll(); }
-$("eeprom").onclick = backupEeprom;
 
 // ---------- input protection ----------
 function showGuard(g) {
@@ -262,9 +266,9 @@ function showGuard(g) {
   al.style.display = g.alarm ? "flex" : "none";
   if (g.alarm) { al.className = g.alarm.danger ? "danger" : ""; al.firstElementChild.textContent = minus(g.alarm.text); $("findlvl").style.display = g.alarm.danger ? "none" : ""; }
 }
-$("guardbtn").onclick = () => {
+$("guardbtn").onclick = async () => {
   const on = !!$("guardbtn").dataset.on;
-  if (on && !confirm("Turn off input protection?\n\nThe attenuator can then be set below 10 dB, and strong signals no longer raise it. Only do this for weak signals, with no transmitter nearby.")) return;
+  if (on && !await askYes("Turn off input protection?\n\nThe attenuator can then be set below 10 dB, and strong signals no longer raise it. Only do this for weak signals, with no transmitter nearby.", "Turn it off")) return;
   act("guard", !on);
 };
 $("ackalarm").onclick = () => act("guard_ack");
@@ -300,9 +304,9 @@ async function planTx() {
   $("txgo").disabled = !p.ok;
 }
 ["txp", "txu", "txa", "txr", "txf"].forEach(id => $(id).addEventListener("input", planTx));
-function transmitter() {
+async function transmitter() {
   if ($("txbtn").dataset.tx) {
-    if (confirm("Is the transmitter disconnected from the analyzer?\n\nEnding transmitter mode lets the attenuator go back down.")) act("tx_end");
+    if (await askYes("Is the transmitter disconnected from the analyzer?\n\nEnding transmitter mode lets the attenuator go back down.", "Yes, it's disconnected")) act("tx_end");
     return;
   }
   $("txdlg").showModal(); planTx();

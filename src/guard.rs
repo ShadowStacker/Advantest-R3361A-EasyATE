@@ -126,6 +126,16 @@ pub fn refuse(text: &str, floor: f64) -> Option<String> {
     })
 }
 
+/// The same for a channel of the analyzer, which was saved with this much attenuation.
+pub fn refuse_channel(n: usize, att: f64, floor: f64) -> Option<String> {
+    let why = if floor > FLOOR {
+        format!("While a transmitter is connected, it has to be {floor:.0} dB or more. End transmitter mode first.")
+    } else {
+        format!("The protection keeps it at {floor:.0} dB or more. Switch the guard off if you need less.")
+    };
+    (att < floor).then(|| format!("Blocked by input protection: channel {n} was saved with the attenuator at {att:.0} dB. {why}"))
+}
+
 /// A checked plan for connecting a transmitter.
 #[derive(Debug)]
 pub struct Plan {
@@ -274,5 +284,7 @@ mod tests {
         for ok in ["AT UP", "CF DN", "CF CD CD", "RE-10DB", "CF 1 0 0 MZ", "CO", "UR", "ME", "MN FD", "AT", "AT?"] {
             assert!(refuse(ok, TX_FLOOR).is_none(), "{ok}");
         }
+        assert!(refuse_channel(5, 10.0, FLOOR).is_none() && refuse_channel(5, 0.0, 0.0).is_none() && refuse_channel(5, 30.0, TX_FLOOR).is_none());
+        assert!(refuse_channel(5, 0.0, FLOOR).unwrap().contains("guard off") && refuse_channel(5, 10.0, TX_FLOOR).unwrap().contains("transmitter mode"));
     }
 }

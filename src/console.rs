@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Who caused some traffic. `Survey`, `Poll` and `Eeprom` are high-volume and hidden by default.
+/// Who caused some traffic. `Survey`, `Poll` and `Backup` are high-volume and hidden by default.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Source {
     You,
@@ -17,7 +17,7 @@ pub enum Source {
     /// The ghost test, the noise finder and the mains test.
     Check,
     Poll,
-    Eeprom,
+    Backup,
 }
 
 impl Source {
@@ -31,12 +31,12 @@ impl Source {
             Source::Survey => "survey",
             Source::Check => "check",
             Source::Poll => "poll",
-            Source::Eeprom => "eeprom",
+            Source::Backup => "backup",
         }
     }
 
     fn background(self) -> bool {
-        matches!(self, Source::Poll | Source::Eeprom | Source::Survey)
+        matches!(self, Source::Poll | Source::Backup | Source::Survey)
     }
 }
 

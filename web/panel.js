@@ -11,6 +11,7 @@ const FP = {
   scale: null,                // start, stop, ref, dbdiv and ndiv of the last one
   queue: [], sending: false, at: 0, after: 0,   // keys on their way, when the last one was pressed, and a timer
   looping: false, angle: 0, note: "", noteTimer: 0,
+  list: null, channel: null,  // the list of RECALL and SAVE, see channels.js, and the channel that was used last
 };
 const frontOpen = () => !$("front").hidden;
 
@@ -127,15 +128,15 @@ function paintTube(c) {
 
   c.font = '600 14.4px ui-monospace, "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace'; c.textAlign = "center"; c.textBaseline = "middle";
   // `reverse`: for what's chosen. Text covers the grid and the traces, as on the analyzer's own screen
-  const write = (row, col, text, reverse) => {
+  const write = (row, col, text, reverse, color = AMBER) => {
     const x = letterX(col), y = lineY(row), w = 8.63 * text.length;
     if (reverse || row > 1 && row < 23 && col > 9 && col < 54) { c.fillStyle = reverse ? AMBER : TUBE; c.globalAlpha = reverse ? 1 : .82; c.fillRect(x - 1, y - 8, w + 2, 15.5); c.globalAlpha = 1; }
-    c.fillStyle = reverse ? TUBE : AMBER;
+    c.fillStyle = reverse ? TUBE : color;
     [...text].forEach((ch, i) => ch !== " " && c.fillText(ch, x + 8.63 * (i + .5), y + .5));
   };
   const entry = entryText(), rows = FP.now.text || [];
   rows.forEach((text, row) => {
-    if (entry && (row === 5 || row === 6)) text = " ".repeat(ENTRYWIDTH) + text.slice(ENTRYWIDTH);
+    if ((entry || listing()) && (row === 5 || row === 6)) text = " ".repeat(ENTRYWIDTH) + text.slice(ENTRYWIDTH);
     text = text.replace(/([AB]-(?:A|B|DL)) ([AB])(?!\S)/, "$1→$2").replace("V/ Hz", "V/√Hz");   // they have no letter for these
     for (const m of text.matchAll(/\S+( \S+)*/g)) write(row, m.index, m[0]);
     if (row !== 1 && row < 17) return;
@@ -162,14 +163,19 @@ function paintTube(c) {
       line.split("/").forEach((word, i) => { if (i) write(row, col++, "/"); if (word) write(row, col, word, k++ === on); col += word.length; });
     });
   });
+  if (listing()) paintList(c, write);
   const box = FP.note || busyMsg || trouble;
-  if (box) {
-    const lines = box.split("\n").flatMap(wrap), y = lineY(3) - 12, high = 26 + 16.87 * lines.length;
-    c.fillStyle = TUBE; c.fillRect(letterX(8), y, 8.63 * 40, high); c.strokeStyle = AMBER; c.lineWidth = 1.2; c.strokeRect(letterX(8), y, 8.63 * 40, high); c.fillStyle = AMBER; c.fillRect(letterX(8), y, 8.63 * 40, 7);
-    lines.forEach((t, i) => write(4 + i, 28 - Math.floor(t.length / 2), t));
+  if (box) {   // over the list, it covers whole lines
+    const over = listing(), [col, wide] = over ? LISTAT : [8, 40], lines = box.split("\n").flatMap(t => wrap(t, Math.floor(wide) - 3)), end = lineY(3 + lines.length), y = over ? LISTTOP : lineY(3) - 12;
+    paintWindow(c, col, wide, y, over ? Math.max(lineY(7), end + 9) : end + 14);
+    lines.forEach((t, i) => write(4 + i, Math.round(col + (wide - t.length) / 2), t));
   }
 }
-const wrap = text => text.split(" ").reduce((all, w) => { const last = all[all.length - 1]; if (last && (last + " " + w).length <= 37) all[all.length - 1] += " " + w; else all.push(w); return all; }, []);
+function paintWindow(c, col, wide, top, end) {
+  const of = [letterX(col), top, 8.63 * wide]; c.lineWidth = 1.2;
+  c.fillStyle = TUBE; c.fillRect(...of, end - top); c.strokeStyle = c.fillStyle = AMBER; c.strokeRect(...of, end - top); c.fillRect(...of, 7);
+}
+const wrap = (text, wide) => text.split(" ").reduce((all, w) => { const last = all[all.length - 1]; if (last && (last + " " + w).length <= wide) all[all.length - 1] += " " + w; else all.push(w); return all; }, []);
 // a number that's being typed, and what it's for
 function entryText() {
   if (!FP.typed && !FP.minus) return null;
@@ -178,7 +184,7 @@ function entryText() {
 function showLamps() {
   const s = nowS(), on = { TA: visible("A"), TB: visible("B"), SH: FP.shift, TG: FP.now.state?.TG ? FP.now.state.TG === "1" : s.tg_on, sweep: !trouble && !!s.trigger && s.trigger !== "single", remote: polling() || s.auto_local === false };
   for (const k in on) keyEl(k)?.classList.toggle("on", !!on[k]);
-  $("front").classList.toggle("shifted", FP.shift);
+  $("front").classList.toggle("shifted", FP.shift); $("front").classList.toggle("listing", listing());
   const name = `${s.model || "R3361"} SPECTRUM ANALYZER`; if ($("fpmodel").dataset.for !== name) { $("fpmodel").dataset.for = name; $("fpmodel").innerHTML = `${name} <tspan font-size="18" dx="6">9kHz-${maxHz() / 1e9}GHz</tspan>`; }
 }
 const keyEl = id => $("front").querySelector(`[data-k="${id}"]`);
@@ -264,6 +270,7 @@ function pressKey(id) {
   notice("");
   if (/^S\d$/.test(id)) return pressSoft(SOFT[FP.menu]?.[1][id[1]]);
   if (id === "SH") { FP.shift = !FP.shift; return paintFront(); }
+  if (listing() && (FP.shift || !/^[\d.]$/.test(id) && ![...UNITKEYS, ...STEPS, "BS"].includes(id))) FP.menu = null;   // any other key closes the list
   if (FP.shift) { FP.shift = false; return FACE[id][2] ? SHIFTED[id]() : notice("There's no blue function on this key."); }
   if (/^[\d.]$/.test(id)) return typeKey(id);
   if (UNITKEYS.includes(id)) return endNumber(id);
@@ -272,7 +279,7 @@ function pressKey(id) {
   if (id === "LC") return lockOut();
   if (id === "IP") return preset(windowOf());
   if (id === "TG" && S.model && S.tg == null) return notice("This analyzer has no tracking generator.");
-  if (id === "RC") return openSaved(false, windowOf());
+  if (id === "RC") return openList(false);
   if (id === "UR") return byHand("USER");
   FP.menu = id === "MO" ? null : id; choose(id);
 }
@@ -292,15 +299,19 @@ function pressSoft(s) {
 const windowOf = () => $("front").ownerDocument.defaultView;
 const SHIFTED = {
   TA: () => choose("AI"), TB: () => choose("BI"), LC: () => notice(`The GPIB address is ${S.addr}. Changing it would cut this connection.`),
-  UR: () => byHand("DEFINE"), RC: () => openSaved(true, windowOf()), 4: () => byHand("MEM CD"), 8: () => notice("Plots need this cable for the plotter. Use File, Save picture instead."),
+  UR: () => byHand("DEFINE"), RC: () => openList(true), 4: () => byHand("MEM CD"), 8: () => notice("Plots need this cable for the plotter. Use File, Save picture instead."),
   0: () => { FP.menu = "SH0"; choose("WN"); }, 1: () => showMenu("SH1"), 6: () => showMenu("SH6"), 7: () => showMenu("SH7"),
-  9: () => { const text = windowOf().prompt("Title for the top line of the screen, 49 letters at most. The analyzer shows them as capitals. Empty: no title."); if (text != null) sendKeys(text.trim() ? `LON/${text.replace(/[/?]/g, " ").trim().slice(0, 49)}/` : "LOF"); },
+  9: async () => {
+    const text = await askText("A title for the top line of the screen\n\n49 letters at most. Empty: no title.", "Show it", (FP.now.text?.[0] ?? "").trim(), 49, windowOf());
+    if (text != null) sendKeys(text.trim() ? `LON/${text.replace(/[/?]/g, " ").trim()}/` : "LOF");
+  },
 };
 const SPECIAL = {
   sign: () => { FP.minus = !FP.minus; paintFront(); },
   auto: () => { FP.picked = false; sendKeys({ RB: "BA", VB: "VA", SW: "AS", AT: "AA" }[FP.fn] ?? "AC"); },
   run: () => { if (running) sendKeys("FR"); else toggleRun(); },
   single: () => { FP.fn = null; singleSweep(); }, wizard: () => showPanel("wiz"), hand: s => byHand(keyText(s[0])),
+  recall: () => recallChannel(), save: () => saveChannel(), protect: () => protectChannel(), stored: () => openSaved(FP.list.save, windowOf()),
 };
 const showMenu = id => { FP.menu = id; FP.typed = ""; FP.minus = false; paintFront(); };
 // While a window is open on the analyzer, it takes no commands, and the next one can make it hang
@@ -315,6 +326,7 @@ const resetFront = () => Object.assign(FP, { menu: null, fn: null, typed: "", mi
 const UNITKEYS = ["GZ", "MZ", "KZ", "HZ"];
 const ENDS = { f: { GZ: "GZ", MZ: "MZ", KZ: "KZ", HZ: "HZ" }, l: { GZ: "DB", MZ: "-DB", KZ: "MV" }, t: { MZ: "SC", KZ: "MS", HZ: "US" }, n: { GZ: "GZ", MZ: "GZ", KZ: "GZ", HZ: "GZ" } };
 function typeKey(d) {
+  if (listing()) return d === "." ? null : chooseChannel(+d);
   if (!FP.fn) notice("Choose what the number is for first, for example CENTER FREQ.");
   else if (FP.typed.length < 12 && !(d === "." && FP.typed.includes("."))) FP.typed += d;
   paintFront();
@@ -329,6 +341,7 @@ function endNumber(unit) {
   sendKeys(/^[AB]G$/.test(FP.fn) ? `${FP.fn} ${number}` : FP.fn === "OBW" ? `OBW${number} OBW` : FP.fn + number);
 }
 function turnBy(step, n) {
+  if (listing()) return chooseChannel(FP.list.at + (["UP", "CD", "FD"].includes(step) ? -n : n));   // the knob to the right goes down the list
   if (!FP.fn && !FP.fnName) return notice("Choose what to change first, for example CENTER FREQ.");
   FP.typed = ""; FP.minus = false;
   // the function goes first, in case something else was set in the meantime
@@ -363,7 +376,7 @@ async function frontLoop() {
   FP.looping = false;
 }
 function showFront(on) {
-  if (!on) putBack("front");
+  if (!on) { putBack("front"); if (listing()) FP.menu = null; }
   $("front").hidden = !on; $("frontbtn").classList.toggle("on", on); localStorage.setItem("easyate_front", on ? "1" : ""); placeFront();
   if (on) { paintFront(); frontLoop(); } else draw();
 }
@@ -428,11 +441,13 @@ function showTip(id) {
 function frontKeyboard(e) {
   if (!frontOpen()) return false;
   const k = e.key, number = FP.typed || FP.minus, knob = { ArrowLeft: "CD", ArrowRight: "CU", ArrowUp: "UP", ArrowDown: "DN" }[k], unit = { g: "GZ", m: "MZ", k: "KZ", h: "HZ" }[k.toLowerCase()];
-  if (/^[\d.]$/.test(k) || k === ",") typeKey(k === "," ? "." : k);
+  if (listing() && k === "Enter") pressKey("S0");
+  else if (listing() && k === "Escape" && !FP.shift) { FP.menu = null; notice(""); }
+  else if (/^[\d.]$/.test(k) || k === ",") typeKey(k === "," ? "." : k);
   else if (k === "-" && FP.fn) SPECIAL.sign();
-  else if (k === "Backspace" && number) pressKey("BS");
+  else if (k === "Backspace" && (number || listing())) pressKey("BS");
   else if (k === "Escape" && (number || FP.shift)) { Object.assign(FP, { typed: "", minus: false, shift: false }); paintFront(); }
-  else if (knob && FP.fn) turnBy(knob, 1);
+  else if (knob && (FP.fn || listing())) turnBy(knob, 1);
   else if (number && unit) endNumber(unit);
   else if (number && k === "Enter") {
     const kind = entryKind(); if (!FP.typed) return true;

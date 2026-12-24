@@ -1,6 +1,8 @@
 //! Local web server: serves the page and the JSON API it uses.
 use crate::activity::{Activity, Rules};
+use crate::backup::{self, Chips};
 use crate::calwizard::{lock, CalJob};
+use crate::channels::{self, quietly, Memory};
 use crate::console::{Console, Source};
 use crate::explore::Explorer;
 use crate::guard::{self, Seen};
@@ -8,15 +10,14 @@ use crate::history::{self, History, Line, Lines};
 use crate::measure::{Limits, Task};
 use crate::noise::Finder;
 use crate::prologix::Res;
-use crate::r3361::{eeprom_report, max_hz, settle_time, Look, Val, EEPROM_BASE, EEPROM_SIZE, R3361};
+use crate::r3361::{max_hz, settle_time, Look, Val, R3361};
 use crate::saved::{Saved, Setup};
 use crate::survey::{Plan, Survey};
 use crate::watch::Watch;
 use crate::{ghosts, mains, noise};
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 18] = [
+const PAGE: [(&str, &str, &str); 20] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -43,6 +44,8 @@ const PAGE: [(&str, &str, &str); 18] = [
     ("/noise.js", "text/javascript", include_str!("../web/noise.js")),
     ("/watch.js", "text/javascript", include_str!("../web/watch.js")),
     ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
+    ("/channels.js", "text/javascript", include_str!("../web/channels.js")),
+    ("/backup.js", "text/javascript", include_str!("../web/backup.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
     ("/app.js", "text/javascript", include_str!("../web/app.js")),
@@ -87,12 +90,12 @@ pub struct App {
     ghosts: Mutex<Value>,
     mains: Mutex<Value>,
     backups: PathBuf,
+    /// Also held while starting a backup, a calibration step or a measurement, so that no two of them can start
+    /// at the same time.
+    backup: Mutex<backup::Job>,
     model: String,
     /// Give the front panel back after every request.
     auto_local: AtomicBool,
-    /// Progress of the EEPROM backup. Also held while starting a backup, a calibration step or a measurement,
-    /// so that no two of them can start at the same time.
-    eeprom: Mutex<Map<String, Value>>,
     console: Arc<Console>,
     guard: Mutex<GuardState>,
     explorer: Mutex<Explorer>,
@@ -156,8 +159,8 @@ impl App {
             cal: CalJob::new(sa.clone()),
             sa,
             backups: folders.backups,
+            backup: Mutex::default(),
             auto_local: AtomicBool::new(true),
-            eeprom: Mutex::new(obj(json!({"state": "idle"}))),
         })
     }
 
@@ -262,6 +265,7 @@ impl App {
             "/api/recordings" => json_reply((lock(&self.history).list(), 200)),
             "/api/recording" => json_reply((lock(&self.history).status(), 200)),
             "/api/saved" => json_reply((lock(&self.saved).list(), 200)),
+            "/api/channels" => json_reply(self.with_analyzer(Source::App, |sa| Memory::read(sa)?.list(sa))),
             "/api/surveys" => json_reply((self.survey.list(), 200)),
             // how far the survey is, and with `from` its levels from that point on
             "/api/survey" => json_reply((self.survey.progress(arg("from").map(|_| num("from") as usize)), 200)),
@@ -284,11 +288,17 @@ impl App {
                 }))
             }
             "/api/console" => json_reply((self.console.since(num("since") as u64, num("all") == 1.0), 200)),
-            "/api/eeprom" => json_reply((lock(&self.eeprom).clone().into(), 200)),
+            "/api/backup" => {
+                let mut all = lock(&self.backup).json();
+                all["folder"] = json!(self.backups.display().to_string());
+                all["list"] = Chips::ALL.map(|c| (c.name().to_string(), backup::list(&self.backups, c).into())).into_iter().collect::<Map<_, _>>().into();
+                json_reply((all, 200))
+            }
             "/api/cal" => {
                 let mut m = self.cal.status();
-                m.insert("backups".into(), self.list_backups().into());
-                m.insert("eeprom_running".into(), json!(lock(&self.eeprom)["state"] == "running"));
+                m.insert("backups".into(), backup::list(&self.backups, Chips::Eeprom).into());
+                let job = lock(&self.backup).json();
+                m.insert("backing_up".into(), if job["running"] == true { job["chips"].clone() } else { Value::Null });
                 json_reply((m.into(), 200))
             }
             _ => match PAGE.iter().find(|p| p.0 == path) {
@@ -296,7 +306,7 @@ impl App {
                     .with_header(header("Content-Type", &format!("{kind}; charset=utf-8")))
                     .with_header(header("Cache-Control", "no-cache")).boxed(), // so that an update shows at once
                 None => {
-                    let backup = path.strip_prefix("/backups/").filter(|n| is_backup(n, &[".bin", ".json"])).map(|n| self.backups.join(n));
+                    let backup = path.strip_prefix("/backups/").filter(|n| backup::is_one(n, &[".bin", ".json"])).map(|n| self.backups.join(n));
                     let named = |folder: &str| path.strip_prefix(folder).map(decode);
                     let file = backup.or_else(|| lock(&self.history).path(&named("/recordings/")?).ok())
                         .or_else(|| lock(&self.saved).path(&named("/settings/")?).ok()).or_else(|| self.survey.store.path(&named("/surveys/")?).ok());
@@ -460,6 +470,7 @@ impl App {
             "/api/recordings" => return files(self.recordings(data)),
             "/api/surveys" => return files(self.surveys(data)),
             "/api/check" => return files(self.checks(data)),
+            "/api/backup" => return files(self.back_up(data)),
             _ => {}
         }
         if disturbs(path, data) && lock(&self.history).watch().is_some() {
@@ -469,8 +480,8 @@ impl App {
         json_reply(match path {
             "/api/cal/run" => {
                 let step = data["step"].as_str().unwrap_or("");
-                let eeprom = lock(&self.eeprom);
-                let started = if let Some(what) = self.at_work(&eeprom) {
+                let backup = lock(&self.backup);
+                let started = if let Some(what) = self.at_work(&backup) {
                     Err(format!("{what} first"))
                 } else if lock(&self.guard).tx && step != "finish" {
                     Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: calibration lowers the attenuator".into())
@@ -517,10 +528,11 @@ impl App {
                 sa.screen(&states(ask))
             }),
             "/api/saved" => self.settings(data),
+            "/api/channels" => self.with_analyzer(Source::Panel, |sa| self.channel(sa, data)),
             "/api/raw" => self.with_analyzer(Source::You, |sa| {
                 let t = text(data, "text")?.trim();
                 self.allow(t)?;
-                let reply = if t.ends_with('?') { Some(sa.ask(t)?) } else { sa.cmd(t).map(|()| None)? };
+                let reply = if has_answer(t) { Some(sa.ask(t)?) } else { sa.cmd(t).map(|()| None)? };
                 self.hold_attenuator(sa)?;
                 Ok(json!({"reply": reply}))
             }),
@@ -661,27 +673,15 @@ impl App {
             "detector" => sa.set_detector(arg.as_str().unwrap_or(""))?,
             "local" => sa.local()?,
             "auto_local" => self.auto_local.store(arg.as_bool().unwrap_or(false), Ordering::Relaxed),
-            "eeprom_backup" => {
-                let mut job = lock(&self.eeprom);
-                if job["state"] != "running" {
-                    if let Some(what) = self.at_work(&job) {
-                        return Err(format!("{what} first"));
-                    }
-                    *job = obj(json!({"state": "running", "done": 0, "total": 2 * EEPROM_SIZE}));
-                    let app = self.clone();
-                    std::thread::spawn(move || app.eeprom_job());
-                }
-                return Ok(json!({"started": true}));
-            }
             _ => return Err(format!("unknown action {name}")),
         }
         Ok(json!({}))
     }
 
     /// What else needs the analyzer for a while, as something to do.
-    fn at_work(&self, eeprom: &Map<String, Value>) -> Option<&'static str> {
-        if eeprom["state"] == "running" {
-            Some("wait for the EEPROM backup to finish")
+    fn at_work(&self, backup: &backup::Job) -> Option<&'static str> {
+        if backup.running() {
+            Some("wait for the backup to finish, or stop it,")
         } else if self.cal.running() {
             Some("wait for the calibration step to finish")
         } else if self.survey.running() {
@@ -721,6 +721,33 @@ impl App {
         }
     }
 
+    /// The same in the analyzer's own memory, which has ten channels.
+    fn channel(&self, sa: &mut R3361, data: &Value) -> Res<Value> {
+        let n = data["channel"].as_u64().map(|n| n as usize).filter(|n| *n < channels::CHANNELS).ok_or("missing \"channel\"")?;
+        let memory = Memory::read(sa)?;
+        match text(data, "do")? {
+            "recall" => {
+                let mut before = quietly(sa, Setup::read)?;
+                before.label = Some(memory.label.clone());
+                let missed = memory.recall(sa, n, |sa, att| {
+                    if let Some(why) = guard::refuse_channel(n, att, lock(&self.guard).floor()) {
+                        self.console.log(Source::Guard, &format!("RC {n}"), Err(&why), Duration::ZERO);
+                        return Err(why);
+                    }
+                    lock(&self.explorer).abandon(sa)?;
+                    lock(&self.saved).before = Some((before, data["page"].clone()));
+                    Ok(())
+                })?;
+                self.hold_attenuator(sa)?;
+                // some channels come with a trace, which then stands still
+                Ok(json!({"missed": missed, "still": sa.ask("TA?")?.starts_with('1')}))
+            }
+            "save" => memory.save(sa, n, data["title"].as_str()),
+            "protect" => memory.protect(sa, n, data["on"].as_bool().ok_or("missing \"on\"")?),
+            other => Err(format!("unknown request {other}")),
+        }
+    }
+
     // --- survey ---
     fn surveys(self: &Arc<Self>, data: &Value) -> Res<Value> {
         let name = text(data, "name");
@@ -728,8 +755,8 @@ impl App {
             "start" => {
                 let n = |k: &str| data[k].as_f64().ok_or(format!("missing \"{k}\""));
                 let plan = Plan::new(text(data, "detail")?, n("start")?, n("stop")?, max_hz(&self.model))?;
-                let eeprom = lock(&self.eeprom);
-                if let Some(what) = self.at_work(&eeprom) {
+                let backup = lock(&self.backup);
+                if let Some(what) = self.at_work(&backup) {
                     return Err(format!("{what} first"));
                 }
                 if lock(&self.guard).tx {
@@ -799,8 +826,8 @@ impl App {
             }
             other => return Err(format!("unknown request {other}")),
         };
-        let eeprom = lock(&self.eeprom);
-        if let Some(work) = self.at_work(&eeprom) {
+        let backup = lock(&self.backup);
+        if let Some(work) = self.at_work(&backup) {
             return Err(format!("{work} first"));
         }
         // the ghost test works with more attenuation as well, and is of most use for what a transmitter sends
@@ -977,87 +1004,48 @@ impl App {
         Ok(json!({"level": p}))
     }
 
-    // --- EEPROM backup ---
-    fn eeprom_job(&self) {
-        let res = self.backup_eeprom();
+    // --- backups ---
+    fn back_up(self: &Arc<Self>, data: &Value) -> Res<Value> {
+        let mut job = lock(&self.backup);
+        match text(data, "do")? {
+            "start" => {
+                let chips = Chips::ALL.into_iter().find(|c| data["chips"] == c.name()).ok_or("there are no such chips")?;
+                if let Some(what) = self.at_work(&job) {
+                    return Err(format!("{what} first"));
+                }
+                job.begin(chips);
+                let app = self.clone();
+                std::thread::spawn(move || app.backup_job(chips));
+            }
+            "stop" => job.stop = true,
+            other => return Err(format!("unknown request {other}")),
+        }
+        Ok(json!({}))
+    }
+
+    fn backup_job(&self, chips: Chips) {
+        let step = |done, size| {
+            lock(&self.backup).step(done, size)?;
+            self.sweep_between();
+            Ok(())
+        };
+        let make = || backup::make(&self.sa, chips, &self.backups, &step);
+        let res = catch_unwind(AssertUnwindSafe(make)).unwrap_or_else(|_| Err("internal error, see the console".into()));
         if self.auto_local.load(Ordering::Relaxed) {
             let _ = lock(&self.sa).local();
         }
-        let mut job = lock(&self.eeprom);
-        match res {
-            Ok(rep) => {
-                job.insert("state".into(), json!("done"));
-                job.insert("report".into(), rep);
-            }
-            Err(e) => {
-                eprintln!("EEPROM backup: {e}");
-                job.insert("state".into(), json!("error"));
-                job.insert("error".into(), json!(e));
-            }
+        lock(&self.backup).end(res);
+    }
+
+    /// Between two blocks of a backup, let the analyzer make a sweep for the live picture, if anyone's watching: it can't
+    /// while it answers. The picture is read right after that.
+    fn sweep_between(&self) {
+        if lock(&self.answers).get("A").is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(5)) {
+            let sa = lock(&self.sa);
+            sleep(Duration::from_secs_f64(sa.sweep.clamp(0.0, 0.25) + 0.05));
         }
+        sleep(Duration::from_millis(15));
     }
-
-    /// Read the calibration EEPROM twice, compare, and save .bin + .json.
-    fn backup_eeprom(&self) -> Res<Value> {
-        let progress = |n: usize| {
-            lock(&self.eeprom).insert("done".into(), json!(n));
-        };
-        let a = read_eeprom(&self.sa, progress)?;
-        let b = read_eeprom(&self.sa, |n| progress(n + EEPROM_SIZE))?;
-        let diff = a.iter().zip(&b).filter(|(x, y)| x != y).count();
-        if diff > 0 {
-            return Err(format!("two reads differ in {diff} bytes; GPIB link unreliable, nothing saved"));
-        }
-        let model = lock(&self.sa).model()?;
-        let mut rep = eeprom_report(&a);
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-        let name = format!("eeprom-R{}-{stamp}", rep["model"].as_str().unwrap_or("?"));
-        let sha: String = Sha256::digest(&a).iter().map(|b| format!("{b:02x}")).collect();
-        rep.extend(obj(json!({"file": format!("{name}.bin"), "sha256": sha, "size": a.len(),
-                              "model_reported": model, "time": stamp, "verified_two_reads": true})));
-        let rep = Value::Object(rep);
-        let save = || {
-            fs::create_dir_all(&self.backups)?;
-            fs::write(self.backups.join(format!("{name}.bin")), &a)?;
-            fs::write(self.backups.join(format!("{name}.json")), format!("{rep:#}"))
-        };
-        save().map_err(|e| format!("could not save to {}: {e}", self.backups.display()))?;
-        Ok(rep)
-    }
-
-    fn list_backups(&self) -> Vec<Value> {
-        let mut files: Vec<PathBuf> = fs::read_dir(&self.backups).into_iter().flatten().flatten().map(|e| e.path()).collect();
-        files.sort_by(|a, b| b.cmp(a));
-        let entry = |p: &Path| {
-            let r: Value = serde_json::from_slice(&fs::read(p).ok()?).ok()?;
-            let ok = r["checksum"]["match"].is_string();
-            Some(json!({"file": r["file"].as_str()?, "time": r["time"].as_str()?, "checksum_ok": ok}))
-        };
-        files.iter().filter(|p| p.file_name().is_some_and(|n| is_backup(&n.to_string_lossy(), &[".json"]))).filter_map(|p| entry(p)).collect()
-    }
-}
-
-/// Read the whole EEPROM, letting other requests use the analyzer between blocks.
-pub fn read_eeprom(sa: &Mutex<R3361>, progress: impl Fn(usize)) -> Res<Vec<u8>> {
-    let mut out = Vec::with_capacity(EEPROM_SIZE);
-    while out.len() < EEPROM_SIZE {
-        let mut sa = lock(sa);
-        sa.source = Source::Eeprom;
-        for _ in 0..64 {
-            out.extend(sa.read_long(EEPROM_BASE + out.len() as u32)?.to_be_bytes());
-        }
-        drop(sa);
-        progress(out.len());
-        sleep(Duration::from_millis(10));
-    }
-    Ok(out)
-}
-
-/// Only plain backup names: no path separators, so a request can't reach other files.
-fn is_backup(name: &str, ext: &[&str]) -> bool {
-    name.starts_with("eeprom-")
-        && ext.iter().any(|e| name.ends_with(e))
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
 }
 
 /// Browsers name the calling site in `Origin`. Any web page can send requests to localhost, so
@@ -1071,12 +1059,18 @@ fn from_other_site(req: &Request) -> bool {
 fn disturbs(path: &str, data: &Value) -> bool {
     let is = |key: &str, list: &[&str]| data[key].as_str().is_some_and(|x| list.contains(&x));
     match path {
-        "/api/set" | "/api/key" => true,
+        "/api/set" | "/api/key" | "/api/channels" => true,
         "/api/saved" => is("do", &["recall", "back"]),
         "/api/action" => !is("name", &["guard", "guard_ack", "local", "auto_local", "watch_again"]),
-        "/api/raw" => data["text"].as_str().is_some_and(|t| !t.trim().ends_with('?')),
+        "/api/raw" => data["text"].as_str().is_some_and(|t| !has_answer(t)),
         _ => false,
     }
+}
+
+/// Whether the analyzer answers this line: it ends with a question, or with reading its memory.
+fn has_answer(line: &str) -> bool {
+    let last = line.split_whitespace().last().unwrap_or("");
+    last.ends_with('?') || last.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("$RM"))
 }
 
 fn states(names: &str) -> Vec<&str> {
@@ -1225,7 +1219,7 @@ mod tests {
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
         let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
-        let folders = Folders { backups: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
+        let folders = Folders { backups: recordings.join("backups"), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
         (App::new(sa, "R3361A".into(), folders), screen)
     }
 
@@ -1420,7 +1414,7 @@ mod tests {
         }
         assert_eq!(app.get("/api/line", "rec=nope&from=0&step=1").status_code(), 404);
         assert_eq!(ask(json!({"do": "delete", "name": "Näheres 1%.easyate"})).0, 200);
-        let _ = fs::remove_dir_all(folder);
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
@@ -1468,7 +1462,11 @@ mod tests {
         // nothing goes out that would leave the analyzer waiting for one of its own keys
         let sent = lock(&screen).sent.len();
         for keys in ["RC", "CF RC", "RC5SF1", "SHRC5SF1"] {
-            assert!(press(keys)["error"].as_str().unwrap().contains("hang"));
+            assert!(press(keys)["error"].as_str().unwrap().contains("crash"));
+        }
+        for text in ["RC", "RC?", "rn?"] {
+            let r = app.post("/api/raw", &json!({"text": text}));
+            assert!(serde_json::from_reader::<_, Value>(r.into_reader()).unwrap()["error"].as_str().unwrap().contains("crash"), "{text}");
         }
         assert!(press("AT0DB")["error"].as_str().unwrap().contains("protection"));
         lock(&app.guard).tx = true;
@@ -1476,6 +1474,42 @@ mod tests {
             assert!(press(keys)["error"].as_str().unwrap().contains("transmitter"), "{keys}");
         }
         assert_eq!(lock(&screen).sent.len(), sent);
+    }
+
+    #[test]
+    fn the_analyzers_own_channels() {
+        let (sa, analyzer) = channels::tests::analyzer();
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let post = |path: &str, what: Value| serde_json::from_reader::<_, Value>(app.post(path, &what).into_reader()).unwrap();
+        let ask = |what: Value| post("/api/channels", what);
+        let sent = || std::mem::take(&mut lock(&analyzer).sent);
+        assert_eq!(ask(json!({"do": "save", "channel": 5, "title": "One"}))["title"], "ONE");
+        let list = get(&app, "/api/channels", "");
+        assert_eq!((&list["channels"][5]["title"], &list["channels"][5]["center"], &list["channels"][6]["saved"]), (&json!("ONE"), &json!(98.1e6), &json!(false)));
+        sent();
+        // what the input protection wouldn't like stays in the channel
+        let recall = json!({"do": "recall", "channel": 5, "page": {"hold": true}});
+        lock(&app.guard).tx = true;
+        assert!(ask(recall.clone())["error"].as_str().unwrap().contains("transmitter"));
+        lock(&app.guard).tx = false;
+        assert_eq!(get(&app, "/api/saved", "")["before"], false);
+        assert!(sent().is_empty());
+        lock(&analyzer).set(433, 100);
+        assert_eq!(ask(recall), json!({"missed": [], "still": false}));
+        assert_eq!((sent()[0].as_str(), &get(&app, "/api/saved", "")["before"]), ("RC 5 SF1", &json!(true)));
+        // the way back, with the title line. The channel had put its own there
+        post("/api/saved", json!({"do": "back"}));
+        assert!(sent().contains(&"LOF".into()));
+        // the way there is seen in the terminal, but not the questions
+        let seen = get(&app, "/api/console", "since=0");
+        assert_eq!(seen["entries"].as_array().unwrap().iter().filter(|e| e["src"] == "panel").map(|e| e["tx"].as_str().unwrap()).collect::<Vec<_>>(), ["LON/ONE/", "SH RC 5 SF1 CF", "LOF", "RC 5 SF1"]);
+        for bad in [json!({"do": "recall"}), json!({"do": "recall", "channel": 10}), json!({"do": "protect", "channel": 5}), json!({"do": "RC", "channel": 5})] {
+            assert!(ask(bad)["error"].is_string());
+        }
+        // where the names are garbage
+        let (app, screen) = self::app((0.0, 1e9), off_the_top(&[]));
+        let r = app.post("/api/channels", &json!({"do": "save", "channel": 5}));
+        assert_eq!((r.status_code().0, lock(&screen).sent.iter().any(|s| s.contains("RC"))), (500, false));
     }
 
     #[test]
@@ -1507,11 +1541,47 @@ mod tests {
     }
 
     #[test]
-    fn backup_names_cannot_escape_the_folder() {
-        assert!(is_backup("eeprom-R361A-20261221-194525.bin", &[".bin", ".json"]));
-        for bad in ["eeprom-/../../x.bin", "eeprom-..\\x.json", "other.bin", "eeprom-x.exe", "eeprom-%2e%2e/x.bin"] {
-            assert!(!is_backup(bad, &[".bin", ".json"]), "{bad}");
+    fn questions_and_memory_are_answered() {
+        assert!(["CF?", " cf1gz cf? ", "$RMLH0", "CF1GZ $rmwh1A3FE2"].into_iter().all(has_answer));
+        assert!(!["", "CF", "CF? SP1MZ", "$", "é", "LON/WHY?/"].into_iter().any(has_answer));
+    }
+
+    #[test]
+    fn during_a_backup_the_picture_goes_on_but_nothing_else_starts() {
+        let folder = crate::store::tests::Folder::new("backup");
+        let (app, _) = app_with_folder((88e6, 108e6), off_the_top(&[]), folder.0.clone());
+        let ask = |path: &str, data: Value| {
+            let r = app.post(path, &data);
+            (r.status_code().0, serde_json::from_reader::<_, Value>(r.into_reader()).unwrap())
+        };
+        let start = |chips: &str| ask("/api/backup", json!({"do": "start", "chips": chips}));
+        let end = || loop {
+            let all = get(&app, "/api/backup", "");
+            if all["running"] == false {
+                return all;
+            }
+            sleep(Duration::from_millis(10));
+        };
+        assert_eq!(start("fuse").0, 409);
+        assert_eq!(start("eeprom").0, 200);
+        for other in [start("firmware"), ask("/api/surveys", json!({"do": "start", "detail": "quick", "start": 0, "stop": 1e9})), ask("/api/cal/run", json!({"step": "selfcal"}))] {
+            assert!(other.0 == 409 && other.1["error"].as_str().unwrap().contains("backup"), "{other:?}");
         }
+        assert_eq!(get(&app, "/api/cal", "")["backing_up"], "eeprom");
+        assert_eq!(ask("/api/raw", json!({"text": "$rmlh181F22"})).1, json!({"reply": "0"}));
+        assert!(get(&app, "/api/trace", "which=A")["levels"].is_array());
+        let all = end();
+        let file = all["report"]["file"].as_str().unwrap();
+        assert!(all["trouble"].is_null() && all["report"]["size"] == 16384 && all["list"]["eeprom"][0]["file"] == file, "{all}");
+        assert_eq!(app.get(&format!("/backups/{file}"), "").status_code(), 200);
+
+        // this analyzer says 0 for everything, and that's no firmware
+        assert_eq!(start("firmware").0, 200);
+        assert!(end()["trouble"].as_str().unwrap().contains("firmware"));
+        start("eeprom");
+        ask("/api/backup", json!({"do": "stop"}));
+        let all = end();
+        assert!(all["trouble"].as_str().unwrap().contains("stopped") && all["list"]["eeprom"].as_array().unwrap().len() == 1 && all["list"]["firmware"] == json!([]), "{all}");
     }
 
     #[test]
@@ -1628,7 +1698,7 @@ mod tests {
         let name = rec["name"].as_str().unwrap().to_string();
 
         // meanwhile, the settings stay
-        for (path, data) in [("/api/set", json!({"name": "span", "value": 1e6})), ("/api/key", json!({"keys": "CF1GZ"})), ("/api/raw", json!({"text": "CF1GZ"})), ("/api/action", json!({"name": "put_back"})),
+        for (path, data) in [("/api/set", json!({"name": "span", "value": 1e6})), ("/api/key", json!({"keys": "CF1GZ"})), ("/api/channels", json!({"do": "recall", "channel": 5})), ("/api/raw", json!({"text": "CF1GZ"})), ("/api/action", json!({"name": "put_back"})),
                              ("/api/surveys", json!({"do": "start", "detail": "quick", "start": 0, "stop": 1e9})), ("/api/check", json!({"do": "ghosts"})), ("/api/check", plan.clone())] {
             let (answer, code) = post(path, data);
             assert!(code == 409 && answer["error"].as_str().unwrap().to_lowercase().contains("stop"), "{path}: {answer}");
@@ -1687,6 +1757,6 @@ mod tests {
         let a = get(&app, "/api/activity", "start=997500000&stop=1002500000");
         assert!(a["watch"].is_null() && a["count"] == 0, "{a}");
         assert_eq!(app.get("/api/activity", "").status_code(), 404);
-        let _ = fs::remove_dir_all(folder);
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

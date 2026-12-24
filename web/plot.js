@@ -37,7 +37,7 @@ function noiseText(v = noise()) { const low = T.ref - (T.ndiv || 8) * (T.dbdiv |
 // ---------- drawing ----------
 let queued = false;
 function draw() {
-  if (queued) return; queued = true;
+  if (queued || document.readyState === "loading") return; queued = true;
   canvas.ownerDocument.defaultView.requestAnimationFrame(() => {
     queued = false;
     const r = canvas.getBoundingClientRect(), d = canvas.ownerDocument.defaultView.devicePixelRatio || 1, w = Math.round(r.width * d), h = Math.round(r.height * d);
@@ -131,6 +131,7 @@ function readout() {
   out.replaceChildren(el("b", "", where(hover)), " ", ...val("now", tf(shown())[hover]), ...(blue() ? val("hold", tf(blue())[hover]) : []));
 }
 new ResizeObserver(draw).observe(canvas);
+document.addEventListener("DOMContentLoaded", draw);   // not before: some of what draws is in the scripts after this one
 
 // ---------- markers ----------
 // the trace point a marker sits on, if it's in the picture

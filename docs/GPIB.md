@@ -6,7 +6,7 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 
 ## Connecting
 
-- **Boot the analyzer before plugging in the adapter.** With the Prologix attached during power-up, the development unit hung on its splash screen.
+- **Boot the analyzer before plugging in the adapter,** to be on the safe side. The development unit once hung on its splash screen with the Prologix attached. An empty backup battery is the more likely reason, [see below](#when-recall-or-save-crashes-the-analyzer), but it hasn't been tried again.
 - GPIB address: **8** by default. To change it: SHIFT, LCL, number, GHz. Nothing appears on screen when you do this.
 - There is no `*IDN?`. Identify it with `TYP?`, which returns for example `R3361A`.
 - The default reply ending (`DL3`) is CR LF *without* EOI. Send **`DL4`** (LF + EOI) and **`HD0`** (no headers) first. After every power-up the analyzer has forgotten both, and then every question takes seconds instead of milliseconds, because the adapter waits for an EOI that never comes. EasyATE recognizes that by the CR and sends both again.
@@ -37,7 +37,7 @@ Measured on the development unit, on Linux:
 - **Setting something takes 50 to 700 ms, even if it's set that way already.** A question takes 4 ms, so ask first. Until the next answer, it's about 80 ms for `FR`, `LI` and the detector, 100 ms for `RE`, `RB`, `SW` and `AT`, 180 ms for `ZS`, 240 to 350 ms for `LS` and 500 ms for dB/div.
 - **The analyzer's keys are locked while it's in REMOTE**, and every command puts it there. `++loc` frees them. Asking for one setting takes a few ms and doesn't disturb a half-typed number, so a program can watch what someone does on the front panel.
 - **Never send `SM?`.** It switches on *manual sweep* and sweeps stop finishing. `SN` goes back to normal. The query you want is `SWM?`.
-- **Don't send `RC` (RECALL).** The development unit takes that line, but nothing after it, and the adapter hangs with it. The analyzer's own keys LCL and CENTER FREQ didn't end that, only a restart did: pull the adapter off the analyzer, switch it off and on, and put the adapter back when the trace is on the screen. It happened with `RC` alone, and also with `RF RC 9 CF` (fast mode, channel 9, then another key). The second time, the screen looked normal and no list was open. The manual's own example, `RN` and then `RC5SF1`, hasn't been tried. `SHRC` (SAVE) opens the same list. EasyATE refuses both. It [saves the settings](SAVED-SETTINGS.md) by asking for each one, and sends them back later. DEFINE (`SH` `UR`) and MEM CD (`SH` `4`) open a window, too, and haven't been tried.
+- **Don't send `RC` (RECALL) or `SHRC` (SAVE) unless you've checked the analyzer's memory.** They open its list of saved settings, and [that can crash it](#when-recall-or-save-crashes-the-analyzer). The adapter hangs with it, and only switching the analyzer off and on helps. Leave out `RF` and `RN` (RECALL, too), because they also write to the EEPROM. EasyATE's terminal refuses them all. On its [front panel](FRONT-PANEL.md#save-and-recall), RECALL and SAVE look at that memory first. DEFINE (`SH` `UR`) and MEM CD (`SH` `4`) open a window, too, and haven't been tried.
 - **`TGL-10DB` also switches the tracking generator on.** To set only the level, send `TGL-10DB TGF`.
 - **The generator's level goes by the unit of the screen.** −10 dBm is `TGL97DB` when the screen is in dBµV, and `TGL?` says 97. In volts, the level comes out about 1 dB wrong, so go back to dBm first (`UB`).
 - **Offsets count for what you send, too.** With `FON10MZ`, `CF100MZ` gives 100 MHz on the screen and 90 MHz at the input. So set the offsets first, then frequencies, levels and markers.
@@ -132,11 +132,128 @@ A step of the center frequency takes the analyzer about 100 ms, one of the refer
 
 Not every analyzer does everything in the manual. The development unit ignores two softkeys: PK RANGE (`PS SF6 SF3`) and SSB NOISE (`ME SF6 SF4`).
 
-## Calibration EEPROM backup
+## The analyzer's memory
 
-*Calibrate → Back up the EEPROM…* (or `easyate eeprom-backup file.bin`) reads the 16 KiB compensation EEPROM at 0x1A0000–0x1A3FFF. It uses the firmware's undocumented memory monitor (`$RMLH<addr>`, which returns hex).
+The firmware has a memory monitor that isn't in the manual. `$RMLH1A3FE0` returns the 4 bytes from address 1A3FE0 on, `$RMWH1A3FE0` only 2. The answer is a hex number with 8 digits, or 4. It ends with CR and LF even after `DL4`, and takes 3 ms.
 
-- The control page reads the whole EEPROM **twice** and saves only if both reads match. It writes `backups/eeprom-R361A-<time>.bin` and a `.json` report. The report has the model and option words and the checksum check (16-bit sum of 0x290 words, compared with the value stored at 0x1A0520).
-- The driver **refuses every memory-write command** (`$W…`, `$S…`, anything with `$` that isn't `$RM`). This applies everywhere, including the terminal.
+| Address (hex) | |
+|---|---|
+| 000000–07FFFF | the firmware, in EPROMs. 512 KB in version F00 |
+| 100000–13FFFF | working memory |
+| 180000–183FFF | settings: the present ones, the channels of SAVE, the results of CAL ALL, limit lines and antenna tables. A battery keeps it. It begins with the version of the firmware: `$RMLH180000` returns 46303020, which is `F00` and a space. `VER?` doesn't tell that, it only says 3 |
+| 1A0000–1A3FFF | EEPROM: the factory's calibration, and the options |
 
-References: EEVblog threads "Previously undocumented GPIB read/write commands for Advantest R3361/R3261" and "Hacking the Advantest R3*61", and github.com/macafeeje/R3361A.
+[Backups](BACKUPS.md) copies the firmware and the EEPROM. The calibration has a checksum: the 16-bit sum of the first 0x290 words is at 1A0520. If the word at 1A3FD0 isn't 1111, it's the sum of 0x280 words, at 1A0500. The firmware has no checksum that's known. Its size isn't written anywhere either, so EasyATE goes by the function calls in it: they lead to all of its chips.
+
+**`$W…` and `$S…` write to that memory.** EasyATE refuses them, and everything else with a `$` that isn't `$RM`. That goes for the terminal and the command line, too.
+
+### Options
+
+The last words of the EEPROM tell what the analyzer is and which options it has. This is how firmware F00 reads them:
+
+| Address | | On |
+|---|---|---|
+| 1A3FE0, 1A3FE2 | model, for example 0003 and 361A | |
+| 1A3FE4 | built-in controller (option 81) | 1111 |
+| 1A3FE6 | occupied bandwidth and adjacent channels | 2222 |
+| 1A3FE8 | gated sweep | 3333 |
+| 1A3FEA | serial port | 4444 |
+| 1A3FEC | preselector | 5555 |
+| 1A3FEE | new synthesizer | 6666 |
+| 1A3FF0 | RECALL mode, written by `RF` and `RN`. It's NORMAL if this isn't 7777 | 7777 = FAST |
+| 1A3FF2 | multi marker | 8888 |
+| 1A3FF4 | where the multi marker's readout is. It's at the top if this isn't 9999 | 9999 = bottom |
+| 1A3FF6 | printer | AAAA |
+| 1A3FFA | power averaging | CCCC |
+| 1A3FFC | CDMA measurements | DDDD |
+| 1A3FFE | 10 kHz bandwidth for quasi peak | EEEE |
+
+The report of a calibration backup lists them. An option that needs parts of its own won't work without them, so it's no use to write to these words.
+
+## What the manual leaves out
+
+Firmware F00 knows 393 commands, and about 60 of them aren't in the operating manual. They were found by reading the firmware, and **they haven't been tried**. Some of them:
+
+| Codes | What they seem to do | Option |
+|---|---|---|
+| `PWAN` / `PWAF`, `PWA?` | average power on / off | power averaging |
+| `PWTN` / `PWTF`, `PWT?` | total power on / off | power averaging |
+| `PWTM` *n* | how many sweeps to average | power averaging |
+| `NQSTN` / `NQSTF`, `NQST?` | root-Nyquist filter for the adjacent channels on / off, with `SRATE` (symbol rate) and `RFCT` (roll-off) | power averaging |
+| `NADC`, `JDC` | presets for the digital mobile radio of the US and of Japan | power averaging |
+| `CDN` / `CDF` | CDMA measurements on / off | CDMA |
+| `PCHN` / `PCHF`, `PNON` / `PNOF`, `PAVN` / `PAVF` | power of the channel, of the noise, average power, each on / off | CDMA |
+| `TMF` / `TMR`, `CMDL` *n* / `CMDH` *n* | transmit direction forward / reverse, channel number | CDMA |
+| `PLT` | the next answer is what a plotter would get to draw the screen | |
+| **`FCS`** | **writes to the calibration memory: never send it.** It makes the checksum fit whatever is in there, so damage doesn't show any more. EasyATE refuses it | |
+
+That's also why it's a bad idea to try out codes at random.
+
+**Two menus aren't in the manual either.** They open with SHIFT and a key without blue text, if the option is there:
+
+- **SHIFT, 2: CDMA,** with the power of a channel, the noise and the carrier
+- **SHIFT, 3: UTILITY,** with average power, total power, and a graph and a filter for the adjacent channels
+
+Their settings are in the memory with the battery, too. So check first [whether that's in order](#when-recall-or-save-crashes-the-analyzer): on the development unit, those of the CDMA menu were garbage as well.
+
+## When RECALL or SAVE crashes the analyzer
+
+RECALL froze the development unit twice: with `RC` alone, and with `RF RC 9 CF` (fast mode, channel 9, then another key). The analyzer took that line and nothing after it, the adapter hung with it, and only switching it off and on helped. This is the reason, going by the firmware and by what was in the memory for the settings:
+
+1. That memory lives on a battery. When the battery has been empty, it wakes up with garbage in it. The analyzer notices that when it's switched on, and sets everything up anew.
+2. Firmware F00 has a mistake in there. With about every second kind of garbage, it's busy for hours with that, and **hangs on its splash screen**. Switch it off and on, and it starts, because it thinks that this has been done already.
+3. From then on, the saved channels have garbage for names, and these names have no end. Whatever would have been set up after them has garbage in it, too. RECALL and SAVE show a list of them. That writes over memory that's needed for something else, and the analyzer crashes. Its own keys RECALL and SAVE show the same list, so they should do the same.
+
+**Is yours affected?** Click RECALL on EasyATE's [front panel](FRONT-PANEL.md#save-and-recall). It only reads the ten names. If they're in order, you see them in a list, and otherwise a message.
+
+Or look yourself: open the terminal (key T), type `$RMLH181F22` and press Enter. That reads how the name of channel 1 begins:
+
+- `20202020` is four spaces, so there's no name. All is well.
+- Other text is fine, too. Each pair of digits is then between 20 and 7E, for example 41 for an A.
+- Anything else is garbage: **don't press RECALL or SAVE.** The development unit said `0F0FF8F0`, and `20202020` after the reset.
+
+The address is right for firmware F00, and maybe not for others.
+
+**How to put it right:** clear that memory with Advantest's own [reset](https://docs.ampnuts.ru/eevblog.docs/Advantest/Advantest_Reset_Instructions.pdf). It worked on the development unit: half of that memory was garbage before, and nothing of it was left. SAVE and RECALL have worked since then, on its keys and over the cable.
+
+1. Switch the analyzer off. Pull the adapter off its GPIB socket.
+2. Switch it on, and tap **SHIFT** at once, several times a second, until the screen says **Forced initialize mode**. The key only counts for about a second. If the trace comes up, that was too late: switch it off and try again.
+3. Type **94375**. The digits don't show. After the fifth one, the analyzer says OK and goes on starting. If it says NG, a digit was wrong and nothing has been cleared.
+4. When the trace is there, plug the adapter in again. When the analyzer is warm, run [CAL ALL](CALIBRATION.md) again.
+
+That clears the present settings, the saved channels, the results of CAL ALL, the limit lines, the antenna tables and the USER softkeys. The factory's calibration isn't touched, and the GPIB address is 8 again.
+
+> [!CAUTION]
+> If the screen says **Forced EEPROM initialize** instead, switch the analyzer off and type nothing. That's another reset, on the OFF key of the markers, and it wipes the model and the options.
+
+If the analyzer hangs on its splash screen again after it was off for a while, its battery is empty.
+
+## RECALL and SAVE over the cable
+
+Only with that memory in order, see above. These lines do what the keys do, here for channel 9:
+
+| Send | |
+|---|---|
+| `SH RC 9 SF1 CF` | save the settings. If the channel has no title, it gets the text in the top line of the screen (`LON/text/`), up to 30 letters |
+| `RC 9 SF1` | recall them. The top line is one of them, and if it was empty, the title goes there |
+| `SH RC 9 GZ SF4 CF` | protect the channel, or end that |
+
+- **The `CF` closes the list.** RECALL does that by itself. While the list is open, the analyzer still answers questions.
+- **`SH` switches SHIFT on, or off if someone has just pressed it.** Then `SH RC 9 SF1` would recall instead of saving. SHIFT is on if the last digit of `$RMLH1000C4` is odd.
+- If RECALL is in its FAST mode ([1A3FF0](#options) is 7777), it doesn't wait for `SF1`, so send `RC 9 CF`. This one hasn't been tried.
+
+**What's in the channels** can be read without opening the list. These are the addresses in firmware F00, in hex, for channel *n*:
+
+| Address | |
+|---|---|
+| 180042 | the present settings, 1CA bytes. The channels have copies of this block |
+| 18020E + 1CC × *n* | the settings of a channel |
+| 181EFE + 24 × *n* | its title: 30 letters and a 0 |
+| 181F1E + 24 × *n* | 2 bytes: the 16-bit sum of the settings, or 0 if nothing is saved |
+| 181F20 + 24 × *n* | 2 bytes: 0001 if it's protected |
+
+In such a block, the center frequency is at 34 (MHz) and 38 (tenths of a Hz), the span at 70 and 74, the RBW at AC, the VBW at B0 (Hz), the sweep time at B4 (µs), the attenuator at B8 and the reference level at C2 (tenths of a dB, in dBm). Each has 4 bytes.
+
+## Sources
+
+EEVblog threads "Previously undocumented GPIB read/write commands for Advantest R3361/R3261" and "Hacking the Advantest R3*61", github.com/macafeeje/R3361A, and the firmware of the development unit.

@@ -8,6 +8,7 @@ readSaved();
 
 const savedMenu = () => [
   ["Save these settings…", "", () => openSaved(true)], ["Saved settings…", "U", () => openSaved()], ["Back to the settings before", "", () => recall({ do: "back" }), null, !saved.before], 0,
+  ["Save in the analyzer…", "", () => showChannels(true)], ["Recall from the analyzer…", "", () => showChannels(false)], 0,
   ...(saved.list.length ? saved.list.slice(0, 25).map(s => [nameOfSaved(s), "", () => recall({ do: "recall", name: s.name })]) : [["Nothing saved yet", "", null, null, true]]),
 ];
 
@@ -18,7 +19,7 @@ async function recall(ask) {
   if (atWork()) return;
   leavePast(); if (S.explore?.listening || LS.id || NF.watch) await showPanel(null);
   showBusy("Setting up the analyzer…");
-  let j; try { j = await api("/api/saved", { ...ask, page: ofThisPage() }); } catch (e) { return tell(e.message, true); } finally { showBusy(null); readSaved(); }
+  let j; try { j = await api(ask.channel == null ? "/api/saved" : "/api/channels", { ...ask, page: ofThisPage() }); } catch (e) { return tell(sentence(e.message), true); } finally { showBusy(null); readSaved(); }
   if (j.busy) return tell(j.busy, true);
   const p = j.page ?? ofThisPage(), place = v => typeof v === "number" && isFinite(v);
   marks = (Array.isArray(p.marks) ? p.marks : []).flatMap(m => place(m?.f) ? [{ f: m.f }] : place(m?.t) ? [{ t: m.t }] : []).slice(0, 8); cur = 0;
@@ -26,20 +27,21 @@ async function recall(ask) {
   await refreshSettings();
   if (S.trigger === "single") await singleSweep(); else if (!running) setRunning(true);   // the picture is new either way
   if (T) showMarks();
-  const what = ask.do === "back" ? "The settings from before are back" : `“${nameOfSaved(ask)}” is set`;
-  if (j.missed.length) tell(`${what}, except for: ${j.missed.map(k => MISSED[k] ?? k).join(", ")}.`, true); else tell(what + ".");
+  const what = ask.do === "back" ? "The settings from before are back" : ask.name ? `“${nameOfSaved(ask)}” is set` : `Channel ${ask.channel} is set`;
+  if (j.still) FP.menu = "TA";   // where WRITE A is
+  if (j.missed.length) tell(`${what}, except for: ${j.missed.map(k => MISSED[k] ?? k).join(", ")}.`, true); else tell(what + (j.still ? ". Trace A stands still, as it was saved. WRITE A starts it again." : "."));
 }
 
 async function changeSaved(ask) {
   let j;
   try { j = await api("/api/saved", ask); } catch (e) {
     // when it's a name that's there already
-    if (ask.do === "save" && !ask.replace && /^There already is/.test(e.message)) { if ($("setdlg").ownerDocument.defaultView.confirm(e.message + ". Replace it with the present settings?")) return changeSaved({ ...ask, replace: true }); return; }
+    if (ask.do === "save" && !ask.replace && /^There already is/.test(e.message)) return await askYes(`Replace “${ask.name.trim()}” with the present settings?\n\nThere already is one with that name.`, "Replace", $("setdlg").ownerDocument.defaultView) ? changeSaved({ ...ask, replace: true }) : null;
     $("setmsg").textContent = e.message; return;
   }
   if (j.busy) { $("setmsg").textContent = j.busy; return; }
   if (ask.do !== "save") return fillSaved();
-  $("setdlg").close(); await readSaved(); tell(`Saved as “${nameOfSaved(j)}”. To set it again: Save/Recall in the menu, or RECALL on the front panel.`);
+  $("setdlg").close(); await readSaved(); tell(`Saved as “${nameOfSaved(j)}”. To set it again: Save/Recall in the menu.`);
 }
 async function fillSaved() {
   await readSaved(); $("setmsg").textContent = "";

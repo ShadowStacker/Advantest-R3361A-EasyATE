@@ -112,7 +112,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 body.fronted #plotbox, body.fronted > .away { display: none !important; }
 .stage { position: relative; flex: 1; min-height: 0; container-type: size; background: var(--plot); }
 #fpface { position: absolute; inset: 0; margin: auto; width: min(100cqw, 100cqh * 1.908); height: min(100cqh, 100cqw / 1.908); user-select: none; }
-#fpface svg { display: block; width: 100%; height: 100%; } #fpscreen { inset: auto; left: 14.748%; top: 14.017%; width: 32.346%; height: 48.954%; border-radius: 2.2% / 2.8%; pointer-events: none; }
+#fpface svg { display: block; width: 100%; height: 100%; } #fpscreen { inset: auto; left: 14.748%; top: 14.017%; width: 32.346%; height: 48.954%; border-radius: 2.2% / 2.8%; pointer-events: none; } #fplist { display: none; cursor: pointer; } #front.listing #fplist { display: inline; }
 #fpface text { font-family: Arial, Helvetica, "Liberation Sans", sans-serif; text-anchor: middle; fill: #2b2d30; } #fpface text:not(.legend, .maker) { letter-spacing: .035em; word-spacing: .15em; }
 #fpface text.left { text-anchor: start; } #fpface text.unit { font-weight: 700; } #fpmodel { font-weight: 600; } #fpface text.blue:not(.legend) { fill: #2f83d6; } #fpface text.red { fill: #cf3b34; } #fpface text.maker { fill: #f5e8c8; font-weight: 700; }
 #fpface .frame { fill: none; stroke: #43474b; stroke-width: 1.6; } #fpface .hole { fill: #121212; } #fpface .hit { fill: transparent; }
@@ -217,10 +217,11 @@ table.res th { color: var(--dim); font-weight: 500; font-size: 11px; } table.res
 dialog { background: var(--pane); color: var(--text); border: 1px solid var(--line2); border-radius: 5px; width: 480px; max-width: 94vw; padding: 14px 16px; }
 dialog::backdrop { background: #0009; } dialog h2 { margin: 0 0 6px; font-size: 14px; } dialog p { margin: 0 0 8px; }
 dialog .f { display: grid; grid-template-columns: 165px 1fr 80px; gap: 8px; align-items: center; margin: 5px 0; } dialog .f label { color: var(--dim); }
+#askdlg { width: 400px; } #askmore { color: var(--dim); } #askmore:empty { display: none; } #asktext { font-family: var(--mono); text-transform: uppercase; } #askdlg .navrow { justify-content: flex-end; gap: 8px; }   /* the texts are for the analyzer's screen, which has capitals only */
 #txchips { margin: 10px 0; }
 .plan { border-radius: 3px; padding: 8px 10px; margin: 10px 0; border: 1px solid var(--line2); background: var(--bg); } .plan.good { border-color: var(--ok); } .plan.bad { border-color: var(--err); } .plan.care { border-color: var(--accent); }
 .plan ul { margin: 4px 0 0; padding-left: 16px; } .chain { font: 11.5px var(--mono); margin-bottom: 5px; }
-#eeprom-bar { height: 4px; background: var(--line2); border-radius: 2px; margin: 10px 0 6px; } #eeprom-fill { height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
+#bkdlg { width: 560px; } #bkdlg .box { padding: 8px 10px; } #bkdlg .box button { float: right; margin-left: 12px; min-width: 66px; } #bkdlg .box p { margin: 4px 0 0; } #bkdlg .box p:empty { display: none; } #bkdlg .meter { clear: both; } #bkdlg .state { font-variant-numeric: tabular-nums; } #bkdlg .state.bad { color: var(--err); } #bkdlg a { color: var(--accent); }
 #helpcard { columns: 2; column-gap: 28px; } #helpcard div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; break-inside: avoid; } #helpcard div span { color: var(--dim); }
 
 /* ---------- lists of files ---------- */

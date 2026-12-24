@@ -22,10 +22,28 @@ For example, 100 MHz in the middle: click CENTER FREQ, 1, 0, 0, MHz. Or click CE
 
 The button with the small arrow at the top right moves the panel to a window of its own, so that you can have the plot next to it.
 
+## SAVE and RECALL
+
+The analyzer has room for ten setups in its own memory. They work without the computer: prepare them here, save them in the analyzer, and take it to where you need it.
+
+<img src="images/channels.jpg" width="531" alt="The list of RECALL on the panel's screen: ten channels with their titles. Five of them are in use, and channel 5 is chosen">
+
+- **To save:** set up what you want to keep. Click **SHIFT** and **RECALL**, and choose a channel with a number, the knob or a click. Click **SAVE EXECUTE** and type a title, so that you know later what it's for.
+- **To recall:** click **RECALL**, choose a channel, and click **RECALL EXECUTE**. It's the same on the analyzer's own keys.
+- **WRITE PROTECT** keeps a channel from being replaced, here and on the analyzer. Another click ends that.
+
+Enter does the same as EXECUTE, and Esc closes the list. *Save/Recall* in the menu opens it, too. *Back to the settings before* brings back what was set before you recalled something.
+
+**Channels 1 and 2** keep trace A as well. After you recall one of them, that trace stands still, so that you can look at it. WRITE A starts it again. **Channel 0** belongs to the analyzer: whenever it's switched on, it puts the settings there that it starts with.
+
+**If nothing but a message comes up:** EasyATE looks at that memory first. If it's garbage, the analyzer [would crash](GPIB.md#when-recall-or-save-crashes-the-analyzer), with its own keys, too. So EasyATE sends nothing and tells you how to put it right.
+
+A battery in the analyzer keeps that memory alive. If it runs empty, the ten setups are gone, so keep the important ones [on the computer](SAVED-SETTINGS.md), too: that's what SAVE ON PC and SAVED ON PC are for.
+
 ## What works by hand only
 
 - **POWER, INTENSITY and the memory card.** No command reaches those.
-- **The channels of RECALL and SAVE.** The analyzer hangs when a computer sends RECALL, and SAVE opens the same list. On the panel, both open EasyATE's own [saved settings](SAVED-SETTINGS.md) instead.
+- **SAVE TITLE, TRACE A/B and NORMAL/FAST** in the menus of SAVE and RECALL. The first one changes the title of a channel that has one.
 - **DEFINE, MEM CD** and the tables for limit lines and antennas. The analyzer opens a window for these, too, so EasyATE doesn't send them.
 - **USER.** What its softkeys do is stored in the analyzer, and it doesn't tell.
 - **PLOT and ADRS.** A plotter would need the cable that the computer is using, and a new address would cut the connection.
@@ -38,7 +56,7 @@ To use the analyzer's own keys, click **LCL** first. It pauses the live picture.
 - **PEAK waits up to a second** after a change, until the new trace is there. By hand, you can catch a peak that's already gone.
 - **The texts beside the softkeys come from EasyATE,** because the analyzer doesn't send them. If someone opens another menu on the analyzer itself, the panel doesn't notice. What's chosen in a menu, the settings, the traces and the markers do come from the analyzer.
 - **ATT, RBW, VBW and SWP are underlined** when they're set by hand, as on the analyzer. Without the line, the analyzer chooses them.
-- **Every key and softkey here has been tried on a real analyzer,** except the generator's FREQ CAL.
+- **Every key and softkey here has been tried on a real analyzer,** except the generator's FREQ CAL, and channels 1 and 2 of SAVE and RECALL.
 - **CAL ALL, TOTAL GAIN and EACH ITEM** open the calibration wizard, which does the same and checks the result.
 - **The input protection stays on.** It refuses keys that would set the attenuator too low.
 - **PRESET** asks first.

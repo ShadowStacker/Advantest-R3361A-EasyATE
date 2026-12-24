@@ -25,7 +25,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 46 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.7.0:** the [band watch](docs/BAND-WATCH.md) tells who's on the air and when, for a whole night if you like, and how busy each channel is. See [all changes](CHANGELOG.md).
+> **New in 1.8.0:** [SAVE and RECALL on the front panel](docs/FRONT-PANEL.md#save-and-recall), for setups that work without the computer, and a [backup of the firmware](docs/BACKUPS.md). It's also clear now [why RECALL can crash the analyzer](docs/GPIB.md#when-recall-or-save-crashes-the-analyzer), and EasyATE checks yours. See [all changes](CHANGELOG.md).
 
 ## What can I do with it?
 
@@ -40,10 +40,10 @@ No installer, no internet, no account.</p>
 | 🕒 Know who's on the air, and when | **[Band watch](docs/BAND-WATCH.md):** logs every transmission in a band for minutes or for a whole night, and shows how busy each channel is. For example, which of the 104 Meshtastic slots are in use |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
-| 💾 Keep the factory calibration safe | **[EEPROM backup](docs/GPIB.md#calibration-eeprom-backup):** saves the data that can't be made again without a lab. It only reads: commands that write to that memory are refused |
+| 💾 Have a copy before a chip dies | **[Backups](docs/BACKUPS.md):** saves the factory's calibration and the firmware over the GPIB cable, without opening the case. It only reads: commands that would change the calibration are refused |
 | 🔒 Check a transmitter without killing the input | **[Input protection](docs/INPUT-PROTECTION.md):** tells you which attenuator you need *before* you connect the radio, and watches the level afterwards |
 | 🎛️ Work the analyzer from your chair | **[Front panel](docs/FRONT-PANEL.md):** its screen, live, and its keys to click. Rest the mouse on a key to see what it does |
-| ⭐ Come back to a setup | **[Saved settings](docs/SAVED-SETTINGS.md):** everything that's set, under a name, back with one click |
+| ⭐ Come back to a setup | **[Saved settings](docs/SAVED-SETTINGS.md):** everything that's set, under a name, back with one click. Or [in the analyzer's own memory](docs/FRONT-PANEL.md#save-and-recall), to take along without the computer |
 | 📈 Measure a filter or a cable | The **tracking generator** on, off and level from the page, and a stored reference to compare with |
 | ⌨️ Do it your own way | A **[terminal](docs/GPIB.md)** that explains every command, a [command line](#command-line) for scripts, and pictures (PNG) and data (CSV) to save |
 
@@ -139,7 +139,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
    | **Linux** PC | [easyate-linux-x64.tar.gz](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-linux-x64.tar.gz) | Give yourself access to the adapter once: `sudo usermod -aG dialout $USER` (on Arch, `uucp` instead of `dialout`), then log out and in |
    | **Raspberry Pi** and other ARM, 64-bit | [easyate-linux-arm64.tar.gz](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-linux-arm64.tar.gz) | The same as for a Linux PC |
 
-2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** The other way round, it can hang on its splash screen.
+2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** That's the safe order. If it hangs on its splash screen, its backup battery [may be empty](docs/GPIB.md#when-recall-or-save-crashes-the-analyzer).
 3. **Run `easyate`** (on Linux: `./easyate` in a terminal). It finds the adapter and opens the control page in your browser.
 
 Tested on hardware so far: **a Linux PC only**. The other versions pass the automated tests but haven't been used with an analyzer yet. [Reports are welcome](#you-can-help).
@@ -201,6 +201,7 @@ easyate trace out.csv --single   # one fresh sweep to a file
 easyate ask "MFL?"               # any query
 easyate cmd "CF100MZ"            # any command
 easyate eeprom-backup cal.bin    # save the calibration EEPROM
+easyate firmware-backup fw.bin   # save the firmware
 easyate --data DIR               # keep your files in another folder
 easyate --help                   # all options
 ```
@@ -219,11 +220,12 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The ghost test](docs/GHOST-TEST.md) | How it tells real signals from made-up ones, and what helps against those |
 | [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
 | [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
-| [The front panel](docs/FRONT-PANEL.md) | What you can click, and what works by hand only |
-| [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't |
+| [The front panel](docs/FRONT-PANEL.md) | What you can click, SAVE and RECALL, and what works by hand only |
+| [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't, on the computer or in the analyzer |
 | [Calibration](docs/CALIBRATION.md) | The wizard's steps by hand, with the specs behind them |
+| [Backups](docs/BACKUPS.md) | What's in the chips, what a backup is good for, and what isn't in it |
 | [Input protection](docs/INPUT-PROTECTION.md) | The limits, which attenuator for which radio, and what the guard can't do |
-| [GPIB notes](docs/GPIB.md) | Commands, speed, trace format, traps, EEPROM layout. Useful for your own programs, too |
+| [GPIB notes](docs/GPIB.md) | Commands, speed, trace format, traps, memory and options, what the manual leaves out, and why RECALL can crash the analyzer. Useful for your own programs, too |
 | [Changelog](CHANGELOG.md) | What's new in each version |
 
 ## Questions and answers
@@ -261,6 +263,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Survey and saved settings (1.5)
 - [x] Noise finder and ghost test (1.6)
 - [x] Band watch: who's on the air, when, and how busy each channel is (1.7)
+- [x] Backup of the firmware, and SAVE and RECALL on the front panel (1.8)
 - [ ] Filter check with plain-language results, then cables and amplifiers
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
@@ -301,6 +304,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |
 | `src/measure.rs` | What these measurements share, such as putting your settings back |
 | `src/saved.rs` | Saved settings |
+| `src/backup.rs` | Backups of the calibration and the firmware |
 | `src/store.rs` | Folders with files that people name |
 | `src/console.rs` | Traffic log for the terminal |
 | `src/server.rs` | Local web server |

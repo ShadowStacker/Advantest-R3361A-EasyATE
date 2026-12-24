@@ -18,7 +18,7 @@ There are three levels of calibration. Levels 1 and 2 are things you can do at t
 | 2. Checks with the TG and the N–N cable | Shows whether the analyzer and TG are healthy across the band. Normalizes out the cable for later measurements | An N-to-N cable |
 | 3. Service adjustment (frequency-response EEPROM, reference oscillator) | Factory-level accuracy | Calibrated generator and power meter, 10 MHz standard, maintenance manual |
 
-**Back up the EEPROM first:** *Calibrate → Back up the EEPROM…* in the menu. Levels 1 and 2 don't write to the EEPROM, but keep the backup in case something ever does.
+**Back up the EEPROM first:** *Calibrate → Back up calibration and firmware…* in the menu, see [Backups](BACKUPS.md). Levels 1 and 2 don't write to the EEPROM, but keep the backup in case something ever does.
 
 ---
 

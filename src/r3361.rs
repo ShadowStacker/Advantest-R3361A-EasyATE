@@ -26,23 +26,6 @@ pub fn max_hz(model: &str) -> f64 {
 const SPAN_MODES: [(&str, &str); 4] = [("linear", "LS"), ("full", "FS"), ("log", "LG"), ("zero", "ZS")];
 const TRIGGERS: [(&str, &str); 6] = [("free run", "FR"), ("line", "LI"), ("video", "VI"), ("TV", "TV"), ("ext", "EX"), ("single", "SI")];
 
-/// Calibration EEPROM (frequency-response data + option flags). Read-only: memory writes are refused.
-pub const EEPROM_BASE: u32 = 0x1A0000;
-pub const EEPROM_SIZE: usize = 0x4000;
-const EEPROM_WORDS: [(usize, &str, &str); 11] = [
-    (0x3FD0, "checksum type", "0x1111 = 0x290-word sum stored at +0x520, otherwise 0x280 words at +0x500"),
-    (0x3FE0, "unknown", "forum: don't change"),
-    (0x3FE2, "model", "e.g. 361A / 361B / 261A"),
-    (0x3FE4, "controller board (opt 81)", "1111 = installed"),
-    (0x3FE6, "OBW/ADJ option", "2222 = enabled"),
-    (0x3FE8, "gated sweep option", "3333 = enabled"),
-    (0x3FEA, "serial I/O option", "4444 = enabled"),
-    (0x3FEC, "preselector option", "5555 = enabled"),
-    (0x3FEE, "new synthesizer", "6666 = present"),
-    (0x3FF0, "printer option", "7777 = enabled"),
-    (0x3FF2, "multi-marker option", "8888 = enabled"),
-];
-
 pub mod status {
     pub const UNCAL: u8 = 0x01;
     pub const CAL_DONE: u8 = 0x02;
@@ -51,61 +34,37 @@ pub mod status {
 }
 
 /// Allow only the read form of the firmware memory monitor ($RM...). $W... writes memory and could
-/// corrupt the calibration. The instrument ignores spaces, so check with them stripped.
+/// corrupt the calibration, and so does FCS: it isn't in the manual, and writes a new checksum to the
+/// calibration EEPROM. The instrument ignores spaces after a $, so check with them stripped.
 fn check_safe(s: &str) -> Res<()> {
     let norm: String = s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_uppercase();
     if norm.match_indices('$').any(|(i, _)| !norm[i..].starts_with("$RM")) {
         return Err(format!("memory write / unknown $ command blocked by driver: {s}"));
     }
-    Ok(())
-}
-
-/// After RECALL, the analyzer takes nothing more from the computer. The whole GPIB cable stands still, and not even its
-/// own keys end that: it has to be switched off and on. That happened with `RC` alone, and also with the channel and a
-/// closing key in the same line (`RF RC 9 CF`). SAVE opens the same list.
-fn check_no_list(line: &str) -> Res<()> {
-    let line = line.to_uppercase();
-    let (before, title) = line.split_once("LON/").unwrap_or((&line, "")); // a title may say anything
-    let after = title.split_once('/').map_or("", |t| t.1);
-    if before.contains("RC") || after.contains("RC") {
-        return Err("RC (RECALL) makes the analyzer hang until it's switched off and on, and SHRC (SAVE) opens the same list. The control page can save and recall settings itself: Save/Recall in the menu. If you mean two commands that only look like RC together, put a space between them".into());
+    if outside_title(s).contains("FCS") {
+        return Err("FCS writes to the calibration memory, so it isn't sent. If you mean two commands that only look like it together, put a space between them".into());
     }
     Ok(())
 }
 
-/// Decode a 16 KiB EEPROM image: identity/option words and checksum check.
-pub fn eeprom_report(data: &[u8]) -> Map<String, Value> {
-    let w = |off: usize| u16::from_be_bytes([data[off], data[off + 1]]);
-    let words: Map<String, Value> = EEPROM_WORDS
-        .iter()
-        .map(|&(off, name, note)| {
-            let key = format!("0x{:06X}", EEPROM_BASE as usize + off);
-            (key, json!({"name": name, "value": format!("{:04X}", w(off)), "note": note}))
-        })
-        .collect();
-    let (n, at) = if w(0x3FD0) == 0x1111 { (0x290, 0x520) } else { (0x280, 0x500) };
-    let total = (0..n).fold(0u16, |a, i| a.wrapping_add(w(2 * i)));
-    let stored = w(at);
-    let matched = if stored == total {
-        Some("sum")
-    } else if stored == total.wrapping_neg() {
-        Some("negated sum")
-    } else if stored == !total {
-        Some("complement")
-    } else {
-        None
-    };
-    let blank = data.iter().all(|&b| b == 0xFF) || data.iter().all(|&b| b == 0);
-    let mut m = Map::new();
-    m.insert("model".into(), json!(format!("{:04X}", w(0x3FE2))));
-    m.insert("words".into(), words.into());
-    m.insert(
-        "checksum".into(),
-        json!({"words_summed": n, "stored_at": format!("0x{:06X}", EEPROM_BASE as usize + at),
-               "computed": format!("{total:04X}"), "stored": format!("{stored:04X}"), "match": matched}),
-    );
-    m.insert("blank".into(), json!(blank));
-    m
+/// The line in capitals without the title that's in it: a title may say anything.
+fn outside_title(line: &str) -> String {
+    let line = line.to_uppercase();
+    let Some((before, title)) = line.split_once("LON/") else { return line };
+    format!("{before} {}", title.split_once('/').map_or("", |t| t.1))
+}
+
+/// All of these open the analyzer's own list of saved settings. If its settings memory was never set up after the backup
+/// battery had run empty, the firmware crashes while it draws that list: the names in it have no end. The analyzer starts
+/// again, and the whole GPIB cable stands still. That happened with `RC` alone, and with `RF RC 9 CF`. `channels` checks the
+/// names first, and only it can send these codes, except for `RF` and `RN`: they write to the EEPROM as well.
+fn check_no_list(line: &str) -> Res<()> {
+    // these three are the only other commands with such letters
+    let opens_it = |word: &str| !matches!(word, "CRF" | "CRN" | "RFCT") && ["RC", "RF", "RN"].iter().any(|code| word.contains(code));
+    if outside_title(line).split(|c: char| !c.is_ascii_alphabetic()).any(opens_it) {
+        return Err("RC, RF and RN (RECALL) and SHRC (SAVE) open the analyzer's own list of saved settings. That can crash it, and then only switching it off and on helps. RECALL and SAVE on the control page's front panel check the analyzer's memory first. If you mean two commands that only look like one of these together, put a space between them".into());
+    }
+    Ok(())
 }
 
 /// Parse "00000029.997E+6", "CF  0000001.3E+9" or "-00022.27E+0".
@@ -151,6 +110,18 @@ fn time_code(s: f64) -> String {
 
 fn level_code(db: f64) -> String {
     plain(db, 3) + "DB"
+}
+
+/// A text that the analyzer can take: it writes capitals, and in a command, a few characters would mean something else.
+pub fn sendable(text: &str, letters: usize) -> String {
+    let text: String = text.to_uppercase().chars().map(|c| if c.is_ascii_graphic() && !"/?$".contains(c) { c } else { ' ' }).take(letters).collect();
+    text.trim_end().into()
+}
+
+/// Puts a text in the top line of the screen, or none.
+pub fn label_code(text: &str) -> String {
+    let text = sendable(text, 49);
+    if text.is_empty() { "LOF".into() } else { format!("LON/{text}/") }
 }
 
 /// A level in the unit the analyzer uses now.
@@ -370,8 +341,13 @@ fn ms(n: u64) {
     sleep(Duration::from_millis(n));
 }
 
-fn lookup(table: &[&'static str], i: i64) -> &'static str {
+pub fn lookup(table: &[&'static str], i: i64) -> &'static str {
     usize::try_from(i).ok().and_then(|i| table.get(i)).copied().unwrap_or("?")
+}
+
+/// The name for what `SPM?` answers.
+pub fn span_mode(i: i64) -> &'static str {
+    lookup(&SPAN_MODES.map(|m| m.0), i)
 }
 
 impl R3361 {
@@ -410,13 +386,23 @@ impl R3361 {
 
     // --- raw access ---
     pub fn cmd(&mut self, s: &str) -> Res<()> {
+        self.send(s, check_no_list)
+    }
+
+    /// For lines that open the analyzer's list of saved settings, and close it. Only for `channels`, which checks first
+    /// whether that's safe.
+    pub fn cmd_with_list(&mut self, s: &str) -> Res<()> {
+        self.send(s, |_| Ok(()))
+    }
+
+    fn send(&mut self, s: &str, check: impl FnOnce(&str) -> Res<()>) -> Res<()> {
         let harmless = harmless(s);
         if !harmless && self.scale.take().is_some() {
             self.waiting_since = Instant::now();
         }
         let sent = self.logged(s, |sa| {
             check_safe(s)?;
-            check_no_list(s)?;
+            check(s)?;
             sa.bus.addr(sa.addr)?;
             sa.bus.write(s)
         }, |()| None);
@@ -459,6 +445,7 @@ impl R3361 {
     fn ask_once(&mut self, s: &str, show: impl Fn(&String) -> String) -> Res<String> {
         let answer = self.logged(s, |sa| {
             check_safe(s)?;
+            check_no_list(s)?; // the analyzer carries out what it can't answer: SM? does the same as SM
             sa.bus.addr(sa.addr)?;
             sa.bus.query(s)
         }, |a| Some(show(&a.trim().to_string())));
@@ -533,7 +520,7 @@ impl R3361 {
             model,
             center: self.num("CF?")?,
             span: self.num("SP?")?,
-            span_mode: lookup(&SPAN_MODES.map(|m| m.0), self.int("SPM?")?),
+            span_mode: span_mode(self.int("SPM?")?),
             start: self.num("FA?")?,
             stop: self.num("FB?")?,
             reference: self.num("RL?")?,
@@ -574,7 +561,7 @@ impl R3361 {
             sa.bus.query_and_release(code)
         }, |r| Some(r.clone()))?)?;
         Ok(match name {
-            "span_mode" => json!(lookup(&SPAN_MODES.map(|m| m.0), v as i64)),
+            "span_mode" => json!(span_mode(v as i64)),
             "dbdiv" => json!(DB_PER_DIV.get(v as usize)),
             "rbw_auto" => json!(v == 1.0),
             _ => json!(v),
@@ -703,7 +690,7 @@ impl R3361 {
             ("center" | "start" | "stop", _) => &["full"],
             _ => &[],
         };
-        if !ignored_in.is_empty() && ignored_in.contains(&lookup(&SPAN_MODES.map(|m| m.0), self.int("SPM?")?)) {
+        if !ignored_in.is_empty() && ignored_in.contains(&span_mode(self.int("SPM?")?)) {
             self.cmd("LS")?;
         }
         match (name, v) {
@@ -983,20 +970,20 @@ mod tests {
 
     #[test]
     fn only_memory_reads_are_allowed() {
-        for ok in ["CF30MZ", "$RMLH1A0000", "$ rm w H1A3FE2"] {
+        for ok in ["CF30MZ", "$RMLH1A0000", "$ rm w H1A3FE2", "CF CS1MZ", "LON/FCS/"] {
             assert!(check_safe(ok).is_ok(), "{ok}");
         }
-        for bad in ["$WMWH1A0000", "$ W", "$S", "$", "$RMLH0;$WMLH0", "$\nWM", "$\x00WM", "CF1GZ$w"] {
+        for bad in ["$WMWH1A0000", "$ W", "$S", "$", "$RMLH0;$WMLH0", "$\nWM", "$\x00WM", "CF1GZ$w", "FCS", "cf1gz fcs", "CFFCS", "FCS?"] {
             assert!(check_safe(bad).is_err(), "{bad}");
         }
     }
 
     #[test]
     fn no_line_leaves_the_analyzer_waiting() {
-        for ok in ["FR CF100MZ", "FR,CF", "RN", "RB30KZ", "LON/MY RC CAR/", "lon/search/ CF"] {
+        for ok in ["FR CF100MZ", "FR,CF", "RB30KZ", "CRN", "CRF UB", "RFCT0.5", "LON/MY RC CAR/", "$RMLH7FC", "lon/search/ CF"] {
             assert!(check_no_list(ok).is_ok(), "{ok}");
         }
-        for bad in ["RC", "rc", "CF RC", "CFRC", "RC5SF1", "RN RC 5 SF1", "RF RC 9 CF", "SHRC", "SH RC", "shrc5sf1", "LON/MY CAR/ RC", "FRCF"] {
+        for bad in ["RC", "rc", "CF RC", "CFRC", "RC5SF1", "RC?", "RN", "rf", "CF1GZ RN", "SW1SCRF", "FRFA1MZ", "RN RC 5 SF1", "RF RC 9 CF", "SHRC", "SH RC", "shrc5sf1", "LON/MY CAR/ RC", "FRCF"] {
             assert!(check_no_list(bad).is_err(), "{bad}");
         }
     }
@@ -1093,17 +1080,5 @@ mod tests {
             assert!(settle_time(sweep).as_secs_f64() > last, "{sweep} s sweep");
         }
         assert_eq!(settle_time(f64::NAN), Duration::ZERO);
-    }
-
-    #[test]
-    fn eeprom_checksum() {
-        let mut d = vec![0u8; EEPROM_SIZE];
-        d[0..2].copy_from_slice(&[0x12, 0x34]);
-        d[2..4].copy_from_slice(&[0xFF, 0xFF]);
-        d[0x3FD0..0x3FD2].copy_from_slice(&[0x11, 0x11]);
-        d[0x520..0x522].copy_from_slice(&[0x12, 0x33]);
-        assert_eq!(eeprom_report(&d)["checksum"]["match"], "sum");
-        d[5] ^= 1;
-        assert!(eeprom_report(&d)["checksum"]["match"].is_null());
     }
 }

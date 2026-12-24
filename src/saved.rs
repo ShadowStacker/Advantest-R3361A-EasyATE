@@ -1,9 +1,10 @@
 //! All of the analyzer's settings at once: to put them back after the survey, and to keep them in files under a name
 //! and set them again with one click.
 //!
-//! The analyzer has a memory for that itself, but a computer can't use it: RECALL makes it hang, see `check_no_list`.
+//! The analyzer has a memory for ten of them itself, see `channels`. These here are as many as you like, and the analyzer's
+//! battery can't lose them.
 use crate::prologix::Res;
-use crate::r3361::{freq_code, level_in, Settings, Val, POINTS, R3361};
+use crate::r3361::{freq_code, label_code, level_in, Settings, Val, POINTS, R3361};
 use crate::store::Store;
 use serde_json::{json, Value};
 use std::fs;
@@ -88,6 +89,8 @@ pub struct Setup {
     marker: Option<(f64, Option<f64>)>,
     /// How far the step keys move the center, unless that's left to the analyzer.
     center_step: Option<f64>,
+    /// The text in the top line of the screen, if it's to be put back as well. It isn't in the files.
+    pub label: Option<String>,
 }
 
 /// For settings that tell with one answer whether they're on, and their value.
@@ -119,6 +122,7 @@ impl Setup {
             display_line: switched(sa, "DL?")?,
             marker,
             center_step: if sa.flag("CA?")? { None } else { Some(sa.num("CS?")?) },
+            label: None,
             main,
         })
     }
@@ -190,6 +194,9 @@ impl Setup {
         if switched(sa, "DL?")? != self.display_line {
             sa.cmd(&self.display_line.map_or("DLF".into(), |l| format!("DLN{}", level_in(s.unit, l))))?;
         }
+        if let Some(label) = &self.label {
+            sa.cmd(&label_code(label))?;
+        }
         if let Some((f, more)) = self.marker {
             sa.cmd(&format!("MN{}", freq_code(f)))?;
             if let Some(more) = more {
@@ -257,6 +264,7 @@ impl Setup {
             display_line: number("display_line"),
             marker: number("marker").map(|f| (f, number("marker_delta"))),
             center_step: number("center_step"),
+            label: None,
         })
     }
 }
@@ -341,6 +349,7 @@ mod tests {
             display_line: Some(-45.6),
             marker: Some((100e6, Some(-2.5e6))),
             center_step: None,
+            label: None,
         }
     }
 

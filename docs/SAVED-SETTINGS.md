@@ -8,13 +8,22 @@ Keep the analyzer's settings under a name, and set all of them again with one cl
 - **Recall:** pick the name in the *Save/Recall* menu. Or press **U** for the list, which also shows what's in each one, and where you can rename, copy and delete them.
 - **Changed your mind?** *Back to the settings before* brings back what was set before the last recall. That works after **Preset** and after a survey that went wrong, too.
 
-On the [front panel](FRONT-PANEL.md), RECALL and SAVE open the same list.
+On the [front panel](FRONT-PANEL.md), it's the softkey SAVED ON PC, after RECALL.
 
 ![The list of saved settings](images/saved-settings.jpg)
 
-## Why not the analyzer's own memory?
+## On the computer or in the analyzer?
 
-The analyzer has channels of its own for this, but it hangs when a computer sends RECALL. EasyATE doesn't touch them. It keeps the settings on your computer instead, as many as you like, with names that say what they're for. What you have stored in the analyzer stays there, and its own keys still reach it.
+The analyzer has ten channels of its own for this. *Save/Recall → Save in the analyzer…* and *Recall from the analyzer…* open them [on the front panel](FRONT-PANEL.md#save-and-recall).
+
+| | On the computer | In the analyzer |
+|---|---|---|
+| Good for | keeping them for years, and passing them on | using the analyzer without the computer |
+| How many | as many as you like | nine, and one that belongs to the analyzer |
+| Names | what you like | 30 letters, capitals only |
+| Gone when | you delete the file | the analyzer's battery is empty, or it's reset |
+
+Nothing keeps you from using both.
 
 ## What's kept
 

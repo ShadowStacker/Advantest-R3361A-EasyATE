@@ -1,5 +1,7 @@
 mod activity;
+mod backup;
 mod calwizard;
+mod channels;
 mod console;
 mod explore;
 mod ghosts;
@@ -17,6 +19,7 @@ mod store;
 mod survey;
 mod watch;
 
+use backup::Chips;
 use prologix::{Prologix, Res};
 use r3361::R3361;
 use std::io::Write;
@@ -41,6 +44,8 @@ Commands:
   ask TEXT                  send a query, e.g. ask MFL?
   local                     return the front panel to local control
   eeprom-backup FILE.bin    read the calibration EEPROM to a file (read only)
+  firmware-backup FILE.bin  read the analyzer's firmware to a file (read only,
+                            takes about a quarter of an hour)
 
 Options:
   -a, --addr N       analyzer GPIB address (default 8)
@@ -117,7 +122,7 @@ fn connect(o: &Opts) -> Res<R3361> {
 
 fn command(o: &Opts, words: &[&str]) -> Res<()> {
     // check the arguments before touching the hardware
-    if !matches!(words, ["info" | "peak" | "local"] | ["trace" | "cmd" | "ask" | "eeprom-backup", _]) {
+    if !matches!(words, ["info" | "peak" | "local"] | ["trace" | "cmd" | "ask" | "eeprom-backup" | "firmware-backup", _]) {
         return Err(format!("don't understand \"{}\" (try --help)", words.join(" ")));
     }
     let mut sa = connect(o)?;
@@ -127,9 +132,9 @@ fn command(o: &Opts, words: &[&str]) -> Res<()> {
         ["peak"] => sa.peak().map(|(f, l)| println!("{:.6} MHz  {l:.2}", f / 1e6)),
         ["cmd", text] => sa.cmd(text),
         ["ask", text] => sa.ask(text).map(|r| println!("{r}")),
-        ["eeprom-backup", file] => {
+        [what @ ("eeprom-backup" | "firmware-backup"), file] => {
             let sa = Mutex::new(sa);
-            let r = eeprom(&sa, file);
+            let r = backup(&sa, if *what == "eeprom-backup" { Chips::Eeprom } else { Chips::Firmware }, file);
             let _ = calwizard::lock(&sa).local();
             return r;
         }
@@ -157,14 +162,18 @@ fn trace(sa: &mut R3361, file: &str, single: bool) -> Res<()> {
     Ok(())
 }
 
-fn eeprom(sa: &Mutex<R3361>, file: &str) -> Res<()> {
-    let data = server::read_eeprom(sa, |n| {
-        print!("\r{n}/{} bytes", r3361::EEPROM_SIZE);
-        let _ = std::io::stdout().flush();
+fn backup(sa: &Mutex<R3361>, chips: Chips, file: &str) -> Res<()> {
+    let data = backup::read(sa, chips, &|n, size| {
+        print!("\r{n}{} bytes", size.map_or(String::new(), |s| format!("/{s}")));
+        std::io::stdout().flush().map_err(|e| e.to_string())
     })?;
     println!();
     save(file, &data)?;
-    let rep = r3361::eeprom_report(&data);
+    let rep = chips.report(&data);
+    if chips == Chips::Firmware {
+        println!("wrote {} bytes to {file}; version {}", data.len(), rep["version"].as_str().unwrap_or("unknown"));
+        return Ok(());
+    }
     let (m, c) = (&rep["model"], &rep["checksum"]);
     println!(
         "wrote {} bytes to {file}; model {}; checksum computed {} stored {} -> {}",

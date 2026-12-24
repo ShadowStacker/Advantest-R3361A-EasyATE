@@ -18,8 +18,8 @@ const FACE = {
     "ADRS", "The analyzer's address on the GPIB cable. Changing it would cut this connection, so that works with its own keys only."],
   UR: ["USER", "Your own six softkeys. What they do is stored in the analyzer, and it doesn't tell, so they work with its own keys only.",
     "DEFINE", "Chooses what the six USER softkeys do. It opens a list on the analyzer's screen, so it works with its own keys only."],
-  RC: ["RECALL", "Sets everything again that you saved under a name. That list is on this computer: the analyzer's own channels work with its own keys only.",
-    "SAVE", "Saves all the present settings under a name, on this computer. As many as you like."],
+  RC: ["RECALL", "Sets everything again that you saved, from one of the analyzer's own ten channels or from this computer.",
+    "SAVE", "Saves all the present settings, in one of the analyzer's own ten channels or on this computer."],
   SH: ["SHIFT", "For the blue functions. Click this, then a key with blue text above it."],
   IP: ["PRESET", "Back to the factory settings. Saved channels and calibration data stay."],
   MN: ["ON", "Puts a marker on the trace, with its frequency and level. The knob moves it."],
@@ -178,7 +178,17 @@ const SOFT = {
   TG: ["TG", [
     ["LEVEL", "How strong the test signal is, from −50 to 0 dBm. Also switches it on.", "TGL"], 0, 0, ["FREQ CAL|AUTO", "Matches the generator's frequency to the receiver. Connect TG OUTPUT to INPUT with a cable first. Needed for an RBW of 1 kHz or less.", "TGA"],
     ["FREQ CAL|MANUAL", "The same by hand: turn the knob until the level is highest.", "TGM"], ["OFF", "Switches the generator off.", "TGF", "TG=0"]]],
+  RC: ["RECALL", [
+    ["RECALL|EXECUTE", "Sets everything again that's in the channel with the arrow. The Enter key does the same.", "!recall"], 0, 0, 0,
+    ["SAVED|ON PC", "What you saved on this computer, under names of your own.", "!stored"],
+    ["NORMAL|/FAST", "With FAST, the analyzer's own RECALL key doesn't wait for EXECUTE. Works with its own keys only.", "!hand"]]],
   // after SHIFT
+  SHRC: ["SAVE", [
+    ["SAVE|EXECUTE", "Saves all the present settings in the channel with the arrow. They stay there when the analyzer is off, and don't need this computer. The Enter key does the same.", "!save"],
+    ["SAVE|TITLE", "Changes a channel's title. Works with the analyzer's own keys only. A channel without a title gets one here when you save to it.", "!hand"], 0,
+    ["WRITE|PROTECT", "Protects the channel with the arrow, so that nothing else can be saved there. Click it again to end that.", "!protect"],
+    ["TRACE|A/B", "Channels 1 and 2 keep a trace as well: trace A, unless you choose B here. Works with the analyzer's own keys only.", "!hand"],
+    ["SAVE|ON PC", "Saves all the present settings on this computer instead, under a name. As many as you like.", "!stored"]]],
   SH7: ["CAL", [
     ["CAL ALL", "The whole self-calibration, about 5 minutes. Opens the Calibrate panel, which does it step by step and checks the result.", "!wizard"], ["TOTAL|GAIN", "Only the overall level. Opens the Calibrate panel, which does everything.", "!wizard"],
     ["EACH|ITEM", "The parts of the self-calibration one by one. Opens the Calibrate panel, which does all of them.", "!wizard"],

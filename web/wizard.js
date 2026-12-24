@@ -140,10 +140,10 @@ function renderWizard() {
           <button id="w-ok">More than ${WARM_MIN} min ago</button></div></div>`;
     const bk = (st.backups || [])[0];
     h += `<div class="box ${bk ? "" : "warn"}"><b class="lbl">Calibration EEPROM backup</b>` +
-      (st.eeprom_running ? `<span class="spin"></span> Backing up…` :
+      (st.backing_up === "eeprom" ? `<span class="spin"></span> Backing up…` :
         bk ? `<span class="badge ${bk.checksum_ok ? "pass" : "fail"}">${bk.checksum_ok ? "OK" : "CHECK"}</span> Latest backup: ${bk.file}.
                The wizard doesn't write to the EEPROM, but it's good to have this.`
-           : `No backup yet. Make one before calibrating, just in case. <div class="btns" style="margin-top:5px"><button id="w-bk">Back up EEPROM now</button></div>`) +
+           : `No backup yet. Make one before calibrating, just in case. <div class="btns" style="margin-top:5px"><button id="w-bk" ${st.backing_up ? "disabled" : ""}>Back up EEPROM now</button></div>`) +
       `</div>`;
   }
   h += `<div class="box do"><b class="lbl">Before you start</b><ul>${s.before.map(x => `<li>${x}</li>`).join("")}</ul>` +
@@ -159,8 +159,8 @@ function renderWizard() {
 
   h += `<div class="runrow">`;
   if (mine) h += `<button class="primary" disabled><span class="spin"></span> Running… ${Math.round(st.elapsed || 0)} s</button><button id="w-stop">Stop</button>`;
-  else h += `<button class="primary" id="w-run" ${running || !allTicked || st.eeprom_running ? "disabled" : ""}>${res ? "Run again" : s.run}</button>
-             <span class="hint">${running ? "Another step is running…" : !allTicked ? "Tick the box above first." : "Takes " + s.est + "."}</span>`;
+  else h += `<button class="primary" id="w-run" ${running || !allTicked || st.backing_up ? "disabled" : ""}>${res ? "Run again" : s.run}</button>
+             <span class="hint">${running ? "Another step is running…" : st.backing_up ? "Wait until the backup is done." : !allTicked ? "Tick the box above first." : "Takes " + s.est + "."}</span>`;
   h += `</div>`;
 
   if ((mine || (st.step === s.id && st.log.length)) && st.log.length)
@@ -188,7 +188,7 @@ function renderWizard() {
   });
   on("w-now", () => { localStorage.setItem("r3361_warm", Date.now()); renderWizard(); });
   on("w-ok", () => { localStorage.setItem("r3361_warm", "ok"); renderWizard(); });
-  on("w-bk", async () => { await backupEeprom(); pollWizard(); });
+  on("w-bk", async () => { await startBackup("eeprom"); pollWizard(); });
   on("w-run", async () => {
     // carry ticks forward: same physical setup in consecutive steps
     try { await api("/api/cal/run", { step: s.id }); } catch (e) { log(e.message, true); }
@@ -264,7 +264,7 @@ async function pollWizard() {
     if (open) { const d = $("wcard").querySelector("details"); if (d) d.open = true; }
     $("wizard").scrollTop = at;
   }
-  const busyNow = wiz.st && (wiz.st.state === "running" || wiz.st.eeprom_running);
+  const busyNow = wiz.st && (wiz.st.state === "running" || wiz.st.backing_up);
   clearTimeout(wiz.timer);
   if (panelOpen("wiz") || busyNow) wiz.timer = setTimeout(pollWizard, busyNow ? 800 : 3000);
 }
