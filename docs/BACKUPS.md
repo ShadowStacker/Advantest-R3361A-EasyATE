@@ -47,7 +47,7 @@ The firmware is Advantest's work. The copy is for your own analyzer, so please d
 
 ## What isn't in these backups
 
-There's a third memory, with the present settings, the channels of the SAVE key, the results of CAL ALL and the limit lines. A battery keeps it alive while the analyzer is off, and when that's empty, it's all gone. Nothing in there is hard to make again: run [CAL ALL](CALIBRATION.md) once more, and keep your setups as [saved settings](SAVED-SETTINGS.md) on the computer. But an empty battery can leave a trap behind: [RECALL and SAVE can crash the analyzer](GPIB.md#when-recall-or-save-crashes-the-analyzer) from then on.
+There's a third memory, with the present settings, the channels of the SAVE key, the results of CAL ALL and the limit lines. A battery keeps it alive while the analyzer is off, and when that's empty, it's all gone. Nothing in there is hard to make again: run [CAL ALL](CALIBRATION.md) once more (what it had to correct so far is in the [health record](HEALTH.md)), and keep your setups as [saved settings](SAVED-SETTINGS.md) on the computer. But an empty battery can leave a trap behind: [RECALL and SAVE can crash the analyzer](GPIB.md#when-recall-or-save-crashes-the-analyzer) from then on.
 
 ## From the command line
 

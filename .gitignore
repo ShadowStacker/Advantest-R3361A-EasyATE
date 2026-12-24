@@ -4,6 +4,7 @@
 /dist/
 # your own analyzer's data
 /backups/
+/health/
 /recordings/
 /settings/
 /surveys/

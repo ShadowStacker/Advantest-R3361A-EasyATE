@@ -173,6 +173,7 @@ function renderWizard() {
     h += `<div class="verdict ${p === false ? "fail" : "pass"}">${p === false ? "✗ Something is out of spec, see below" : "✓ All checks passed"}</div>`;
     h += resTable(res);
     if (s.note) h += `<p class="hint">${s.note}</p>`;
+    if (s.id === "selfcal") h += healthLine();
     if (s.id === "calsignal" && p === false && !st.results.selfcal)
       h += `<div class="box warn">You haven't run step 2 (CAL ALL) in this session. Run it, then repeat this check.</div>`;
   }
@@ -191,13 +192,13 @@ function renderWizard() {
   on("w-bk", async () => { await startBackup("eeprom"); pollWizard(); });
   on("w-run", async () => {
     // carry ticks forward: same physical setup in consecutive steps
-    try { await api("/api/cal/run", { step: s.id }); } catch (e) { log(e.message, true); }
+    try { const w = warmState(); await api("/api/cal/run", { step: s.id, warm: w.ok ? true : w.left ? false : null }); } catch (e) { log(e.message, true); }
     pollWizard();
   });
   on("w-stop", () => api("/api/cal/stop", {}));
   on("w-back", () => { wiz.cur--; renderWizard(); });
   on("w-next", () => { wiz.cur++; inheritTicks(); renderWizard(); });
-  on("w-done", () => showPanel(null));
+  on("w-done", () => showPanel(null)); on("w-health", () => openHealth($("wcard").ownerDocument.defaultView));
   const wl = $("wlog"); if (wl) wl.scrollTop = wl.scrollHeight;
 }
 function inheritTicks() {
@@ -214,7 +215,7 @@ function summaryHtml(st) {
     WSTEPS.filter(s => s.id !== "finish").map(s => {
       const p = stepPass(st.results[s.id]);
       return `<div>${p === true ? "✓" : p === false ? "✗" : "–"} ${s.title}${st.results[s.id] ? "" : ` <span class="hint">(not run)</span>`}</div>`;
-    }).join("") + `<div class="btns" style="margin-top:8px"><button id="w-report">Download report</button><button id="w-reset">Start over</button></div></div>`;
+    }).join("") + `<div class="btns" style="margin-top:8px"><button id="w-report">Download report</button><button id="w-health">Health record</button><button id="w-reset">Start over</button></div></div>`;
   h += `<div class="box"><b class="lbl">Tip: measuring a filter, amplifier or cable</b>
         With the cable connected TG OUTPUT → INPUT, switch the <b>Generator</b> on, set the frequency range you want and click
         <b>Store reference</b> above the plot. Then put your device in between. The plot reads its gain or loss directly in dB.</div>`;
@@ -254,7 +255,7 @@ async function pollWizard() {
     // a step just finished: refresh the live view and settings
     if (prev && prev.state === "running" && wiz.st.state !== "running") {
       showBusy(null); if (!running) setRunning(true);
-      refreshSettings();
+      refreshSettings(); await readHealth();
     }
   } catch (e) { /* server down: keep last state */ }
   // don't rebuild the card under a finger that's clicking, and keep the "by hand" part open

@@ -6,6 +6,7 @@ use crate::channels::{self, quietly, Memory};
 use crate::console::{Console, Source};
 use crate::explore::Explorer;
 use crate::guard::{self, Seen};
+use crate::health::Health;
 use crate::history::{self, History, Line, Lines};
 use crate::measure::{Limits, Task};
 use crate::noise::Finder;
@@ -28,7 +29,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 20] = [
+const PAGE: [(&str, &str, &str); 21] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -46,6 +47,7 @@ const PAGE: [(&str, &str, &str); 20] = [
     ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
     ("/channels.js", "text/javascript", include_str!("../web/channels.js")),
     ("/backup.js", "text/javascript", include_str!("../web/backup.js")),
+    ("/health.js", "text/javascript", include_str!("../web/health.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
     ("/app.js", "text/javascript", include_str!("../web/app.js")),
@@ -75,6 +77,7 @@ enum Job {
 /// Where files go.
 pub struct Folders {
     pub backups: PathBuf,
+    pub health: PathBuf,
     pub recordings: PathBuf,
     pub settings: PathBuf,
     pub surveys: PathBuf,
@@ -83,6 +86,7 @@ pub struct Folders {
 pub struct App {
     pub sa: Arc<Mutex<R3361>>,
     pub cal: Arc<CalJob>,
+    health: Arc<Health>,
     pub survey: Survey,
     /// The ghost test, the noise finder, the mains test and the start of a band watch: one of them at a time. And what they found.
     pub check: Task,
@@ -140,6 +144,7 @@ impl App {
     pub fn new(sa: R3361, model: String, folders: Folders) -> Arc<Self> {
         let console = sa.console.clone();
         let sa = Arc::new(Mutex::new(sa));
+        let health = Arc::new(Health::new(folders.health));
         Arc::new(Self {
             console,
             guard: Mutex::new(GuardState { on: true, tx: false, alarm: None, strong_since: None }),
@@ -156,7 +161,8 @@ impl App {
             model,
             glanced: Mutex::default(),
             answers: Mutex::default(),
-            cal: CalJob::new(sa.clone()),
+            cal: CalJob::new(sa.clone(), health.clone()),
+            health,
             sa,
             backups: folders.backups,
             backup: Mutex::default(),
@@ -292,6 +298,12 @@ impl App {
                 let mut all = lock(&self.backup).json();
                 all["folder"] = json!(self.backups.display().to_string());
                 all["list"] = Chips::ALL.map(|c| (c.name().to_string(), backup::list(&self.backups, c).into())).into_iter().collect::<Map<_, _>>().into();
+                json_reply((all, 200))
+            }
+            "/api/health" => {
+                let (looked, _) = self.with_analyzer(Source::Poll, |sa| self.health.look(sa).map(|()| json!({})));
+                let mut all = self.health.json();
+                all["trouble"] = [&looked["busy"], &looked["error"]].into_iter().find(|t| t.is_string()).cloned().into();
                 json_reply((all, 200))
             }
             "/api/cal" => {
@@ -471,6 +483,11 @@ impl App {
             "/api/surveys" => return files(self.surveys(data)),
             "/api/check" => return files(self.checks(data)),
             "/api/backup" => return files(self.back_up(data)),
+            "/api/health" => return files(text(data, "name").and_then(|name| match text(data, "do")? {
+                "note" => self.health.note(name, text(data, "text")?),
+                "delete" => self.health.delete(name),
+                other => Err(format!("unknown request {other}")),
+            }).map(|()| json!({}))),
             _ => {}
         }
         if disturbs(path, data) && lock(&self.history).watch().is_some() {
@@ -486,7 +503,7 @@ impl App {
                 } else if lock(&self.guard).tx && step != "finish" {
                     Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: calibration lowers the attenuator".into())
                 } else {
-                    self.cal.run(step)
+                    self.cal.run(step, data["warm"].as_bool())
                 };
                 match started {
                     Ok(()) => (json!({"started": step}), 200),
@@ -1219,7 +1236,7 @@ mod tests {
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
         let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
-        let folders = Folders { backups: recordings.join("backups"), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
+        let folders = Folders { backups: recordings.join("backups"), health: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
         (App::new(sa, "R3361A".into(), folders), screen)
     }
 
@@ -1479,7 +1496,7 @@ mod tests {
     #[test]
     fn the_analyzers_own_channels() {
         let (sa, analyzer) = channels::tests::analyzer();
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
         let post = |path: &str, what: Value| serde_json::from_reader::<_, Value>(app.post(path, &what).into_reader()).unwrap();
         let ask = |what: Value| post("/api/channels", what);
         let sent = || std::mem::take(&mut lock(&analyzer).sent);
@@ -1609,7 +1626,7 @@ mod tests {
             let noise = if gadget.load(Ordering::Relaxed) { -70.0 } else { -90.0 };
             (0..crate::r3361::POINTS).map(|i| (-40.0 - a.filter(a.of("CF") + crate::measure::tests::Air::share(i) * a.of("SP"), 1e9)).max(noise + (i % 3) as f64)).collect()
         });
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
         let post = |v: Value| -> Value { serde_json::from_reader(app.post("/api/check", &v).into_reader()).unwrap() };
         let finish = || {
             while app.check.running() {
@@ -1673,7 +1690,7 @@ mod tests {
             (0..POINTS).map(|i| (level - a.filter(a.of("CF") + REAL.offset(i as f64, a.of("SP")), at)).max(a.noise(i * n % 700))).collect()
         });
         let folder = std::env::temp_dir().join(format!("easyate-test-{}-watch", std::process::id()));
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), health: PathBuf::new(), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new() });
         let post = |path: &str, v: Value| {
             let r = app.post(path, &v);
             let code = r.status_code().0;

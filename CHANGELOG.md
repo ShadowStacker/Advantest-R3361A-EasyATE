@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- **Health record:** *Calibrate → Health record…* shows what the analyzer's self-calibration had to correct, every time it ran, and how that changes over the years. CAL ALL corrects a worn part so well that nobody notices it. Now you do. EasyATE reads the results from the analyzer's memory after each CAL ALL, also after one that you've started on the analyzer itself. Write notes, compare any two, save them all as a table. More in the [guide](docs/HEALTH.md)
+- The status line says **Not calibrated** if the analyzer has no calibration results, for example because its backup battery is empty
+- The [GPIB notes](docs/GPIB.md#the-results-of-cal-all) tell where the results of CAL ALL are in the analyzer's memory
+
 ## 1.8.0
 
 - **SAVE and RECALL on the front panel:** the ten channels in the analyzer's own memory, with their titles, their main settings and WRITE PROTECT. Prepare your setups on the computer, and use them without it. EasyATE looks at that memory first and sends nothing if the analyzer would crash. More in the [guide](docs/FRONT-PANEL.md#save-and-recall)

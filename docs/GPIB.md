@@ -170,6 +170,27 @@ The last words of the EEPROM tell what the analyzer is and which options it has.
 
 The report of a calibration backup lists them. An option that needs parts of its own won't work without them, so it's no use to write to these words.
 
+### The results of CAL ALL
+
+EasyATE's [health record](HEALTH.md) reads these. The addresses are those of firmware `F00`. All numbers are signed, with the high byte first. Levels are in 1/1000 dB, and they're what the analyzer adds: positive if it read too low.
+
+| Address | |
+|---|---|
+| 18218E | overall level |
+| 182190 | attenuator, 0 to 50 dB: 6 words |
+| 18219E | first IF amplifier, 0 to 60 dB: 7 words |
+| 1821AE | second IF amplifier, 0 to 40 dB: 5 words |
+| 1821B8 | the steps of 1 dB: 16 words |
+| 1821D8 | level of the RBW filters: 13 words, from 1 MHz down to 30 Hz, then those for quasi-peak, 120 kHz, 9 kHz and 200 Hz |
+| 1821F2 | scales: 1, 2, 5 and 10 dB per division, 10 dB with 12 divisions, linear |
+| 1821FE | centers of the same 13 filters: 4 bytes for the MHz and 4 for the rest in 1/100 Hz, each |
+| 182266 | tuning of the tracking generator for the first 10 of them. 2048 is the middle |
+| 182334 | log amplifier at 10 dB per division: 71 words, where the test signal was on the screen for every dB below the top. A dB is 40 |
+| 1824C8 | not 0 if there are results |
+| 1824E0 | not 0 while they're used (CAL CORR) |
+| 1824F4 | the item that's being calibrated right now, or 0 |
+| 182502 | the sum of the 406 words from 18218E on. The analyzer checks it when it's switched on. If it's wrong, it drops the results |
+
 ## What the manual leaves out
 
 Firmware F00 knows 393 commands, and about 60 of them aren't in the operating manual. They were found by reading the firmware, and **they haven't been tried**. Some of them:

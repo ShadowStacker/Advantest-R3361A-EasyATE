@@ -207,6 +207,27 @@
   <div class="navrow"><span></span><button data-dismiss>Close</button></div>
 </dialog>
 
+<dialog id="healthdlg">
+  <h2>Health record</h2>
+  <p id="hrhead"></p>
+  <p id="hrtext"></p>
+  <button id="hruse">Switch CAL CORR on</button>
+  <div id="hrbody">
+    <div class="hrbar">
+      <label for="hrat">Calibration</label><select id="hrat"></select><label for="hragainst">compared with</label><select id="hragainst"></select>
+      <input id="hrnote" maxlength="200" autocomplete="off" placeholder="Note, for example: new battery" aria-label="Note about this calibration"><button id="hrdelete">Delete</button>
+    </div>
+    <div id="hrcols">
+      <table><thead><tr><th>What CAL ALL corrects</th><th>Largest</th><th>Change</th><th title="How far it has moved since the first calibration">Over time</th></tr></thead><tbody id="hrparts"></tbody></table>
+      <div id="hrpart"></div>
+    </div>
+    <div id="hrchecks"></div>
+  </div>
+  <p id="hrmsg" role="status"></p>
+  <p class="hint">Kept in <span id="hrwhere" class="where"></span><span id="hrothers"></span></p>
+  <div class="navrow"><div class="btns"><button id="hrcsv" title="All calibrations side by side, for a spreadsheet">Save as CSV</button><button id="hrwizard">Calibration wizard</button></div><button data-dismiss>Close</button></div>
+</dialog>
+
 <dialog id="recdlg">
   <h2>Recordings</h2>
   <div id="reclist" class="files"></div>
@@ -262,6 +283,7 @@
 <script src="/saved.js"></script>
 <script src="/channels.js"></script>
 <script src="/backup.js"></script>
+<script src="/health.js"></script>
 <script src="/learn.js"></script>
 <script src="/wizard.js"></script>
 <script src="/app.js"></script>

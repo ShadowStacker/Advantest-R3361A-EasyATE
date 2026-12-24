@@ -25,7 +25,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 46 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.8.0:** [SAVE and RECALL on the front panel](docs/FRONT-PANEL.md#save-and-recall), for setups that work without the computer, and a [backup of the firmware](docs/BACKUPS.md). It's also clear now [why RECALL can crash the analyzer](docs/GPIB.md#when-recall-or-save-crashes-the-analyzer), and EasyATE checks yours. See [all changes](CHANGELOG.md).
+> **New in 1.9.0:** the [health record](docs/HEALTH.md). The analyzer's self-calibration corrects a worn part so well that nobody notices it. EasyATE keeps what had to be corrected, every time, and shows how it changes over the years. See [all changes](CHANGELOG.md).
 
 ## What can I do with it?
 
@@ -40,6 +40,7 @@ No installer, no internet, no account.</p>
 | 🕒 Know who's on the air, and when | **[Band watch](docs/BAND-WATCH.md):** logs every transmission in a band for minutes or for a whole night, and shows how busy each channel is. For example, which of the 104 Meshtastic slots are in use |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
+| 🩺 See a part getting worse | **[Health record](docs/HEALTH.md):** keeps what each self-calibration had to correct, and says if a part has moved too far, or if the backup battery has lost it all |
 | 💾 Have a copy before a chip dies | **[Backups](docs/BACKUPS.md):** saves the factory's calibration and the firmware over the GPIB cable, without opening the case. It only reads: commands that would change the calibration are refused |
 | 🔒 Check a transmitter without killing the input | **[Input protection](docs/INPUT-PROTECTION.md):** tells you which attenuator you need *before* you connect the radio, and watches the level afterwards |
 | 🎛️ Work the analyzer from your chair | **[Front panel](docs/FRONT-PANEL.md):** its screen, live, and its keys to click. Rest the mouse on a key to see what it does |
@@ -223,6 +224,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The front panel](docs/FRONT-PANEL.md) | What you can click, SAVE and RECALL, and what works by hand only |
 | [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't, on the computer or in the analyzer |
 | [Calibration](docs/CALIBRATION.md) | The wizard's steps by hand, with the specs behind them |
+| [The health record](docs/HEALTH.md) | What the self-calibration had to correct, part by part, and what a change can mean |
 | [Backups](docs/BACKUPS.md) | What's in the chips, what a backup is good for, and what isn't in it |
 | [Input protection](docs/INPUT-PROTECTION.md) | The limits, which attenuator for which radio, and what the guard can't do |
 | [GPIB notes](docs/GPIB.md) | Commands, speed, trace format, traps, memory and options, what the manual leaves out, and why RECALL can crash the analyzer. Useful for your own programs, too |
@@ -246,7 +248,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Only the Prologix GPIB-USB has been tried. One that takes the same `++` commands may work.
 
 **Where are my files?**<br>
-Next to the program, in the folders `recordings`, `surveys`, `settings` and `backups`. `--data DIR` puts them somewhere else.
+Next to the program, in the folders `recordings`, `surveys`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
 
 **Are the band names right where I live?**<br>
 They follow the band plan of the US. Elsewhere the frequencies are still right, but some names won't be.
@@ -264,6 +266,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Noise finder and ghost test (1.6)
 - [x] Band watch: who's on the air, when, and how busy each channel is (1.7)
 - [x] Backup of the firmware, and SAVE and RECALL on the front panel (1.8)
+- [x] Health record: what each calibration had to correct, over the years (1.9)
 - [ ] Filter check with plain-language results, then cables and amplifiers
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
@@ -294,6 +297,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/prologix.rs` | GPIB adapter |
 | `src/r3361.rs` | Analyzer driver |
 | `src/calwizard.rs` | Calibration steps and limits |
+| `src/health.rs` | The health record: reads and keeps the results of CAL ALL |
 | `src/explore.rs` | Explore, Listen and lesson setups |
 | `src/guard.rs` | Input protection rules |
 | `src/history.rs` | The waterfall's memory and recordings |
@@ -304,6 +308,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |
 | `src/measure.rs` | What these measurements share, such as putting your settings back |
 | `src/saved.rs` | Saved settings |
+| `src/channels.rs` | SAVE and RECALL in the analyzer's own memory |
 | `src/backup.rs` | Backups of the calibration and the firmware |
 | `src/store.rs` | Folders with files that people name |
 | `src/console.rs` | Traffic log for the terminal |

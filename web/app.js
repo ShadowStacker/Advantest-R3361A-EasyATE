@@ -101,7 +101,7 @@ const MENUS = {
     ["Release its keys after every request", "", () => act("auto_local", S.auto_local === false), () => S.auto_local], ["Release its keys now", "", () => act("local")],
   ],
   Calibrate: [
-    ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Back up calibration and firmware…", "", openBackups],
+    ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Health record…", "", () => openHealth()], ["Back up calibration and firmware…", "", openBackups],
   ],
   Window: [
     ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "", () => togglePanel("bw"), () => panelOpen("bw")], ["Ghost test", "", () => togglePanel("gt"), () => panelOpen("gt")], ["Noise finder", "", () => togglePanel("nf"), () => panelOpen("nf")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
@@ -111,7 +111,7 @@ const MENUS = {
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };
@@ -196,6 +196,7 @@ if (localStorage.getItem("easyate_term")) setTerm(true);
 if (localStorage.getItem("easyate_fallopen")) showFall(true);
 followBackup(); followSurvey(); followCheck();
 refreshSettings().then(() => {
+  readHealth();
   // analyzer left in single-sweep mode: start paused rather than re-reading a frozen trace
   setRunning(S.trigger !== "single"); if (!running) grab().catch(() => {});
   loop();

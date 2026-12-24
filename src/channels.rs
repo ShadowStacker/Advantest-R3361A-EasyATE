@@ -44,7 +44,7 @@ pub fn quietly<T>(sa: &mut R3361, f: impl FnOnce(&mut R3361) -> Res<T>) -> Res<T
     res
 }
 
-fn bytes(sa: &mut R3361, at: u32, n: usize) -> Res<Vec<u8>> {
+pub fn bytes(sa: &mut R3361, at: u32, n: usize) -> Res<Vec<u8>> {
     let longs: Res<Vec<_>> = (at..at + n as u32).step_by(4).map(|a| Ok(sa.read_long(a)?.to_be_bytes())).collect();
     let mut all = longs?.concat();
     all.truncate(n);
@@ -58,7 +58,7 @@ fn text(b: &[u8]) -> Option<String> {
     b.iter().all(|c| *c >= b' ').then(|| letters.trim_end().into())
 }
 
-fn sum(block: &[u8]) -> u16 {
+pub fn sum(block: &[u8]) -> u16 {
     block.as_chunks::<2>().0.iter().fold(0, |sum, w| sum.wrapping_add(u16::from_be_bytes(*w)))
 }
 

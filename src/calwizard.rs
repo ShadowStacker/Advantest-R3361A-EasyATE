@@ -8,6 +8,7 @@
 //!   analyzer frequency response  ±0.5 dB 100 kHz-2 GHz, ±1.0 dB to 2.6 GHz
 //! Every step uses only normal front-panel GPIB codes.
 use crate::console::Source;
+use crate::health::Health;
 use crate::r3361::{freq_code, plain, status, Settings, R3361};
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -86,13 +87,14 @@ impl State {
 
 pub struct CalJob {
     sa: Arc<Mutex<R3361>>,
+    health: Arc<Health>,
     st: Mutex<State>,
     cancel: AtomicBool,
 }
 
 impl CalJob {
-    pub fn new(sa: Arc<Mutex<R3361>>) -> Arc<Self> {
-        Arc::new(Self { sa, st: Mutex::new(State::new()), cancel: AtomicBool::new(false) })
+    pub fn new(sa: Arc<Mutex<R3361>>, health: Arc<Health>) -> Arc<Self> {
+        Arc::new(Self { sa, health, st: Mutex::new(State::new()), cancel: AtomicBool::new(false) })
     }
 
     pub fn running(&self) -> bool {
@@ -110,7 +112,8 @@ impl CalJob {
         }
     }
 
-    pub fn run(self: &Arc<Self>, step: &str) -> Result<(), String> {
+    /// `warm`: whether the analyzer has warmed up, if that's known.
+    pub fn run(self: &Arc<Self>, step: &str, warm: Option<bool>) -> Result<(), String> {
         let step = *STEPS.iter().find(|s| **s == step).ok_or(format!("unknown step {step}"))?;
         {
             let mut s = lock(&self.st);
@@ -122,7 +125,7 @@ impl CalJob {
             s.log.clear();
         }
         let job = self.clone();
-        std::thread::spawn(move || job.work(step));
+        std::thread::spawn(move || job.work(step, warm));
         Ok(())
     }
 
@@ -144,7 +147,7 @@ impl CalJob {
     }
 
     /// Runs one step while holding the analyzer, so nothing else can talk to it in between.
-    fn work(&self, step: &'static str) {
+    fn work(&self, step: &'static str, warm: Option<bool>) {
         let mut sa = lock(&self.sa);
         sa.source = Source::Wizard;
         let mut r = Runner { sa: &mut sa, job: self, uncal: false };
@@ -152,6 +155,14 @@ impl CalJob {
         let uncal = r.uncal;
         if !["begin", "finish"].contains(&step) {
             let _ = sa.cmd("FR"); // or the live picture would keep showing the step's last measurement
+        }
+        let saved = match (step, &res) {
+            ("selfcal", Ok(_)) => self.health.calibrated(&mut sa, warm),
+            ("calsignal" | "tglevel" | "flatness", Ok(r)) => self.health.checked(&mut sa, step, r),
+            _ => Ok(()),
+        };
+        if let Err(e) = saved {
+            self.say(format!("This isn't in the health record: {e}"));
         }
         let _ = sa.local();
         drop(sa);
@@ -500,6 +511,8 @@ mod tests {
     use super::*;
     use crate::prologix::{Bus, Res};
     use crate::r3361::POINTS;
+    use crate::store::tests::Folder;
+    use std::path::Path;
 
     /// Just enough of an analyzer: remembers settings, and shows a flat TG line or a CAL peak.
     struct Sim {
@@ -572,14 +585,19 @@ mod tests {
     }
 
     fn job(cable: bool, notch: bool, uncal: bool) -> (Arc<CalJob>, Arc<Mutex<Vec<String>>>) {
+        job_with_record(cable, notch, uncal, Path::new("Cargo.toml/none"))
+    }
+
+    fn job_with_record(cable: bool, notch: bool, uncal: bool, folder: &Path) -> (Arc<CalJob>, Arc<Mutex<Vec<String>>>) {
         let sent = Arc::new(Mutex::new(vec![]));
         let s = [("SPM", 1.0), ("CF", 1.3e9), ("SP", 2.6e9), ("TG", 0.0), ("DD", 0.0), ("DV", 0.0), ("RL", 0.0), ("FA", 100e3), ("FB", 2.6e9), ("SW", 0.05)];
         let sim = Sim { cable, notch, uncal, status: 0, s: s.into(), sent: sent.clone() };
-        (CalJob::new(Arc::new(Mutex::new(R3361::new(Box::new(sim), 8).unwrap()))), sent)
+        let sa = Arc::new(Mutex::new(R3361::new(Box::new(sim), 8).unwrap()));
+        (CalJob::new(sa, Arc::new(Health::new(folder.into()))), sent)
     }
 
     fn run(j: &Arc<CalJob>, step: &str) -> Value {
-        j.run(step).unwrap();
+        j.run(step, None).unwrap();
         while j.running() {
             sleep(Duration::from_millis(5));
         }
@@ -592,14 +610,20 @@ mod tests {
 
     #[test]
     fn healthy_analyzer_passes() {
-        let (j, sent) = job(true, false, false);
+        let folder = Folder::new("wizard");
+        let (j, sent) = job_with_record(true, false, false, &folder.0);
         for step in STEPS {
             let st = run(&j, step);
             assert_eq!(st["state"], "done", "{step}: {}", st["error"]);
+            assert!(!st["log"].to_string().contains("health record"), "{step}: {}", st["log"]);
             assert!(!passes(&st, step).contains(&Some(false)), "{step}: {}", st["results"][step]);
             let trigger = lock(&sent).iter().rfind(|c| ["SI", "FR"].contains(&c.as_str())).cloned();
             assert!(step == "begin" || trigger.as_deref() == Some("FR"), "{step} must end with a live picture");
         }
+        // that's kept with the calibration, whatever firmware it is
+        let record = j.health.json();
+        let checks = record["entries"][0]["checks"].as_object().unwrap();
+        assert!(checks.keys().eq(["calsignal", "tglevel", "flatness"]) && record["entries"].as_array().unwrap().len() == 1, "{record}");
         let sent = lock(&sent);
         assert!(sent.iter().rposition(|c| c == "FS") > sent.iter().rposition(|c| c == "LS"), "FULL span mode must come back");
         assert!(sent.iter().rposition(|c| c == "TGF") > sent.iter().rposition(|c| c == "TG"), "TG must end up off");
@@ -626,13 +650,13 @@ mod tests {
     #[test]
     fn stop_and_double_start() {
         let (j, _) = job(true, false, false);
-        j.run("calsignal").unwrap();
-        assert!(j.run("begin").is_err());
+        j.run("calsignal", None).unwrap();
+        assert!(j.run("begin", None).is_err());
         j.stop();
         while j.running() {
             sleep(Duration::from_millis(5));
         }
         assert_eq!(j.status()["state"], "cancelled");
-        assert!(j.run("nonsense").is_err());
+        assert!(j.run("nonsense", None).is_err());
     }
 }

@@ -32,6 +32,8 @@ There are three levels of calibration. Levels 1 and 2 are things you can do at t
 
 Over GPIB: `S2` (clear status), then `CLA`, then wait for status bit 1 (cal done). Then `CCN` and `FCN`. Query with `CC?` and `FC?`.
 
+EasyATE keeps what CAL ALL had to correct in the [health record](HEALTH.md). There you see what has changed since the last time.
+
 ### Check that it worked
 
 Turn on the CAL signal (*Analyzer → 30 MHz test signal* in the menu, or `CLN-20DB`). Then set:

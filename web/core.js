@@ -119,6 +119,7 @@ function showFlags() {
   const flags = [S.cal && ["30 MHz test signal is on ×", "Switch it off", () => act("cal_off")],
     S.span === 0 && ["Zero span ×", "Back to a normal span", back], S.span_mode === "log" && ["Log span ×", "Back to a normal span", () => act("linear")],
     S.auto_local === false && ["Keys locked ×", "Release the analyzer's own keys after every request", () => act("auto_local", true)],
+    HR.now?.state === "none" && ["Not calibrated", "The analyzer has no calibration results, so levels can be off by a few dB. Click to see more", () => openHealth()],
     running && [`Backing up the ${CHIPS[chips]}${size ? ` ${Math.floor(100 * done / size)}%` : "…"}`, "Show how far it is", openBackups]].filter(Boolean);
   const key = flags.map(f => f[0]).join();
   if ($("flags").dataset.key !== key) {

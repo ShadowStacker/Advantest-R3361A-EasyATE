@@ -6,6 +6,7 @@ mod console;
 mod explore;
 mod ghosts;
 mod guard;
+mod health;
 mod history;
 mod mains;
 mod measure;
@@ -53,7 +54,7 @@ Options:
       --http N       web page port (default 8361)
       --bind ADDR    address to listen on (default 127.0.0.1, this computer only)
       --data DIR     folder for your files (default: next to this program). In it are
-                     the folders backups, recordings, settings and surveys
+                     the folders backups, health, recordings, settings and surveys
       --backups DIR, --recordings DIR
                      other places for these two
       --no-browser   don't open the browser
@@ -196,6 +197,7 @@ fn serve(o: Opts) -> Res<()> {
     let data = o.data.clone().or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_path_buf())).unwrap_or_else(|| ".".into());
     let folders = server::Folders {
         backups: o.backups.clone().unwrap_or_else(|| data.join("backups")),
+        health: data.join("health"),
         recordings: o.recordings.clone().unwrap_or_else(|| data.join("recordings")),
         settings: data.join("settings"),
         surveys: data.join("surveys"),
