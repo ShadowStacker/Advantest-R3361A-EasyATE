@@ -279,6 +279,11 @@ impl Task {
         lock(&self.now).state == "running"
     }
 
+    /// Whether that's what is running, or what ran last.
+    pub fn is(&self, what: &str) -> bool {
+        lock(&self.now).what == what
+    }
+
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }

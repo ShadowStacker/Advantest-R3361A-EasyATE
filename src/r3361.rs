@@ -1030,6 +1030,19 @@ impl R3361 {
         Ok(json!({"text": text, "marks": marks, "line": line, "window": window, "state": state}))
     }
 
+    /// What its screen shows, the way it would go to a printer (PCL), or as lines to a pen plotter (HP-GL). That takes 14 s or 3 s,
+    /// and it doesn't sweep meanwhile. The commands aren't in the manual. `seen` gets everything that has come so far.
+    pub fn print_screen(&mut self, lines: bool, seen: &mut dyn FnMut(&[u8])) -> Res<Vec<u8>> {
+        self.turbo_rests()?; // only its own program knows how to print
+        let code = if lines { "PLT" } else { "PRT" };
+        let sent = self.logged(code, |sa| {
+            sa.bus.addr(sa.addr)?;
+            sa.bus.write(code)?;
+            sa.bus.read_all(!lines, seen) // for a printer, every row of dots has three end marks
+        }, |sent| Some(format!("[{} bytes: its screen]", sent.len())))?;
+        if sent.is_empty() { Err("no reply from the analyzer".into()) } else { Ok(sent) }
+    }
+
     // --- memory (read only) ---
     pub fn read_long(&mut self, addr: u32) -> Res<u32> {
         let r = self.ask(&format!("$RMLH{addr:X}"))?;

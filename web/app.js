@@ -82,7 +82,7 @@ const visit = file => window.open("https://github.com/ShadowStacker/Advantest-R3
 const MENUS = {
   File: [
     ["Record the waterfall", "", toggleRecord, () => rec.on], ["Recordings…", "O", openRecordings], 0,
-    ["Save picture", "", inPlot(savePicture)], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
+    ["Save picture", "", inPlot(savePicture)], ["Screenshot of the analyzer…", "D", () => takeShot()], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
   ],
   Measure: [
     ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "Y", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "K", () => togglePanel("bw"), () => panelOpen("bw")], ["Ghost test", "G", () => ghostTest()], ["Noise finder", "I", () => togglePanel("nf"), () => panelOpen("nf")], ["Connect a transmitter…", "", transmitter], 0,
@@ -111,7 +111,7 @@ const MENUS = {
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: screenshots", "", () => visit("docs/SCREENSHOT.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };

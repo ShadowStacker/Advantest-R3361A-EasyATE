@@ -13,6 +13,7 @@ use crate::noise::Finder;
 use crate::prologix::Res;
 use crate::r3361::{max_hz, settle_time, Look, Val, R3361};
 use crate::saved::{Saved, Setup};
+use crate::screenshot::{self, Picture};
 use crate::survey::{Plan, Survey};
 use crate::watch::Watch;
 use crate::{ghosts, mains, noise};
@@ -29,7 +30,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 21] = [
+const PAGE: [(&str, &str, &str); 22] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -47,6 +48,7 @@ const PAGE: [(&str, &str, &str); 21] = [
     ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
     ("/channels.js", "text/javascript", include_str!("../web/channels.js")),
     ("/backup.js", "text/javascript", include_str!("../web/backup.js")),
+    ("/screenshot.js", "text/javascript", include_str!("../web/screenshot.js")),
     ("/health.js", "text/javascript", include_str!("../web/health.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
@@ -57,6 +59,7 @@ const STATES: [&str; 33] = ["AA", "AL", "AS", "BA", "CA", "CC", "CL", "CN", "CP"
 const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
 const SURVEYING: &str = "A survey is running. The live picture comes back when it's done.";
 const CHECKING: &str = "A measurement is running. The live picture comes back when it's done.";
+const PRINTING: &str = "The analyzer is sending its screen. The live picture comes back when it's done.";
 const WATCHING: &str = "The band watch is running. Stop it before you change the settings.";
 /// Results of `activity` that are kept, so that only the new lines have to be read.
 const ACTIVITIES: usize = 3;
@@ -72,6 +75,8 @@ enum Job {
     Noise(u64, usize, Option<(f64, f64)>),
     /// Get ready for a band watch, and start it.
     Watch(Value),
+    /// A picture of its screen, as lines or as dots.
+    Screen(bool),
 }
 
 /// Where files go.
@@ -88,11 +93,14 @@ pub struct App {
     pub cal: Arc<CalJob>,
     health: Arc<Health>,
     pub survey: Survey,
-    /// The ghost test, the noise finder, the mains test and the start of a band watch: one of them at a time. And what they found.
+    /// The ghost test, the noise finder, the mains test, the start of a band watch and a picture of the analyzer's screen: one of
+    /// them at a time. And what they found.
     pub check: Task,
     finder: Mutex<Finder>,
     ghosts: Mutex<Value>,
     mains: Mutex<Value>,
+    /// Whether that picture consists of lines, and what the analyzer has sent of it so far.
+    screenshot: Mutex<(bool, Vec<u8>)>,
     backups: PathBuf,
     /// Also held while starting a backup, a calibration step or a measurement, so that no two of them can start
     /// at the same time.
@@ -158,6 +166,7 @@ impl App {
             finder: Mutex::default(),
             ghosts: Mutex::default(),
             mains: Mutex::default(),
+            screenshot: Mutex::default(),
             model,
             glanced: Mutex::default(),
             answers: Mutex::default(),
@@ -176,7 +185,10 @@ impl App {
         self.cal.stop();
         self.survey.stop();
         self.check.stop();
-        let end = Instant::now() + Duration::from_secs(if self.survey.running() || self.check.running() { 15 } else { 3 });
+        if self.check.running() && self.check.is("screen") {
+            println!("One moment, the analyzer is still sending its screen…");
+        }
+        let end = Instant::now() + Duration::from_secs(if self.survey.running() || self.check.running() { 17 } else { 3 });
         while Instant::now() < end {
             if let Ok(mut sa) = self.sa.try_lock() {
                 if self.end_recording() {
@@ -277,8 +289,14 @@ impl App {
             "/api/surveys" => json_reply((self.survey.list(), 200)),
             // how far the survey is, and with `from` its levels from that point on
             "/api/survey" => json_reply((self.survey.progress(arg("from").map(|_| num("from") as usize)), 200)),
-            // how far the ghost test, the noise finder, the mains test or the start of a band watch is, and what they found
+            // how far the ghost test, the noise finder, the mains test, the start of a band watch or a picture of the analyzer's
+            // screen is, and what they found
             "/api/check" => json_reply((self.check.json(), 200)),
+            "/screenshot.svg" => {
+                let (lines, sent) = &*lock(&self.screenshot);
+                Response::from_data(Picture::read(*lines, sent).svg(arg("look") == Some("paper")))
+                    .with_header(header("Content-Type", "image/svg+xml")).with_header(header("Cache-Control", "no-store")).boxed()
+            }
             "/api/ghosts" => json_reply((Some(lock(&self.ghosts).clone()).filter(|g| !g.is_null()).unwrap_or(json!({})), 200)),
             "/api/noise" if arg("id").is_some() => {
                 json_reply(lock(&self.finder).traces(num("id") as u64).map_or_else(|e| (json!({"error": e}), 404), |v| (v, 200)))
@@ -600,7 +618,7 @@ impl App {
                 return (json!({"busy": SURVEYING, "survey": true}), 200);
             }
             if self.check.running() {
-                return (json!({"busy": CHECKING, "check": true}), 200);
+                return (json!({"busy": if self.check.is("screen") { PRINTING } else { CHECKING }, "check": true}), 200);
             }
             let free = self.sa.try_lock();
             if let Some(v) = ready() {
@@ -726,7 +744,7 @@ impl App {
         } else if self.survey.running() {
             Some("wait for the survey to finish, or stop it,")
         } else if self.check.running() {
-            Some("wait for the measurement to finish, or stop it,")
+            Some(if self.check.is("screen") { "wait for the screenshot to finish" } else { "wait for the measurement to finish, or stop it," })
         } else if lock(&self.history).watch().is_some() {
             Some("stop the band watch")
         } else {
@@ -844,7 +862,7 @@ impl App {
         self.keep_left(self.survey.work(&mut sa, floor, &|seen, att| self.judge("survey", seen, att), &now));
     }
 
-    // --- ghost test, noise finder, mains test and band watch ---
+    // --- ghost test, noise finder, mains test, band watch and pictures of the screen ---
     fn checks(self: &Arc<Self>, data: &Value) -> Res<Value> {
         let id = || data["id"].as_u64().ok_or("missing \"id\"");
         let name = data["name"].as_str().unwrap_or("");
@@ -853,6 +871,7 @@ impl App {
             "noise" => "noise",
             "mains" => "mains",
             "watch" => "watch",
+            "screen" => "screen",
             "stop" => {
                 self.check.stop();
                 return Ok(json!({}));
@@ -872,13 +891,18 @@ impl App {
             return Err(format!("{work} first"));
         }
         // the ghost test works with more attenuation as well, and is of most use for what a transmitter sends
-        if what != "ghosts" && lock(&self.guard).tx {
+        if !["ghosts", "screen"].contains(&what) && lock(&self.guard).tx {
             return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: weak signals need the attenuator at 10 dB".into());
         }
         let job = match what {
             "ghosts" => Job::Ghosts,
             "mains" => Job::Mains,
             "watch" => Job::Watch(data.clone()),
+            "screen" => {
+                let lines = data["lines"] == true;
+                *lock(&self.screenshot) = (lines, vec![]);
+                Job::Screen(lines)
+            }
             _ => {
                 let mut f = lock(&self.finder);
                 let state = data["state"].as_u64().unwrap_or(0) as usize;
@@ -906,7 +930,8 @@ impl App {
         let limits = Limits { floor, judge: &|seen, att| self.judge("measurement", seen, att), cancelled: &|| self.check.cancelled() };
         let mut left = None;
         let mut measure = || -> Res<Option<()>> {
-            {
+            // a picture has to show the screen as it is
+            if !matches!(job, Job::Screen(_)) {
                 let mut e = lock(&self.explorer);
                 if e.listening() {
                     e.listen_stop(&mut sa)?;
@@ -929,6 +954,15 @@ impl App {
                         return Err(e2);
                     }
                     Some(())
+                }
+                Job::Screen(lines) => {
+                    task.done(0.0);
+                    let sent = sa.print_screen(*lines, &mut |sent| {
+                        task.done((sent.len() as f64 / screenshot::size(*lines)).min(0.99));
+                        let all = &mut lock(&self.screenshot).1;
+                        all.extend_from_slice(&sent[all.len()..]);
+                    })?;
+                    Picture::read(*lines, &sent).check().map(Some)?
                 }
             })
         };
@@ -1204,6 +1238,7 @@ mod tests {
         single: bool,
         frozen: bool,
         silent: bool, // doesn't tell the text on it
+        halts: bool, // in the middle of a picture of it
         sent: Vec<String>,
     }
 
@@ -1256,6 +1291,21 @@ mod tests {
             }
             Ok(s.trace.iter().flat_map(|c| c.to_be_bytes()).collect())
         }
+        fn read_all(&mut self, dots: bool, seen: &mut dyn FnMut(&[u8])) -> Res<Vec<u8>> {
+            if lock(&self.0).silent {
+                return Ok(vec![]);
+            }
+            if !dots {
+                return Ok(b"0000001.3000E+9\n".to_vec()); // it can't draw, and gives its last answer again
+            }
+            let all = screenshot::tests::print(false, |x, y| y == 100 && x % 100 == 0);
+            seen(&all[..all.len() / 2]);
+            while lock(&self.0).halts {
+                sleep(Duration::from_millis(5));
+            }
+            seen(&all);
+            Ok(all)
+        }
     }
 
     /// A trace at the noise floor, except for signals that run off the top at these points.
@@ -1268,7 +1318,7 @@ mod tests {
     }
 
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
-        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, sent: vec![] }));
+        let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, halts: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
         let folders = Folders { backups: recordings.join("backups"), health: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
         (App::new(sa, "R3361A".into(), folders), screen)
@@ -1723,6 +1773,44 @@ mod tests {
         }
         assert_eq!((get(&app, "/api/check", "")["state"].as_str(), &get(&app, "/api/noise", "")["tests"]), (Some("stopped"), &json!([])));
         assert!(get(&app, "/api/trace", "which=A")["busy"].is_null());
+    }
+
+    #[test]
+    fn a_picture_of_its_screen() {
+        let (app, screen) = app((88e6, 108e6), off_the_top(&[]));
+        let post = |v: Value| -> Value { serde_json::from_reader(app.post("/api/check", &v).into_reader()).unwrap() };
+        let picture = |look: &str| std::io::read_to_string(app.get("/screenshot.svg", look).into_reader()).unwrap();
+        let trouble = |lines: bool| {
+            assert_eq!(post(json!({"do": "screen", "lines": lines}))["what"], "screen");
+            while app.check.running() {
+                sleep(Duration::from_millis(5));
+            }
+            get(&app, "/api/check", "")["trouble"].as_str().unwrap_or("").to_string()
+        };
+        assert!(!picture("").contains("stroke"));
+        // the screen as it is: nothing is set for it, also with a transmitter
+        let sent = lock(&screen).sent.len();
+        lock(&app.guard).tx = true;
+        lock(&screen).halts = true;
+        assert_eq!(post(json!({"do": "screen"}))["state"], "running");
+        while get(&app, "/api/check", "")["share"].as_f64().unwrap() < 0.1 {
+            sleep(Duration::from_millis(5));
+        }
+        // it grows from the left, and nothing else happens meanwhile
+        assert!(picture("").contains("M200 100.5h1") && !picture("").contains("M700 100.5h1"));
+        assert!(get(&app, "/api/trace", "which=A")["busy"].as_str().unwrap().contains("sending its screen"));
+        assert!(post(json!({"do": "ghosts"}))["error"].as_str().unwrap().contains("screenshot"));
+        lock(&screen).halts = false;
+        while app.check.running() {
+            sleep(Duration::from_millis(5));
+        }
+        assert_eq!((get(&app, "/api/check", "")["state"].as_str(), &lock(&screen).sent[sent..]), (Some("done"), &["PRT".to_string()][..]));
+        assert!(picture("").contains("M700 100.5h1") && !picture("").contains("#ffffff") && picture("look=paper").contains("#ffffff"));
+        assert!(get(&app, "/api/trace", "which=A")["levels"].is_array());
+        // an answer that's something else, and none
+        assert!(trouble(true).contains("didn't send"));
+        lock(&screen).silent = true;
+        assert!(trouble(false).contains("no reply"));
     }
 
     #[test]

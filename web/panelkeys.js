@@ -40,7 +40,7 @@ const FACE = {
   5: ["5"],
   6: ["6", "", "OPTION", "Measures how much bandwidth a signal takes up, and how much of it lands in the channels next to it."],
   7: ["7", "", "CAL", "Self-calibration, and the built-in 30 MHz test signal."],
-  8: ["8", "", "PLOT", "Sends the screen to a plotter from the nineties, over the cable that this program uses. File › Save picture is the way to do it today."],
+  8: ["8", "", "PLOT", "Sends the screen as a drawing. It was made for plotters, which draw with pens. Here you get a picture to save."],
   9: ["9", "", "LABEL", "Writes a title in the top line of the screen."],
   ".": ["."],
   TG: ["TG", "Switches the tracking generator on: a test signal at TG OUTPUT that follows the sweep, for measuring filters, cables and amplifiers."],

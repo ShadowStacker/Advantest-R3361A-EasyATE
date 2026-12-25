@@ -15,6 +15,7 @@ mod prologix;
 mod r3361;
 mod ruler;
 mod saved;
+mod screenshot;
 mod server;
 mod store;
 mod survey;

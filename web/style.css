@@ -225,6 +225,8 @@ dialog .f { display: grid; grid-template-columns: 165px 1fr 80px; gap: 8px; alig
 .plan { border-radius: 3px; padding: 8px 10px; margin: 10px 0; border: 1px solid var(--line2); background: var(--bg); } .plan.good { border-color: var(--ok); } .plan.bad { border-color: var(--err); } .plan.care { border-color: var(--accent); }
 .plan ul { margin: 4px 0 0; padding-left: 16px; } .chain { font: 11.5px var(--mono); margin-bottom: 5px; }
 #bkdlg { width: 560px; } #bkdlg .box { padding: 8px 10px; } #bkdlg .box button { float: right; margin-left: 12px; min-width: 66px; } #bkdlg .box p { margin: 4px 0 0; } #bkdlg .box p:empty { display: none; } #bkdlg .meter { clear: both; } #bkdlg .state { font-variant-numeric: tabular-nums; } #bkdlg .state.bad { color: var(--err); } #bkdlg a { color: var(--accent); }
+#shotdlg { width: min(914px, 94vw, (94vh - 112px) * 45 / 37); } #shothead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; } #shothead h2 { margin: 0; } #shothead select { width: auto; }
+#shotimg { display: block; width: 100%; aspect-ratio: 45 / 37; border: 1px solid var(--line2); border-radius: 3px; background: #16161c; } #shotmsg { margin-top: 7px; color: var(--dim); font-variant-numeric: tabular-nums; } #shotmsg.bad { color: var(--err); } #shotdlg .navrow { flex-wrap: wrap; gap: 6px; margin-top: 8px; } #shotdlg .navrow .hint { margin: 0 2px 0 0; align-self: center; }
 #healthdlg { width: 940px; max-height: 94vh; } #healthdlg .btns:empty { display: none; } #hrhead { font-size: 13px; margin-bottom: 4px; } #hrhead .badge { vertical-align: 1px; margin-right: 3px; } #hrtext { max-width: 110ch; } #hrtext:empty { display: none; }
 .hrbar { display: flex; align-items: center; gap: 6px; margin: 10px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); } .hrbar label { color: var(--dim); white-space: nowrap; } .hrbar label:not(:first-child) { margin-left: 4px; } .hrbar select { width: auto; max-width: 230px; } .hrbar input { flex: 1; min-width: 90px; margin-left: 8px; }
 #hrcols { display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); gap: 0 20px; align-items: start; min-height: 432px; } #hrcols table { width: 100%; border-collapse: collapse; }
@@ -257,7 +259,7 @@ body.popped > :not(dialog) { position: static !important; flex: 1 !important; wi
   #marks td { padding: 0 5px; } #marks td:nth-child(2) { width: 104px; } #marks td:nth-child(3) { width: 84px; } #marks td:nth-child(4) { width: 112px; } #marks td:nth-child(5) { width: 74px; }
 }
 @media (max-width: 900px) { #hrcols { grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; } .hrbar { flex-wrap: wrap; } } @media (max-width: 500px) { #hrcols th:nth-child(4), #hrcols td:nth-child(4) { display: none; } } @media (max-width: 900px) { #strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } #hint, #single, .top span { display: none; } .top h2 { flex: 1; } }
-@media (max-width: 1000px) { #fps { display: none; } }
+@media (max-width: 1000px) { #fps, #shotbtn { display: none; } }
 @media (max-width: 700px) {
   #strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cell button { padding-right: 5px; } .cell input { padding: 0 5px; }
   #bar { padding: 0 4px; } #brand { display: none; } #menus button { padding: 3px 6px; }

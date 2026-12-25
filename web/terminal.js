@@ -27,6 +27,7 @@ const CODES = [
   ["CU", "knob right", ""], ["CD", "knob left", ""], ["FU", "knob right, fine", ""], ["FD", "knob left, fine", ""], ["UP", "one step up", ""], ["DN", "one step down", ""], ...[1, 2, 3, 4, 5, 6].map(n => ["SF" + n, "softkey " + n, ""]),
   ["RC", "recall: only from the front panel, which checks the analyzer's memory first", ""], ["RF", "recall, fast: writes to the calibration memory, so it isn't sent", ""], ["RN", "recall, normal: writes to the calibration memory, so it isn't sent", ""], ["SHRC", "save: only from the front panel, which checks the analyzer's memory first", ""], ...[1, 2, 3, 4, 5, 6].map(n => ["UR" + n, "USER softkey " + n, ""]), ["LOF", "no title", ""],
   ["GPL", "text on the screen", "?"], ["G0", "marker, place on the screen", "?"], ["G1", "second marker, place on the screen", "?"], ["G2", "display line, place on the screen", "?"],
+  ["PRT", "the screen as dots, for a printer: the Screenshot button shows it", ""], ["PLT", "the screen as lines, for a pen plotter: the Screenshot button shows it", ""],
   ["DL4", "end replies with LF + EOI", ""], ["HD0", "no headers in replies", ""], ["S0", "service requests on", ""], ["S1", "service requests off", ""], ["S2", "clear status byte", ""],
 ];
 for (const code in KEYNAMES) if (!CODES.some(c => c[0] === code)) CODES.push([code, KEYNAMES[code], ""]);   // the other keys of the front panel

@@ -15,6 +15,7 @@
   <button id="prot" aria-haspopup="true" title="Input protection. Click for details.">Input protection</button>
   <button id="recbar" hidden><i class="dot"></i><span id="rectime"></span></button>
   <span id="fps"></span>
+  <button id="shotbtn" title="What the analyzer's own screen shows, as a picture (D)">Screenshot</button>
   <button id="turbo">Turbo</button>
   <button id="single" title="Make one sweep, then stand still (Enter)">Single sweep</button>
   <button id="run" class="primary">Pause</button>
@@ -208,6 +209,16 @@
   <div class="navrow"><span></span><button data-dismiss>Close</button></div>
 </dialog>
 
+<dialog id="shotdlg">
+  <div id="shothead"><h2>The analyzer's screen</h2><select id="shotlook" aria-label="Colors"><option value="screen">In the screen's colors</option><option value="paper">Black on white</option></select></div>
+  <img id="shotimg" alt="What the analyzer's screen shows">
+  <p id="shotmsg" role="status"></p>
+  <div class="navrow">
+    <div class="btns"><span class="hint">Take another:</span><button id="shotdots" title="Every dot, as it is on the screen">Exact copy, 15 s</button><button id="shotdraw" title="The same as lines and letters: sharp at any size">Drawing, 4 s</button></div>
+    <div class="btns"><button id="shotsvg" title="For a drawing that stays sharp when it's enlarged">Save as SVG</button><button id="shotpng" class="primary">Save as PNG</button><button data-dismiss autofocus>Close</button></div>
+  </div>
+</dialog>
+
 <dialog id="healthdlg">
   <h2>Health record</h2>
   <p id="hrhead"></p>
@@ -284,6 +295,7 @@
 <script src="/saved.js"></script>
 <script src="/channels.js"></script>
 <script src="/backup.js"></script>
+<script src="/screenshot.js"></script>
 <script src="/health.js"></script>
 <script src="/learn.js"></script>
 <script src="/wizard.js"></script>

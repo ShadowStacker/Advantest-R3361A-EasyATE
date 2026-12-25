@@ -1,11 +1,12 @@
 // Short measurements that the program makes by itself: the ghost test (here, and in src/ghosts.rs), and the noise finder with
 // the mains test (noise.js). The plot shows what they bring like a moment of the past, see waterfall.js: `past.pair` has two
 // traces of the same range, {title, at, start, stop, rbw, vbw, sweep, ref, att, one, two, names, tags, changes}.
+// A picture of the analyzer's screen (screenshot.js) keeps it busy in the same way, and is followed from here as well.
 const CK = { job: { state: "idle" }, following: false, trouble: "", about: "", ghosts: null };
 const CHECK_RUNS = "Wait until the measurement is done or stop it first.";
 // Whether the program is measuring by itself. It says so when someone wants something else meanwhile. Some things don't disturb a band watch
 const HARMLESS = ["guard", "guard_ack", "local", "auto_local", "watch_again"];
-const atWork = action => surveying() || CK.job.state === "running" && (log(CHECK_RUNS, true), true) || watching() && !HARMLESS.includes(action) && (log(WATCH_RUNS, true), true);
+const atWork = action => surveying() || CK.job.state === "running" && (log(CK.job.what === "screen" ? "Wait until the analyzer has sent its screen." : CHECK_RUNS, true), true) || watching() && !HARMLESS.includes(action) && (log(WATCH_RUNS, true), true);
 // what's in the plot instead of the live picture, if that isn't a moment of the past: it has no time to move in
 const picture = () => past?.survey || past?.pair;
 const scalePicture = change => { if (past.survey) return scaleSurvey(change); Object.assign(S, change); Object.assign(T, change); fill(); draw(); };
@@ -13,7 +14,7 @@ const scalePicture = change => { if (past.survey) return scaleSurvey(change); Ob
 // ---------- doing one ----------
 async function startCheck(ask) {
   if (atWork()) return; CK.trouble = ""; CK.about = ask.do;
-  try { if (S.explore?.listening) await stopListen(); CK.job = await api("/api/check", ask); } catch (e) { CK.trouble = e.message; log(e.message, true); return renderCheck(); }
+  try { if (S.explore?.listening && ask.do !== "screen") await stopListen(); CK.job = await api("/api/check", ask); } catch (e) { CK.trouble = e.message; log(e.message, true); return renderCheck(); }
   log(""); renderCheck(); followCheck();
 }
 const stopCheck = () => api("/api/check", { do: "stop" }).catch(e => log(e.message, true));
@@ -33,18 +34,20 @@ async function checkDone(j) {
   if (!nowS().model) await refreshSettings();   // a page that was loaded meanwhile knows nothing yet
   CK.about = j.what; if (j.state === "error") { CK.trouble = sentence(j.trouble); log(CK.trouble, true); } else if (j.state === "stopped") log("Stopped.");
   try {
-    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what !== "ghosts") await noiseDone(j); else if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); }
+    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what === "ghosts") { if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); } } else if (j.what !== "screen") await noiseDone(j);
   } catch (e) { log(e.message, true); }
   renderCheck();
 }
-const renderCheck = () => { renderGhosts(); renderNoise(); renderBandWatch(); };
+const renderCheck = () => { renderGhosts(); renderNoise(); renderBandWatch(); renderShot(); };
 // what went wrong, in the panel that it's about
 const troubleBox = (...of) => { const d = el("div", "box warn", CK.trouble.replace(/\w$/, "$&.")); d.hidden = !CK.trouble || !of.includes(CK.about); return d; };
 function progressBox(what) {
   const box = htmlOf(`<div class="meter"><div id="ck-bar"></div></div><p id="ck-state"></p><div class="btns"><button id="ck-stop">Stop</button></div>`);
-  box.prepend(el("p", "", what)); box.querySelector("#ck-stop").onclick = e => { e.target.disabled = true; stopCheck(); }; return box;
+  const screen = CK.job.what === "screen"; box.querySelector("#ck-stop").hidden = screen;   // it sends all of it, no matter what
+  box.prepend(el("p", "", screen ? "The analyzer is sending its screen…" : what)); box.querySelector("#ck-stop").onclick = e => { e.target.disabled = true; stopCheck(); }; return box;
 }
 function showCheck() {
+  showShot();
   const j = CK.job, bar = $("ck-bar"); if (!bar) return;
   bar.style.width = 100 * j.share + "%"; $("ck-state").textContent = j.share === 1 ? "Putting your settings back…" : j.left == null ? "Getting ready…" : `About ${Math.max(1, j.left)} s left`;
 }

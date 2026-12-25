@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.0
+
+- **Screenshots of the analyzer's own screen:** click *Screenshot* at the top right, or press **D**. You get an exact copy of every dot in 15 seconds, or a drawing that stays sharp at any size in 4. Save it as PNG or SVG, in the screen's colors or black on white. The analyzer thinks that it's talking to a printer from the nineties: the commands for that aren't in its manual. More in the [guide](docs/SCREENSHOT.md)
+- **PLOT works on the front panel:** SHIFT and PLOT makes such a drawing
+- The [GPIB notes](docs/GPIB.md#the-screen-as-a-picture) tell how to get that picture in your own programs
+
+Fixed:
+
+- If EasyATE was ended by force while the analyzer was sending something, the next start could say that there's no Prologix adapter. Now it waits until the rest has come
+
 ## 1.10.0
 
 **⚡ Turbo: up to 16 sweeps a second instead of 4.** The R3361A's processor isn't too slow, it's busy with the wrong things. We found that out by reading its firmware. Now EasyATE lends the analyzer a program of its own, 1.7 KB small, over the GPIB cable. [How we found it, and how it works](docs/TURBO.md#how-we-found-it)

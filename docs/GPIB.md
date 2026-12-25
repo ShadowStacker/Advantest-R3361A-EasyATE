@@ -195,7 +195,7 @@ EasyATE's [health record](HEALTH.md) reads these. The addresses are those of fir
 
 ## What the manual leaves out
 
-Firmware F00 knows 393 commands, and about 60 of them aren't in the operating manual. They were found by reading the firmware, and **they haven't been tried**. Some of them:
+Firmware F00 knows 393 commands, and about 60 of them aren't in the operating manual. They were found by reading the firmware, and **except for `PRT` and `PLT`, they haven't been tried**. Some of them:
 
 | Codes | What they seem to do | Option |
 |---|---|---|
@@ -207,7 +207,7 @@ Firmware F00 knows 393 commands, and about 60 of them aren't in the operating ma
 | `CDN` / `CDF` | CDMA measurements on / off | CDMA |
 | `PCHN` / `PCHF`, `PNON` / `PNOF`, `PAVN` / `PAVF` | power of the channel, of the noise, average power, each on / off | CDMA |
 | `TMF` / `TMR`, `CMDL` *n* / `CMDH` *n* | transmit direction forward / reverse, channel number | CDMA |
-| `PLT` | the next answer is what a plotter would get to draw the screen | |
+| `PRT`, `PLT` | the next answer is a picture of the screen, [see below](#the-screen-as-a-picture) | |
 | `TVCH` *n*, `TVCHMODE`, `TVCHED` | TV channels. **Leave out `TVCHED`:** it opens a window, and in a simulation, the analyzer took no more commands after that. Switching it off should help | |
 | **`FCS`** | **writes to the calibration memory: never send it.** It makes the checksum fit whatever is in there, so damage doesn't show any more. EasyATE refuses it | |
 
@@ -219,6 +219,23 @@ That's also why it's a bad idea to try out codes at random.
 - **SHIFT, 3: UTILITY,** with average power, total power, and a graph and a filter for the adjacent channels
 
 Their settings are in the memory with the battery, too. So check first [whether that's in order](#when-recall-or-save-crashes-the-analyzer): on the development unit, those of the CDMA menu were garbage as well.
+
+## The screen as a picture
+
+Send `PRT` or `PLT`, then read. The analyzer answers as if you were a printer or a plotter. That's what EasyATE's [screenshots](SCREENSHOT.md) are made of. The times are from a real R3361A.
+
+| | `PRT` | `PLT` |
+|---|---|---|
+| Made for | an HP 2225 printer (ThinkJet), in PCL | a pen plotter, in HP-GL |
+| What comes | every dot, 880 × 480, without the names of the softkeys | lines and letters: what PLOT MODE chooses in the menu PLOT (SHIFT, 8) |
+| Size | 66,906 bytes | about 16,000 with one trace |
+| Time | 15 s | 3.3 s |
+| How to read it | until nothing more comes, because EOI is there three times for each row: `++read` without `eoi` | up to the EOI at the end: `++read eoi` |
+
+- **`PRT` sends the screen lying on its side:** 880 times `ESC*b70W` and 70 bytes. The first 10 of these are the empty margin, and the other 60 are one *column* of the screen, from the bottom to the top. With HALF in the printer's menu on the analyzer, it's 492 rows of 118 bytes instead, upright, and it takes 10 s.
+- **`PLT`** puts the edges of the drawing into `IP` and `SC`, writes each letter by itself, and ends with `IN;SP0;PU0,0;`. The `0` after that doesn't belong to it.
+- It doesn't sweep while it sends. If you stop reading halfway, it gives up after a moment and takes the next command. That has only been tried in a simulation.
+- EasyATE's [decoder](../src/screenshot.rs) reads both.
 
 ## When RECALL or SAVE crashes the analyzer
 

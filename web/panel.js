@@ -299,7 +299,7 @@ function pressSoft(s) {
 const windowOf = () => $("front").ownerDocument.defaultView;
 const SHIFTED = {
   TA: () => choose("AI"), TB: () => choose("BI"), LC: () => notice(`The GPIB address is ${S.addr}. Changing it would cut this connection.`),
-  UR: () => byHand("DEFINE"), RC: () => openList(true), 4: () => byHand("MEM CD"), 8: () => notice("Plots need this cable for the plotter. Use File, Save picture instead."),
+  UR: () => byHand("DEFINE"), RC: () => openList(true), 4: () => byHand("MEM CD"), 8: () => atWork() ? notice($("log").textContent) : takeShot(true, windowOf()),
   0: () => { FP.menu = "SH0"; choose("WN"); }, 1: () => showMenu("SH1"), 6: () => showMenu("SH6"), 7: () => showMenu("SH7"),
   9: async () => {
     const text = await askText("A title for the top line of the screen\n\n49 letters at most. Empty: no title.", "Show it", (FP.now.text?.[0] ?? "").trim(), 49, windowOf());

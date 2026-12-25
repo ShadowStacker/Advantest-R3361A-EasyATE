@@ -25,6 +25,11 @@ pub trait Bus: Send {
     fn read_answer(&mut self, _done: &dyn Fn(&[u8]) -> bool, _release: bool) -> Res<Vec<u8>> {
         Err("this isn't possible with this adapter".into())
     }
+    /// Read a long answer without asking for it, for as long as more of it keeps coming. `through`: read on behind the analyzer's
+    /// end marks, until nothing has come for a while. `seen` gets everything that's there so far, every time there's more.
+    fn read_all(&mut self, _through: bool, _seen: &mut dyn FnMut(&[u8])) -> Res<Vec<u8>> {
+        Err("this isn't possible with this adapter".into())
+    }
     fn spoll(&mut self) -> Res<Option<u8>>;
     fn local(&mut self) -> Res<()>;
     fn name(&self) -> String;
@@ -97,6 +102,11 @@ fn latin1(b: &[u8]) -> String {
     b.iter().map(|&b| b as char).collect()
 }
 
+/// If an earlier run was ended by force while the analyzer sent a trace or its screen, the rest of that comes before the version.
+fn left_over(version: &str) -> bool {
+    version.contains("\x1b*") || version.ends_with(';') || version.contains("GPIB") && version.contains(char::is_control)
+}
+
 /// If `buf` ends with the adapter's version line, how many bytes came before it.
 fn before_version(buf: &[u8], version: &[u8]) -> Option<usize> {
     let line = buf.strip_suffix(b"\n")?.trim_ascii_end();
@@ -157,9 +167,12 @@ impl Prologix {
     fn setup(mut self) -> Res<Self> {
         // Identify first: don't send settings to some other device that uses the same USB chip.
         self.drain()?;
-        self.send(b"++ver")?;
-        let buf = self.read_until(vec![], PATIENCE, |b| b.ends_with(b"\n"))?;
-        self.version = latin1(&buf).trim().to_string();
+        self.version = self.ask_version()?;
+        if left_over(&self.version) {
+            let end = Instant::now() + GIVE_UP;
+            while Instant::now() < end && !self.read_until(vec![], PATIENCE, |b| !b.is_empty())?.is_empty() {}
+            self.version = self.ask_version()?;
+        }
         if self.version.is_empty() {
             return Err(format!("{}: the adapter doesn't answer. It may be waiting for an analyzer that takes no commands. Pull it off the analyzer, switch the analyzer off and on, and put the adapter back when the analyzer shows a trace. If that doesn't help, unplug the adapter's USB side, too", self.name));
         }
@@ -179,6 +192,11 @@ impl Prologix {
             self.cmd(c)?;
         }
         Ok(self)
+    }
+
+    fn ask_version(&mut self) -> Res<String> {
+        self.send(b"++ver")?;
+        Ok(latin1(&self.read_until(vec![], PATIENCE, |b| b.ends_with(b"\n"))?).trim().into())
     }
 
     fn send(&mut self, bytes: &[u8]) -> Res<()> {
@@ -304,6 +322,28 @@ impl Bus for Prologix {
         self.receive(done)
     }
 
+    fn read_all(&mut self, through: bool, seen: &mut dyn FnMut(&[u8])) -> Res<Vec<u8>> {
+        self.drain()?;
+        self.send(if through { b"++read".as_slice() } else { b"++read eoi" })?;
+        self.send(b"++ver")?; // it answers in order, so this marks the end
+        let ver = self.version.clone().into_bytes();
+        let mut buf = vec![];
+        loop {
+            let had = buf.len();
+            // it stops waiting for more long before this does
+            buf = self.read_until(buf, GIVE_UP, |b| b.len() > had)?;
+            if let Some(n) = before_version(&buf, &ver) {
+                buf.truncate(n);
+                return Ok(buf);
+            }
+            if buf.len() == had {
+                self.behind = 1;
+                return Err(STUCK.into());
+            }
+            seen(&buf);
+        }
+    }
+
     fn spoll(&mut self) -> Res<Option<u8>> {
         Ok(self.ask_adapter("++spoll")?.parse().ok())
     }
@@ -330,38 +370,44 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn carries_on_after_a_standstill() {
-        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-        static STUCK_NOW: AtomicBool = AtomicBool::new(false);
-        const VERSION: &str = "GPIB-USB 6.1";
+    const VERSION: &str = "GPIB-USB 6.1";
+
+    /// An adapter that does what `line` says with every line it gets.
+    #[cfg(unix)]
+    fn adapter(mut line: impl FnMut(&str, &mut Port) + Send + 'static) -> Prologix {
         let (mut far, near) = Port::pair().unwrap();
-        // an adapter with an analyzer that repeats every question. While that takes nothing, the adapter does nothing either
         std::thread::spawn(move || {
-            let (mut line, mut asked, mut byte) = (String::new(), String::new(), [0u8]);
+            let (mut text, mut byte) = (String::new(), [0u8]);
             loop {
                 match far.read(&mut byte) {
-                    Ok(1) if byte[0] != b'\n' => line.push(byte[0] as char),
-                    Ok(1) => {
-                        while STUCK_NOW.load(SeqCst) {
-                            sleep(Duration::from_millis(5));
-                        }
-                        let answer = match std::mem::take(&mut line) {
-                            l if l == "++ver" => VERSION.to_string() + "\r",
-                            l if l == "++read eoi" => asked.clone(),
-                            l => {
-                                asked = if l.starts_with("++") { asked } else { l };
-                                continue;
-                            }
-                        };
-                        far.write_all((answer + "\n").as_bytes()).unwrap();
-                    }
+                    Ok(1) if byte[0] != b'\n' => text.push(byte[0] as char),
+                    Ok(1) => line(&std::mem::take(&mut text), &mut far),
                     Err(e) if e.kind() != ErrorKind::TimedOut => return, // the test is over
                     _ => {}
                 }
             }
         });
-        let mut p = Prologix { port: near, name: String::new(), version: VERSION.into(), addr: None, behind: 0 };
+        Prologix { port: near, name: String::new(), version: VERSION.into(), addr: None, behind: 0 }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn carries_on_after_a_standstill() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        static STUCK_NOW: AtomicBool = AtomicBool::new(false);
+        // with an analyzer that repeats every question. While that takes nothing, the adapter does nothing either
+        let mut asked = String::new();
+        let mut p = adapter(move |line, far| {
+            while STUCK_NOW.load(SeqCst) {
+                sleep(Duration::from_millis(5));
+            }
+            match line {
+                "++ver" => far.write_all(format!("{VERSION}\r\n").as_bytes()).unwrap(),
+                "++read eoi" => far.write_all(format!("{asked}\n").as_bytes()).unwrap(),
+                l if l.starts_with("++") => {}
+                l => asked = l.into(),
+            }
+        });
         let mut ask = |q: &str| p.addr(8).and_then(|()| p.query(q));
         assert_eq!(ask("CF?").unwrap(), "CF?");
         STUCK_NOW.store(true, SeqCst);
@@ -374,6 +420,57 @@ mod tests {
         for q in ["FB?", "RL?"] {
             assert_eq!(ask(q).unwrap(), q);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_rest_of_an_earlier_answer_is_no_version() {
+        let pieces: [&[&[u8]]; 5] = [
+            &[],
+            &[&[0; 70], b"\x1b*b70W\x00\x01\n", b"\x0c\x1b*rB"],
+            &[b"PD  860,   30;\r\n", b"IN;SP0;PU0,0;\r\n0\n"],
+            &[&[1, 0x90, 1, 0x91]],
+            &[b"GPIB-USB 6.1\r\n"],
+        ];
+        for rest in pieces {
+            let mut rest = Some(rest);
+            let p = adapter(move |line, far| {
+                if line == "++ver" {
+                    for piece in rest.take().unwrap_or_default() {
+                        far.write_all(piece).unwrap();
+                        sleep(Duration::from_millis(30));
+                    }
+                    far.write_all(format!("{VERSION}\r\n").as_bytes()).unwrap();
+                }
+            });
+            assert_eq!(p.setup().unwrap().version, VERSION);
+        }
+        let other = adapter(|_, far| far.write_all(b"$GPGGA,1,2*47\r\n").unwrap());
+        assert!(other.setup().err().unwrap().contains("not a Prologix"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_long_answer_comes_in_pieces() {
+        let mut dead = false;
+        let mut p = adapter(move |line, far| match line {
+            "++read" | "++read eoi" => {
+                for piece in 1..=3u8 {
+                    far.write_all(&[piece, b'\n', 0x1b, 0].repeat(500)).unwrap();
+                    sleep(Duration::from_millis(30));
+                }
+                dead = line == "++read eoi";
+            }
+            "++ver" if !dead => far.write_all(format!("{VERSION}\r\n").as_bytes()).unwrap(),
+            _ => {}
+        });
+        let mut had = vec![];
+        let all = p.read_all(true, &mut |b| had.push(b.len())).unwrap();
+        assert_eq!((all.len(), &all[..4], &all[5996..]), (6000, &[1, b'\n', 0x1b, 0][..], &[3, b'\n', 0x1b, 0][..]));
+        assert!(had.len() >= 3 && had.is_sorted() && had.last() == Some(&6000), "{had:?}");
+        // the end never comes
+        assert_eq!(p.read_all(false, &mut |_| {}).unwrap_err(), STUCK);
+        assert_eq!(p.behind, 1);
     }
 
     #[test]

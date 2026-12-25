@@ -27,7 +27,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.10.0:** Turbo, right below. And the tools are tabs at the top of the window now. See [all changes](CHANGELOG.md).
+> **New in 1.11.0:** [screenshots](docs/SCREENSHOT.md) of the analyzer's own screen, dot by dot. Press <kbd>D</kbd>. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 
@@ -80,6 +80,7 @@ It's brand new. So far, it has run in one real analyzer, and not for hours at a 
 | 💾 Have a copy before a chip dies | **[Backups](docs/BACKUPS.md):** saves the factory's calibration and the firmware over the GPIB cable, without opening the case. It only reads: commands that would change the calibration are refused |
 | 🔒 Check a transmitter without killing the input | **[Input protection](docs/INPUT-PROTECTION.md):** tells you which attenuator you need *before* you connect the radio, and watches the level afterwards |
 | 🎛️ Work the analyzer from your chair | **[Front panel](docs/FRONT-PANEL.md):** its screen, live, and its keys to click. Rest the mouse on a key to see what it does |
+| 📸 Show others what you see | **[Screenshots](docs/SCREENSHOT.md):** the analyzer's own screen as a picture, dot by dot. No camera, and no reflections |
 | ⭐ Come back to a setup | **[Saved settings](docs/SAVED-SETTINGS.md):** everything that's set, under a name, back with one click. Or [in the analyzer's own memory](docs/FRONT-PANEL.md#save-and-recall), to take along without the computer |
 | 📈 Measure a filter or a cable | The **tracking generator** on, off and level from the page, and a stored reference to compare with |
 | ⌨️ Do it your own way | A **[terminal](docs/GPIB.md)** that explains every command, a [command line](#command-line) for scripts, and pictures (PNG) and data (CSV) to save |
@@ -139,6 +140,12 @@ A whole night in the LoRa band: 7 of the 104 Meshtastic slots were in use, the b
 ![The front panel of the R3361A in the browser, with its amber screen, softkeys, knob and keys. A tooltip explains the key MKR→](docs/images/front-panel.jpg)
 
 The picture is live, and a click on a key does the same as pressing it by hand. The softkeys and the knob work, too.
+
+### The analyzer's own screen, as a picture
+
+![The analyzer's own amber screen in a window of EasyATE, with two traces, a marker and a title, and buttons to save it as PNG or SVG](docs/images/screenshot.jpg)
+
+The R3361A can send its screen to a printer from the nineties. EasyATE pretends to be that printer, and gets every dot of it. Or it plays the pen plotter, and gets a drawing that stays sharp at any size.
 
 ### For people who aren't engineers
 
@@ -215,7 +222,7 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 | <kbd>H</kbd> <kbd>A</kbd> | max hold, average | <kbd>R</kbd> <kbd>B</kbd> | type a reference level, an RBW |
 | <kbd>G</kbd> | ghost test | <kbd>I</kbd> | noise finder |
 | <kbd>K</kbd> | band watch | <kbd>Q</kbd> | Turbo |
-| <kbd>?</kbd> | all the others | | |
+| <kbd>D</kbd> | screenshot of the analyzer | <kbd>?</kbd> | all the others |
 
 | Mouse | |
 |---|---|
@@ -260,6 +267,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
 | [Turbo](docs/TURBO.md) | What you gain, when it waits, whether it's safe for the analyzer, and how it works |
 | [The front panel](docs/FRONT-PANEL.md) | What you can click, SAVE and RECALL, and what works by hand only |
+| [Screenshots](docs/SCREENSHOT.md) | The analyzer's own screen as a picture, and how that works |
 | [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't, on the computer or in the analyzer |
 | [Calibration](docs/CALIBRATION.md) | The wizard's steps by hand, with the specs behind them |
 | [The health record](docs/HEALTH.md) | What the self-calibration had to correct, part by part, and what a change can mean |
@@ -306,6 +314,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Backup of the firmware, and SAVE and RECALL on the front panel (1.8)
 - [x] Health record: what each calibration had to correct, over the years (1.9)
 - [x] Turbo: every sweep in the live picture (1.10)
+- [x] Screenshots of the analyzer's own screen (1.11)
 - [ ] Filter check with plain-language results, then cables and amplifiers
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
@@ -348,6 +357,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/ghosts.rs` | The ghost test |
 | `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |
 | `src/measure.rs` | What these measurements share, such as putting your settings back |
+| `src/screenshot.rs` | Screenshots: turns what the analyzer would send to a printer or a plotter into a picture |
 | `src/saved.rs` | Saved settings |
 | `src/channels.rs` | SAVE and RECALL in the analyzer's own memory |
 | `src/backup.rs` | Backups of the calibration and the firmware |
