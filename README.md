@@ -33,7 +33,7 @@ No installer, no internet, no account.</p>
 
 **Up to 16 sweeps a second instead of 4. No soldering, no new parts, nothing permanent.**
 
-![Two pictures side by side, of the same 10 seconds with short radio packets. Without Turbo, 3.8 sweeps a second catch 14 of 23 packets. With Turbo, 8.6 sweeps a second catch 20 of them](docs/images/turbo-race.webp)
+![The same half minute in two waterfalls, three times as fast as in real time. Without Turbo, 3.8 sweeps a second catch 33 of 60 short radio packets. With Turbo, 8.5 sweeps a second catch 53 of them](docs/images/turbo-race.svg)
 
 By itself, the R3361A sends a computer about four sweeps a second, and whatever happens in between is lost. We wanted to know why, so we read its firmware. The answer: its processor isn't too slow, it's busy with the wrong things. So EasyATE lends it a program of its own. It's just 1.7 KB, goes over the same old GPIB cable in three seconds, and is gone when you switch it off.
 

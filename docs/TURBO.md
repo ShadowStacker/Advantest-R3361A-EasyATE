@@ -6,7 +6,7 @@ The analyzer sweeps up to 11 times a second, but the live picture normally shows
 
 With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys and knob work while the picture runs. It's a program of 1.7 KB that EasyATE lends the analyzer, and that's gone when you switch it off.
 
-![Two pictures side by side, of the same 10 seconds with short radio packets. Without Turbo, 3.8 sweeps a second catch 14 of 23 packets. With Turbo, 8.6 sweeps a second catch 20 of them](images/turbo-race.webp)
+![The same half minute in two waterfalls, three times as fast as in real time. Without Turbo, 3.8 sweeps a second catch 33 of 60 short radio packets. With Turbo, 8.5 sweeps a second catch 53 of them](images/turbo-race.svg)
 
 [What you gain](#what-you-gain) · [Switching it on](#switching-it-on) · [Is that safe?](#is-that-safe-for-the-analyzer) · [How we found it](#how-we-found-it) · [How it works](#how-it-works) · [For programmers](#for-programmers)
 
