@@ -12,7 +12,7 @@ Press **D**, or click *Screenshot* at the top right, and the analyzer sends what
 
 | Exact copy, 15 s | Drawing, 4 s |
 |---|---|
-| ![Every dot of the screen](images/screenshot-exact.png) | ![The same screen as a drawing, with a darker grid](images/screenshot-drawing.svg) |
+| <img src="images/screenshot-exact.png" width="380" alt="Every dot of the screen"> | <img src="images/screenshot-drawing.svg" width="380" alt="The same screen as a drawing, with a darker grid"> |
 | Every dot, as it is on the screen | The same as lines and letters. The grid is darker, so the traces stand out |
 
 - **Screenshot** takes the kind that you chose last in that window.
