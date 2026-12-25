@@ -672,6 +672,11 @@ impl R3361 {
                 self.ensure("DV?", f64::from(u8::from(twelve)), if twelve { "DV1" } else { "DV0" })?;
             }
         }
+        // While the attenuator is set by hand, the reference level can't be higher than 10 dB below it. So it goes up first, and
+        // down last
+        if s.att > self.num("AT?")? {
+            self.set("att", Val::Num(s.att))?;
+        }
         self.set("ref", Val::Num(s.reference))?;
         self.set("att", Val::or_auto(s.att_auto, s.att))?;
         self.set("rbw", Val::or_auto(s.rbw_auto, s.rbw))?;

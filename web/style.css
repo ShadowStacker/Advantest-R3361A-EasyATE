@@ -198,6 +198,13 @@ body.fronted #plotbox, body.fronted > .away { display: none !important; }
 .dots { display: flex; gap: 4px; margin: 2px 0 10px; } .dots i { width: 20px; height: 3px; border-radius: 2px; background: var(--line2); } .dots .d { background: var(--ok); } .dots .c { background: var(--accent); }
 .keys { line-height: 2; }
 
+/* Filter check */
+.wiring { display: block; width: 100%; max-width: 300px; margin: 4px 0; } .wiring path { fill: none; stroke: var(--dim); stroke-width: 3; } .wiring circle { fill: var(--raise); stroke: var(--line2); stroke-width: 1.5; } .wiring rect { fill: var(--raise); stroke: var(--accent); } .wiring text { fill: var(--text); font-size: 10px; text-anchor: middle; }
+#fccard .verdict { margin: 10px 0 4px; } #fccard .hint { margin: 6px 0; } #fccard .res { margin: 4px 0 8px; } .res.nums td { padding: 2px 4px; } .res.nums td:first-child { color: var(--dim); } .res.nums td.num { white-space: normal; text-align: right; } .res.nums span { display: inline-block; white-space: nowrap; }
+.over { display: flex; justify-content: space-between; align-items: baseline; padding-right: 6px; } .over span { color: var(--dim); }
+.files .sv.part { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; } .sv.part b { overflow: hidden; text-overflow: ellipsis; } .sv.part small { grid-column: 1 / -1; font-size: inherit; color: var(--dim); } .sv.part .bad { color: var(--err); }
+.two { display: flex; gap: 6px; } .two select { flex: 1; min-width: 0; } .two input { flex: 0 0 150px; }
+
 /* Calibration wizard */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 0 0 12px; } .steps button { padding: 2px 0; font-size: 11px; background: var(--bg); }
 .steps button.cur { border-color: var(--accent); color: var(--accent); } .steps button.pass { background: #17301f; border-color: #2e6b4c; } .steps button.fail { background: #3d2224; border-color: var(--err); }

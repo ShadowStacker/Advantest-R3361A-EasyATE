@@ -330,6 +330,8 @@ impl Saved {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calwizard::lock;
+    use crate::measure::tests::analyzer;
     use crate::store::tests::Folder;
 
     fn setup() -> Setup {
@@ -391,6 +393,18 @@ mod tests {
         }
         let s = Setup::from_json(&v).unwrap();
         assert_eq!((s.trace_b, s.marker, s.log.0, s.freq_offset), (Trace::Off, None, 100e6, None));
+    }
+
+    #[test]
+    fn a_high_reference_level_gets_its_attenuation_first() {
+        let (mut sa, air) = analyzer(10.0, |_| vec![]);
+        let now = Setup::read(&mut sa).unwrap();
+        for auto in [false, true] {
+            now.changed(|s| (s.reference, s.att, s.att_auto) = (20.0, 30.0, auto)).apply(&mut sa, 10.0, false).unwrap();
+            assert_eq!(["RE", "AT"].map(|k| lock(&air).of(k)), [20.0, 30.0]);
+            now.apply(&mut sa, 10.0, false).unwrap();
+            assert_eq!(["RE", "AT"].map(|k| lock(&air).of(k)), [0.0, 10.0]);
+        }
     }
 
     #[test]

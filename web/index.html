@@ -27,6 +27,7 @@
   <button data-panel="bw" title="What was on the air for hours, and how busy each channel is (K)">Band watch</button>
   <button data-panel="gt" title="Which signals are real, and which does the analyzer make up? G starts the test">Ghost test</button>
   <button data-panel="nf" title="Which gadget makes the noise? (I)">Noise finder</button>
+  <button data-panel="fc" title="What a filter, a cable or an attenuator does to a signal (J)">Filter check</button>
   <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
   <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
   <span class="sep"></span>
@@ -151,6 +152,10 @@
   <section id="noisepane" class="side" hidden>
     <div class="top"><h2>Noise finder</h2><span>Which gadget makes the noise?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (I)">×</button></div>
     <div class="card" id="nfcard"></div>
+  </section>
+  <section id="filterpane" class="side" hidden>
+    <div class="top"><h2>Filter check</h2><span>What does it let through?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (J)">×</button></div>
+    <div class="card" id="fccard"></div>
   </section>
   <section id="learn" class="side" hidden>
     <div class="top"><h2>Learn</h2><span>Get to know your spectrum analyzer</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (L)">×</button></div>
@@ -291,6 +296,7 @@
 <script src="/survey.js"></script>
 <script src="/checks.js"></script>
 <script src="/noise.js"></script>
+<script src="/filter.js"></script>
 <script src="/watch.js"></script>
 <script src="/saved.js"></script>
 <script src="/channels.js"></script>

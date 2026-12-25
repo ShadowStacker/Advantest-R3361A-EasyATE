@@ -27,7 +27,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.11.0:** [screenshots](docs/SCREENSHOT.md) of the analyzer's own screen, dot by dot. Press <kbd>D</kbd>. See [all changes](CHANGELOG.md).
+> **New in 1.12.0:** the [filter check](docs/FILTER-CHECK.md) tells in plain words what a filter, a cable or an attenuator really does. Press <kbd>J</kbd>. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 
@@ -82,7 +82,7 @@ It's brand new. So far, it has run in one real analyzer, and not for hours at a 
 | 🎛️ Work the analyzer from your chair | **[Front panel](docs/FRONT-PANEL.md):** its screen, live, and its keys to click. Rest the mouse on a key to see what it does |
 | 📸 Show others what you see | **[Screenshots](docs/SCREENSHOT.md):** the analyzer's own screen as a picture, dot by dot. No camera, and no reflections |
 | ⭐ Come back to a setup | **[Saved settings](docs/SAVED-SETTINGS.md):** everything that's set, under a name, back with one click. Or [in the analyzer's own memory](docs/FRONT-PANEL.md#save-and-recall), to take along without the computer |
-| 📈 Measure a filter or a cable | The **tracking generator** on, off and level from the page, and a stored reference to compare with |
+| 📈 Know what a filter or a cable really does | **[Filter check](docs/FILTER-CHECK.md):** connect it between the analyzer's two sockets, and read in plain words what it lets through and what it holds back. Compare two of them, or ask if one fits your band |
 | ⌨️ Do it your own way | A **[terminal](docs/GPIB.md)** that explains every command, a [command line](#command-line) for scripts, and pictures (PNG) and data (CSV) to save |
 
 And the basics, of course: all settings in two rows above the plot, zoom with the mouse wheel, markers with a click, max hold, average, and a [keyboard shortcut](#keyboard-and-mouse) for nearly everything.
@@ -118,6 +118,12 @@ Switch it on, off, and on again. EasyATE measures each time, and shows what the 
 ![The ghost test: two strong FM stations have a green check mark, and five other signals are marked as ghosts](docs/images/ghost-test.jpg)
 
 Two strong FM stations overload the analyzer, and it shows five more signals that nobody sends. The ghost test measures again with 10 dB more attenuation: real signals stay where they are, and ghosts fall.
+
+### What does this filter really do?
+
+![The filter check of a low-pass filter for 30 MHz: it holds back 20 dB or more from 43 to 856 MHz, and lets signals through again from there on](docs/images/filter-check.jpg)
+
+Connect the cables and click. Put the filter in between and click again. Half a minute later, you know what it is, where it begins and ends, and what its label didn't say: this one lets signals through again above 856 MHz.
 
 ### See when signals come and go
 
@@ -221,7 +227,8 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 | <kbd>M</kbd> | marker to center | <kbd>C</kbd> <kbd>S</kbd> | type a center frequency, a span |
 | <kbd>H</kbd> <kbd>A</kbd> | max hold, average | <kbd>R</kbd> <kbd>B</kbd> | type a reference level, an RBW |
 | <kbd>G</kbd> | ghost test | <kbd>I</kbd> | noise finder |
-| <kbd>K</kbd> | band watch | <kbd>Q</kbd> | Turbo |
+| <kbd>K</kbd> | band watch | <kbd>J</kbd> | filter check |
+| <kbd>X</kbd> | start max hold and average over | <kbd>Q</kbd> | Turbo |
 | <kbd>D</kbd> | screenshot of the analyzer | <kbd>?</kbd> | all the others |
 
 | Mouse | |
@@ -263,6 +270,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The survey](docs/SURVEY.md) | How to make, read and compare them, and what they can't show |
 | [The noise finder](docs/NOISE-FINDER.md) | How to test a gadget, and how to track down noise from the mains |
 | [The ghost test](docs/GHOST-TEST.md) | How it tells real signals from made-up ones, and what helps against those |
+| [The filter check](docs/FILTER-CHECK.md) | What to connect, what the words and numbers mean, and what it can't measure |
 | [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
 | [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
 | [Turbo](docs/TURBO.md) | What you gain, when it waits, whether it's safe for the analyzer, and how it works |
@@ -294,7 +302,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Only the Prologix GPIB-USB has been tried. One that takes the same `++` commands may work.
 
 **Where are my files?**<br>
-Next to the program, in the folders `recordings`, `surveys`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
+Next to the program, in the folders `recordings`, `surveys`, `filters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
 
 **Are the band names right where I live?**<br>
 They follow the band plan of the US. Elsewhere the frequencies are still right, but some names won't be.
@@ -315,7 +323,9 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Health record: what each calibration had to correct, over the years (1.9)
 - [x] Turbo: every sweep in the live picture (1.10)
 - [x] Screenshots of the analyzer's own screen (1.11)
-- [ ] Filter check with plain-language results, then cables and amplifiers
+- [x] Filter check: what filters, cables and attenuators do to a signal, in plain words (1.12)
+- [ ] The same for amplifiers
+- [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
 - [ ] Guided handheld and ham radio checks: power, harmonics, frequency error
@@ -356,6 +366,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/ruler.rs` | How far the analyzer's frequencies are off |
 | `src/ghosts.rs` | The ghost test |
 | `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |
+| `src/filter.rs` | The filter check: measures a part, and tells what it is |
 | `src/measure.rs` | What these measurements share, such as putting your settings back |
 | `src/screenshot.rs` | Screenshots: turns what the analyzer would send to a printer or a plotter into a picture |
 | `src/saved.rs` | Saved settings |

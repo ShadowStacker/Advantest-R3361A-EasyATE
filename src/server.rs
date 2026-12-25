@@ -5,6 +5,7 @@ use crate::calwizard::{lock, CalJob};
 use crate::channels::{self, quietly, Memory};
 use crate::console::{Console, Source};
 use crate::explore::Explorer;
+use crate::filter::{self, Bench, Cable};
 use crate::guard::{self, Seen};
 use crate::health::Health;
 use crate::history::{self, History, Line, Lines};
@@ -30,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 22] = [
+const PAGE: [(&str, &str, &str); 23] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -44,6 +45,7 @@ const PAGE: [(&str, &str, &str); 22] = [
     ("/survey.js", "text/javascript", include_str!("../web/survey.js")),
     ("/checks.js", "text/javascript", include_str!("../web/checks.js")),
     ("/noise.js", "text/javascript", include_str!("../web/noise.js")),
+    ("/filter.js", "text/javascript", include_str!("../web/filter.js")),
     ("/watch.js", "text/javascript", include_str!("../web/watch.js")),
     ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
     ("/channels.js", "text/javascript", include_str!("../web/channels.js")),
@@ -73,6 +75,9 @@ enum Job {
     Mains,
     /// Which gadget, whether it's on or off, and the range.
     Noise(u64, usize, Option<(f64, f64)>),
+    /// The filter check: first the cables alone, then a part between them, which gets this name.
+    Cable,
+    Filter(String),
     /// Get ready for a band watch, and start it.
     Watch(Value),
     /// A picture of its screen, as lines or as dots.
@@ -82,6 +87,7 @@ enum Job {
 /// Where files go.
 pub struct Folders {
     pub backups: PathBuf,
+    pub filters: PathBuf,
     pub health: PathBuf,
     pub recordings: PathBuf,
     pub settings: PathBuf,
@@ -93,10 +99,11 @@ pub struct App {
     pub cal: Arc<CalJob>,
     health: Arc<Health>,
     pub survey: Survey,
-    /// The ghost test, the noise finder, the mains test, the start of a band watch and a picture of the analyzer's screen: one of
-    /// them at a time. And what they found.
+    /// The ghost test, the noise finder, the mains test, the filter check, the start of a band watch and a picture of the
+    /// analyzer's screen: one of them at a time. And what they found.
     pub check: Task,
     finder: Mutex<Finder>,
+    bench: Mutex<Bench>,
     ghosts: Mutex<Value>,
     mains: Mutex<Value>,
     /// Whether that picture consists of lines, and what the analyzer has sent of it so far.
@@ -164,6 +171,7 @@ impl App {
             survey: Survey::new(folders.surveys),
             check: Task::default(),
             finder: Mutex::default(),
+            bench: Mutex::new(Bench::new(folders.filters)),
             ghosts: Mutex::default(),
             mains: Mutex::default(),
             screenshot: Mutex::default(),
@@ -289,9 +297,10 @@ impl App {
             "/api/surveys" => json_reply((self.survey.list(), 200)),
             // how far the survey is, and with `from` its levels from that point on
             "/api/survey" => json_reply((self.survey.progress(arg("from").map(|_| num("from") as usize)), 200)),
-            // how far the ghost test, the noise finder, the mains test, the start of a band watch or a picture of the analyzer's
-            // screen is, and what they found
+            // how far the ghost test, the noise finder, the mains test, the filter check, the start of a band watch or a picture of
+            // the analyzer's screen is, and what they found
             "/api/check" => json_reply((self.check.json(), 200)),
+            "/api/filters" => json_reply((lock(&self.bench).json(), 200)),
             "/screenshot.svg" => {
                 let (lines, sent) = &*lock(&self.screenshot);
                 Response::from_data(Picture::read(*lines, sent).svg(arg("look") == Some("paper")))
@@ -341,7 +350,8 @@ impl App {
                     let backup = path.strip_prefix("/backups/").filter(|n| backup::is_one(n, &[".bin", ".json"])).map(|n| self.backups.join(n));
                     let named = |folder: &str| path.strip_prefix(folder).map(decode);
                     let file = backup.or_else(|| lock(&self.history).path(&named("/recordings/")?).ok())
-                        .or_else(|| lock(&self.saved).path(&named("/settings/")?).ok()).or_else(|| self.survey.store.path(&named("/surveys/")?).ok());
+                        .or_else(|| lock(&self.saved).path(&named("/settings/")?).ok()).or_else(|| self.survey.store.path(&named("/surveys/")?).ok())
+                        .or_else(|| lock(&self.bench).store.path(&named("/filters/")?).ok());
                     file.and_then(|f| send(&f)).unwrap_or_else(not_found)
                 }
             },
@@ -509,6 +519,7 @@ impl App {
             "/api/recordings" => return files(self.recordings(data)),
             "/api/surveys" => return files(self.surveys(data)),
             "/api/check" => return files(self.checks(data)),
+            "/api/filters" => return files(self.filters(data)),
             "/api/backup" => return files(self.back_up(data)),
             "/api/health" => return files(text(data, "name").and_then(|name| match text(data, "do")? {
                 "note" => self.health.note(name, text(data, "text")?),
@@ -862,7 +873,20 @@ impl App {
         self.keep_left(self.survey.work(&mut sa, floor, &|seen, att| self.judge("survey", seen, att), &now));
     }
 
-    // --- ghost test, noise finder, mains test, band watch and pictures of the screen ---
+    /// The files of the filter check.
+    fn filters(&self, data: &Value) -> Res<Value> {
+        let (name, mut bench) = (text(data, "name")?, lock(&self.bench));
+        Ok(match text(data, "do")? {
+            "rename" => json!({"name": bench.rename(name, text(data, "to")?)?}),
+            "delete" => {
+                bench.store.delete(name)?;
+                json!({})
+            }
+            other => return Err(format!("unknown request {other}")),
+        })
+    }
+
+    // --- ghost test, noise finder, mains test, filter check, band watch and pictures of the screen ---
     fn checks(self: &Arc<Self>, data: &Value) -> Res<Value> {
         let id = || data["id"].as_u64().ok_or("missing \"id\"");
         let name = data["name"].as_str().unwrap_or("");
@@ -870,6 +894,8 @@ impl App {
             "ghosts" => "ghosts",
             "noise" => "noise",
             "mains" => "mains",
+            "cable" => "cable",
+            "filter" => "filter",
             "watch" => "watch",
             "screen" => "screen",
             "stop" => {
@@ -897,6 +923,11 @@ impl App {
         let job = match what {
             "ghosts" => Job::Ghosts,
             "mains" => Job::Mains,
+            "cable" => Job::Cable,
+            "filter" => {
+                lock(&self.bench).cable.as_ref().ok_or("measure the cable first")?;
+                Job::Filter(name.into())
+            }
             "watch" => Job::Watch(data.clone()),
             "screen" => {
                 let lines = data["lines"] == true;
@@ -942,6 +973,12 @@ impl App {
                 Job::Ghosts => keep(&self.ghosts, ghosts::test(&mut sa, &limits, task, &mut left, now())?),
                 Job::Mains => keep(&self.mains, mains::test(&mut sa, &limits, task, &mut left, now())?),
                 Job::Noise(id, state, range) => noise::measure(&mut sa, &limits, task, &mut left, *range)?.map(|parts| lock(&self.finder).keep(*id, *state, parts)),
+                Job::Cable => Cable::measure(&mut sa, &limits, task, &mut left, now())?.map(|c| lock(&self.bench).cable = Some(Arc::new(c))),
+                Job::Filter(name) => {
+                    let cable = lock(&self.bench).cable.clone().ok_or("measure the cable first")?;
+                    let points = filter::measure(&mut sa, &limits, task, &mut left, &cable)?;
+                    points.map(|p| lock(&self.bench).save(name, &p, &self.model, now())).transpose()?
+                }
                 Job::Watch(plan) => {
                     let mut e = lock(&self.explorer);
                     let Some((watch, setup)) = Watch::prepare(&mut sa, &mut e, &limits, task, &mut left, plan)? else { return Ok(None) };
@@ -1320,7 +1357,7 @@ mod tests {
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
         let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, halts: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
-        let folders = Folders { backups: recordings.join("backups"), health: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
+        let folders = Folders { backups: recordings.join("backups"), filters: recordings.join("filters"), health: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
         (App::new(sa, "R3361A".into(), folders), screen)
     }
 
@@ -1594,7 +1631,7 @@ mod tests {
     #[test]
     fn the_analyzers_own_channels() {
         let (sa, analyzer) = channels::tests::analyzer();
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
         let post = |path: &str, what: Value| serde_json::from_reader::<_, Value>(app.post(path, &what).into_reader()).unwrap();
         let ask = |what: Value| post("/api/channels", what);
         let sent = || std::mem::take(&mut lock(&analyzer).sent);
@@ -1724,7 +1761,7 @@ mod tests {
             let noise = if gadget.load(Ordering::Relaxed) { -70.0 } else { -90.0 };
             (0..crate::r3361::POINTS).map(|i| (-40.0 - a.filter(a.of("CF") + crate::measure::tests::Air::share(i) * a.of("SP"), 1e9)).max(noise + (i % 3) as f64)).collect()
         });
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
         let post = |v: Value| -> Value { serde_json::from_reader(app.post("/api/check", &v).into_reader()).unwrap() };
         let finish = || {
             while app.check.running() {
@@ -1773,6 +1810,54 @@ mod tests {
         }
         assert_eq!((get(&app, "/api/check", "")["state"].as_str(), &get(&app, "/api/noise", "")["tests"]), (Some("stopped"), &json!([])));
         assert!(get(&app, "/api/trace", "which=A")["busy"].is_null());
+    }
+
+    #[test]
+    fn a_filter_check_from_the_cable_to_the_list() {
+        // a low-pass filter for 30 MHz, as soon as it's between the cables
+        let there = Arc::new(AtomicBool::new(false));
+        let filter = there.clone();
+        let (sa, air) = crate::measure::tests::analyzer(10.0, move |a| {
+            let sent = |f: f64| a.of("TGL") - 0.5 - if filter.load(Ordering::Relaxed) { 10.0 * (1.0 + (f / 30e6).powi(10)).log10() } else { 0.0 };
+            (0..crate::r3361::POINTS).map(|i| {
+                let f = a.of("CF") + crate::measure::tests::Air::share(i) * a.of("SP");
+                let signal = if a.of("TG") == 1.0 { sent(f) } else { -200.0 };
+                signal.max(a.noise(i)).max(-10.0 - 60.0 * (f / a.of("RB") / 5.0).powi(2))
+            }).collect()
+        });
+        {
+            let mut a = lock(&air);
+            a.model = "R3361A";
+            a.set.extend([("TG", 0.0), ("TGL", -10.0)].map(|(k, v)| (k.to_string(), v)));
+        }
+        let folder = crate::store::tests::Folder::new("bench");
+        let folders = Folders { backups: PathBuf::new(), filters: folder.0.clone(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() };
+        let app = App::new(sa, "R3361A".into(), folders);
+        let post = |path: &str, v: Value| -> Value { serde_json::from_reader(app.post(path, &v).into_reader()).unwrap() };
+        let run = |v: Value| {
+            assert_eq!(post("/api/check", v)["state"], "running");
+            while app.check.running() {
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(get(&app, "/api/check", "")["trouble"], Value::Null);
+        };
+        let all = || get(&app, "/api/filters", "");
+        let refused = |why: &str| assert!(post("/api/check", json!({"do": "filter"}))["error"].as_str().is_some_and(|e| e.contains(why)));
+        assert_eq!((&all()["cable"], &all()["list"]), (&Value::Null, &json!([])));
+        refused("cable first");
+        run(json!({"do": "cable"}));
+        assert!(all()["cable"].is_number());
+        there.store(true, Ordering::Relaxed);
+        run(json!({"do": "filter", "name": "Low pass"}));
+        assert_eq!((&all()["last"], &all()["list"][0]["kind"]), (&json!("Low pass.csv"), &json!("lowpass")));
+        assert_eq!(app.get("/filters/Low%20pass.csv", "").status_code(), 200);
+        assert_eq!(app.get("/filters/../Low%20pass.csv", "").status_code(), 404);
+        assert_eq!(post("/api/filters", json!({"do": "rename", "name": "Low pass.csv", "to": "LPF 30"}))["name"], "LPF 30.csv");
+        assert!(post("/api/filters", json!({"do": "delete", "name": "Low pass.csv"}))["error"].is_string());
+        post("/api/filters", json!({"do": "delete", "name": "LPF 30.csv"}));
+        assert_eq!(all()["list"], json!([]));
+        lock(&app.guard).tx = true;
+        refused("transmitter");
     }
 
     #[test]
@@ -1826,7 +1911,7 @@ mod tests {
             (0..POINTS).map(|i| (level - a.filter(a.of("CF") + REAL.offset(i as f64, a.of("SP")), at)).max(a.noise(i * n % 700))).collect()
         });
         let folder = std::env::temp_dir().join(format!("easyate-test-{}-watch", std::process::id()));
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), health: PathBuf::new(), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new() });
         let post = |path: &str, v: Value| {
             let r = app.post(path, &v);
             let code = r.status_code().0;

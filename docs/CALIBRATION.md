@@ -75,7 +75,7 @@ You'll see the combined TG + analyzer + cable response. It should be a smooth li
 This check can't tell whether an error comes from the TG or the analyzer, because both are in the loop. To pin it on one of them you need an independent reference, such as a power meter or a known-good generator.
 
 ### 2c. Normalize for measuring a device (the TG's own kind of "calibration")
-This is what you do before measuring a filter, amplifier or cable. It removes the TG, cable and analyzer response, so that 0 dB means the "through" connection.
+This is what you do before measuring a filter, amplifier or cable. It removes the TG, cable and analyzer response, so that 0 dB means the "through" connection. For filters, cables and attenuators, EasyATE's [filter check](FILTER-CHECK.md) does all of it for you.
 
 On the control page: switch the **Generator** on, set the frequency range, connect the through cable and click **Store reference**. Then put the device in its place.
 

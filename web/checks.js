@@ -1,5 +1,5 @@
-// Short measurements that the program makes by itself: the ghost test (here, and in src/ghosts.rs), and the noise finder with
-// the mains test (noise.js). The plot shows what they bring like a moment of the past, see waterfall.js: `past.pair` has two
+// Short measurements that the program makes by itself: the ghost test (here, and in src/ghosts.rs), the noise finder with
+// the mains test (noise.js), and the filter check (filter.js). The plot shows what they bring like a moment of the past, see waterfall.js: `past.pair` has two
 // traces of the same range, {title, at, start, stop, rbw, vbw, sweep, ref, att, one, two, names, tags, changes}.
 // A picture of the analyzer's screen (screenshot.js) keeps it busy in the same way, and is followed from here as well.
 const CK = { job: { state: "idle" }, following: false, trouble: "", about: "", ghosts: null };
@@ -8,8 +8,8 @@ const CHECK_RUNS = "Wait until the measurement is done or stop it first.";
 const HARMLESS = ["guard", "guard_ack", "local", "auto_local", "watch_again"];
 const atWork = action => surveying() || CK.job.state === "running" && (log(CK.job.what === "screen" ? "Wait until the analyzer has sent its screen." : CHECK_RUNS, true), true) || watching() && !HARMLESS.includes(action) && (log(WATCH_RUNS, true), true);
 // what's in the plot instead of the live picture, if that isn't a moment of the past: it has no time to move in
-const picture = () => past?.survey || past?.pair;
-const scalePicture = change => { if (past.survey) return scaleSurvey(change); Object.assign(S, change); Object.assign(T, change); fill(); draw(); };
+const picture = () => past?.survey || past?.pair || past?.filter;
+const scalePicture = change => { if (past.survey) return scaleSurvey(change); if (past.filter) return scaleFilter(change); Object.assign(S, change); Object.assign(T, change); fill(); draw(); };
 
 // ---------- doing one ----------
 async function startCheck(ask) {
@@ -34,11 +34,11 @@ async function checkDone(j) {
   if (!nowS().model) await refreshSettings();   // a page that was loaded meanwhile knows nothing yet
   CK.about = j.what; if (j.state === "error") { CK.trouble = sentence(j.trouble); log(CK.trouble, true); } else if (j.state === "stopped") log("Stopped.");
   try {
-    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what === "ghosts") { if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); } } else if (j.what !== "screen") await noiseDone(j);
+    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what === "ghosts") { if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); } } else if (j.what === "cable" || j.what === "filter") await filterDone(j); else if (j.what !== "screen") await noiseDone(j);
   } catch (e) { log(e.message, true); }
   renderCheck();
 }
-const renderCheck = () => { renderGhosts(); renderNoise(); renderBandWatch(); renderShot(); };
+const renderCheck = () => { renderGhosts(); renderNoise(); renderFilters(); renderBandWatch(); renderShot(); };
 // what went wrong, in the panel that it's about
 const troubleBox = (...of) => { const d = el("div", "box warn", CK.trouble.replace(/\w$/, "$&.")); d.hidden = !CK.trouble || !of.includes(CK.about); return d; };
 function progressBox(what) {
@@ -91,7 +91,7 @@ async function ghostTest(again) {
   await startCheck({ do: "ghosts" });
 }
 async function goWherePlotIs() {
-  if (!wish && (!past || ghostsShown())) return;
+  if (!wish && (!past || ghostsShown())) return; if (past?.filter) return leavePast();   // that says nothing about the live picture
   const R = range(); clearTimeout(viewTimer); leavePast();
   if (R.start !== S.start || R.stop !== S.stop) { wish = R; await sendView(true); }
 }

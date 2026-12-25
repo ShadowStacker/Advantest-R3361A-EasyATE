@@ -75,7 +75,7 @@ function nameOf(f, wide) {
 // The same for something read off the plot, where the analyzer's frequency scale is off by up to 0.8% of the span
 // (measured; always too high in wide views). Two bands if it could be either, nothing if it's anyone's guess.
 function namesNear(f) {
-  const span = T.stop - T.start, sharp = !!past?.survey, off = sharp ? 2e4 : (span < 15e6 ? .02 : .008) * span, hi = span > 1e8 && !sharp ? f : f + off;
+  const span = T.stop - T.start, sharp = picture() && !past.pair, off = past?.filter ? f / 2e3 : sharp ? 2e4 : (span < 15e6 ? .02 : .008) * span, hi = span > 1e8 && !sharp ? f : f + off;
   if (off < 4e3) return nameOf(f);
   const names = [...new Set(ALLOC.filter(a => a[1] * 1e6 >= f - off && a[0] * 1e6 <= hi).map(a => a[2]))];
   return names.length > 2 ? "" : names.join(" or ");
@@ -233,7 +233,7 @@ function drawNames(c, g, R, xf, Y) {
     if (x1 - x0 < w + 4 || mid - w / 2 < right) continue;
     c.fillStyle = DIM; c.fillText(name, mid, g.y - 14); right = mid + w / 2 + 4;
   }
-  const peaks = past?.survey ? past.survey.found : past?.pair ? past.pair.tags ?? [] : panelOpen("ex") && band && !relative() ? found : [];
+  const peaks = past?.survey ? past.survey.found : past?.pair ? past.pair.tags ?? [] : past?.filter ? [] : panelOpen("ex") && band && !relative() ? found : [];
   const under = tf(shown()), tips = marks.map(idx).filter(i => i != null).map(i => [g.X(i), g.tip(under[i])]);
   c.textBaseline = "bottom"; const boxes = [];
   for (const s of [...peaks].sort((a, b) => b.level - a.level)) {

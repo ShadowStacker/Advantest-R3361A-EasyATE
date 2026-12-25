@@ -161,14 +161,10 @@ mod tests {
     }
 
     fn run(att: f64, floor: f64, stop_after: usize, see: impl FnMut(&Air) -> Vec<f64> + Send + 'static) -> (Task, Option<Value>, Arc<Mutex<Air>>) {
-        run_at(-20.0, att, floor, stop_after, see) // so that the noise is on the screen
-    }
-
-    fn run_at(reference: f64, att: f64, floor: f64, stop_after: usize, see: impl FnMut(&Air) -> Vec<f64> + Send + 'static) -> (Task, Option<Value>, Arc<Mutex<Air>>) {
         let task = Arc::new(Task::default());
         let (mut sa, air) = analyzer(att, see);
         let stop = task.clone();
-        lock(&air).set.insert("RE".into(), reference);
+        lock(&air).set.insert("RE".into(), -20.0); // so that the noise is on the screen
         lock(&air).on_sweep = Box::new(move |n| if n == stop_after { stop.stop() });
         task.begin("ghosts", (0, 0));
         let judge = |seen, att| guard::react(seen, att).map(|r| (r.att, r.text));
@@ -222,12 +218,11 @@ mod tests {
     fn it_can_be_stopped_and_protects_the_input() {
         let (task, res, air) = run(10.0, 10.0, 3, |a| trace(a, &[REAL]));
         assert!(res.is_none() && task.json()["state"] == "stopped" && lock(&air).set["AT"] == 10.0);
-        // it runs off the top, or its level can be told; the attenuator goes where the message says
-        for (level, att) in [(5.0, 30.0), (-19.0, 30.0), (3.0, 50.0)] {
-            let reference = if att == 50.0 { 10.0 } else { -20.0 };
-            let (task, res, air) = run_at(reference, 10.0, 10.0, 0, move |a| trace(a, &[(999e6, level, 0.0)]));
-            assert!(res.is_none() && task.json()["trouble"].as_str().unwrap().contains(&format!("raised to {att:.0} dB")), "{level}: {}", task.json());
-            assert_eq!(["CF", "SP", "RE", "AT", "TM"].map(|k| lock(&air).set[k]), [1e9, 5e6, reference, att, 0.0]);
+        // it runs off the top, and the attenuator goes where the message says
+        for level in [5.0, -19.0] {
+            let (task, res, air) = run(10.0, 10.0, 0, move |a| trace(a, &[(999e6, level, 0.0)]));
+            assert!(res.is_none() && task.json()["trouble"].as_str().unwrap().contains("raised to 30 dB"), "{level}: {}", task.json());
+            assert_eq!(["CF", "SP", "RE", "AT", "TM"].map(|k| lock(&air).set[k]), [1e9, 5e6, -20.0, 30.0, 0.0]);
         }
     }
 

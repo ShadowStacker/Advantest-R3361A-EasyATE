@@ -8,7 +8,7 @@ let T = null;               // last trace {start, stop, ref, dbdiv, ndiv, unit, 
 let running = true;
 let keysOut = false;        // someone is using the analyzer's own keys: they're locked while we talk to it, so keep quiet
 let trouble = "";           // why the analyzer can't be read
-let past = null;            // set while the plot shows a moment of the past, a survey or a comparison, see waterfall.js, survey.js and checks.js. S and T are from then
+let past = null;            // set while the plot shows a moment of the past, a survey or a comparison, see waterfall.js, survey.js, checks.js and filter.js. S and T are from then
 const polling = () => running && !keysOut, live = () => polling() && !past;
 const nowS = () => past?.S ?? S;   // the settings now, even while the plot shows the past
 const maxHz = () => /D$/.test(nowS().model || "") ? 3.6e9 : 2.6e9;
@@ -110,7 +110,7 @@ function fill() {
   for (const k in SHOW) if (document.activeElement !== $(k)) $(k).value = S[k] == null ? "" : SHOW[k](S[k]);
   $("dbdiv").value = String(S.dbdiv); $("detector").value = S.detector;
   for (const k of ["rbw", "vbw", "sweep", "att"]) document.querySelector(`[data-set=${k}]`).classList.toggle("on", !!S[k + "_auto"]);
-  $("tgcell").hidden = S.tg == null; $("tgcell").classList.toggle("on", !!S.tg_on); $("tgbtn").classList.toggle("on", !!S.tg_on); $("tgbtn").textContent = S.tg_on ? "on" : "off";
+  $("tgcell").hidden = document.querySelector("[data-panel=fc]").hidden = nowS().tg == null; $("tgcell").classList.toggle("on", !!S.tg_on); $("tgbtn").classList.toggle("on", !!S.tg_on); $("tgbtn").textContent = S.tg_on ? "on" : "off";
   showFlags();
 }
 // things that are easily forgotten: one click puts them right. And a backup, which takes long

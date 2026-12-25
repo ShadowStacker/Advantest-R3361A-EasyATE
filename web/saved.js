@@ -2,7 +2,7 @@
 let saved = { list: [], before: false };
 const nameOfSaved = s => s.name.replace(/\.json$/, "");
 // what the page has to the present settings. The program only keeps it for us
-const ofThisPage = () => ({ marks, hold: holdOn, avg: avgOn });
+const ofThisPage = () => ({ marks: past?.own?.marks ?? marks, hold: holdOn, avg: avgOn });
 async function readSaved() { try { saved = await api("/api/saved"); } catch (e) { log(e.message, true); } }
 readSaved();
 

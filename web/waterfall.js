@@ -65,7 +65,7 @@ const lineAt = (from, ms, more = "") => api(`/api/line?${recUrl()}from=${from}&s
 
 // ---------- drawing ----------
 let lastRange = null;   // zero span has none
-const fallRange = () => T && !isZero() ? lastRange = range() : lastRange;
+const fallRange = () => T && !isZero() && !past?.filter ? lastRange = range() : lastRange;
 // Strong signals are bright, and the noise is just visible. Follows only larger changes, so that it doesn't flicker.
 let tintFor = "";
 function autoTint(v, R) {
@@ -137,7 +137,7 @@ function drawFall() {
   if (fall.width !== w || fall.height !== h) { fall.width = w; fall.height = h; }
   const c = fall.getContext("2d"), v = timeView(), x = geo.x, right = x + geo.w, H = v.n; c.setTransform(d, 0, 0, d, 0, 0);
   if (loaded !== wanted(v)) load();
-  c.fillStyle = BACK; c.fillRect(0, 0, r.width, r.height); paintFall(c, x, 0, geo.w, H);
+  c.fillStyle = BACK; c.fillRect(0, 0, r.width, r.height); if (!past?.filter) paintFall(c, x, 0, geo.w, H);
   if (sel) { c.fillStyle = "#dfe5ea22"; c.fillRect(Math.min(...sel), 0, Math.abs(sel[1] - sel[0]), H); }
   const across = (y, color) => { c.fillStyle = color; c.fillRect(x, Math.round(y), geo.w, 1); }, down = (at, color) => { c.fillStyle = color; c.fillRect(Math.round(at), 0, 1, H); };
   if (hover != null && !pull && !drag && !isZero()) down(geo.X(hover), "#ffffff40");
@@ -145,9 +145,9 @@ function drawFall() {
     holdPast(v); const y = ((v.top + 1) * v.step - past.at) / v.step;
     if (y >= 0 && y < H) { across(y - 1, "#000a"); across(y + 1, "#000a"); across(y, "#ffffff8c"); c.fillStyle = "#fff"; c.beginPath(); c.moveTo(x, y + .5); c.lineTo(x - 6, y - 3.5); c.lineTo(x - 6, y + 4.5); c.fill(); }
   }
-  const why = past || !running ? "" : isZero() ? "The waterfall waits while the analyzer stays on one frequency." : $("which").value === "B" && !rec.on ? "The waterfall shows trace A only." : "";
+  const why = past?.filter ? "The waterfall goes on with the live picture." : past || !running ? "" : isZero() ? "The waterfall waits while the analyzer stays on one frequency." : $("which").value === "B" && !rec.on ? "The waterfall shows trace A only." : "";
   if (why) { c.font = "12px system-ui, sans-serif"; const w = c.measureText(why).width + 20; c.fillStyle = "#15191dee"; c.fillRect(x + (geo.w - w) / 2, 10, w, 24); c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(why, x + geo.w / 2, 23); }
-  if (fallAt && !pull) label(c, fallAt, v, right, H);
+  if (fallAt && !pull && !past?.filter) label(c, fallAt, v, right, H);
 }
 // what's under the mouse
 function label(c, p, v, right, H) {
@@ -180,7 +180,7 @@ $("tint").onpointerup = $("tint").onpointercancel = () => { $("tint").from = nul
 // While `past` is set, the plot shows a moment of the past: S and T are its settings and its trace, and the live ones wait in
 // `past`. The analyzer goes on measuring, and any command to it leads back to the live picture.
 function holdLive() { past = { S, T, hold, avg, avgN }; resetHold(); wish = null; clearTimeout(viewTimer); }
-function freeLive() { ({ S, T, hold, avg, avgN } = past); past = null; wish = null; $("back").disabled = !views.length; }
+function freeLive() { ({ S, T, hold, avg, avgN } = past); if (past.own) ({ marks, cur } = past.own); past = null; wish = null; $("back").disabled = !views.length; }
 // the settings for the strip above the plot, where `j` doesn't tell
 const thenS = ({ start, stop, ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector }) => ({ ...past.S, start, stop, center: (start + stop) / 2, span: stop - start, span_mode: "linear", ref, dbdiv, ndiv, unit, rbw, vbw, sweep, att, detector,
   rbw_auto: false, vbw_auto: false, sweep_auto: false, att_auto: false, cal: false, at: 0 });
@@ -207,10 +207,10 @@ function backToLive() { leavePast(); if (running) refreshSettings(); else toggle
 function showWhen() {
   const back = past || topAt != null; showRun();
   $("strip").classList.toggle("past", !!past); $("when").hidden = !past; $("playbar").hidden = !past || !!picture(); $("golive").hidden = !back;
-  $("avg").disabled = $("clr").disabled = !!past; $("which").disabled = $("hold").disabled = $("setref").disabled = !!picture(); $("relref").disabled = !!picture() || !fits();
+  $("avg").disabled = $("clr").disabled = !!past; $("which").disabled = $("hold").disabled = $("setref").disabled = !!picture(); $("relref").disabled = !!picture() || !fits(); $("ghostbtn").disabled = !!past?.filter;
   if (!past) return;
   if (past.survey) { $("when").textContent = past.survey.growing ? `Survey, ${Math.floor(100 * SV.job.share)}%` : "Survey: " + titleOf(past.survey); return; }
-  if (past.pair) { $("when").textContent = past.pair.title; return; }
+  if (past.pair || past.filter) { $("when").textContent = past.pair ? past.pair.title : "Filter check: " + nameOfFilter(past.filter); return; }
   const at = `${hms(past.at)}.${Math.floor(past.at / 100) % 10}`; $("when").textContent = tape ? `${dayOf(past.at)}, ${at}` : `${at} · ${lasted(clockNow() - past.at)} ago`;
 }
 // Short signals are lines only a pixel high, and they move while someone aims at them. So a click up to 5 rows off counts,

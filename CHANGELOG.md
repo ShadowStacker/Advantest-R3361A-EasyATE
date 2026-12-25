@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.12.0
+
+- **Filter check** (press **J**): what does this filter, cable or attenuator really do to a signal? Connect TG OUTPUT to INPUT and click. Put the part in between and click again. Half a minute later, EasyATE says in plain words what it is, what it lets through and what it holds back, all the way from 0.3 MHz to 2.6 GHz. It also tells what's easily missed: many simple filters let signals through again far above, and some cheap ones are duds. More in the [guide](docs/FILTER-CHECK.md)
+- **Does it fit?** Choose what you need a filter for, such as LoRa. EasyATE says how much it takes off there, and how much less gets through of harmonics and of strong neighbors
+- **Compare two filters:** both curves on top of each other, and their numbers side by side
+- **It finds loose contacts:** a plug can be screwed on well and still not touch in the middle, for example RP-SMA on SMA. EasyATE recognizes that when it measures the cables, and says about where it is, such as "right next to TG OUTPUT"
+- Markers that are close together no longer cover each other's numbers
+- The [GPIB notes](docs/GPIB.md) tell how the attenuator limits the reference level
+
+Fixed:
+
+- Saved settings with a high reference level came back with a lower one if the attenuator had been set to a low value by hand. The analyzer cuts the level then, without saying so. Now EasyATE sets the attenuator first
+
 ## 1.11.0
 
 - **Screenshots of the analyzer's own screen:** click *Screenshot* at the top right, or press **D**. You get an exact copy of every dot in 15 seconds, or a drawing that stays sharp at any size in 4. Save it as PNG or SVG, in the screen's colors or black on white. The analyzer thinks that it's talking to a printer from the nineties: the commands for that aren't in its manual. More in the [guide](docs/SCREENSHOT.md)

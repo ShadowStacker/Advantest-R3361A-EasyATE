@@ -342,6 +342,7 @@ pub mod tests {
         /// Called at the start of every single sweep, with how many there were.
         pub on_sweep: Box<dyn Fn(usize) + Send>,
         pub sent: Vec<String>,
+        pub model: &'static str,
     }
 
     pub struct Sim(pub Arc<Mutex<Air>>);
@@ -371,7 +372,7 @@ pub mod tests {
     /// An analyzer with everything at 1 GHz, and what it sees.
     pub fn analyzer(att: f64, trace: impl FnMut(&Air) -> Vec<f64> + Send + 'static) -> (R3361, Arc<Mutex<Air>>) {
         let set = [("CF", 1e9), ("SP", 5e6), ("RE", 0.0), ("AT", att), ("RB", 30e3), ("VB", 30e3), ("SW", 0.0), ("CL", 0.0), ("TM", 0.0), ("SPM", 0.0)].map(|(k, v)| (k.to_string(), v));
-        let air = Arc::new(Mutex::new(Air { set: HashMap::from(set), trace: Box::new(trace), sweeps: 0, on_sweep: Box::new(|_| {}), sent: vec![] }));
+        let air = Arc::new(Mutex::new(Air { set: HashMap::from(set), trace: Box::new(trace), sweeps: 0, on_sweep: Box::new(|_| {}), sent: vec![], model: "R3261A" }));
         (R3361::new(Box::new(Sim(air.clone())), 8).unwrap(), air)
     }
 
@@ -388,6 +389,10 @@ pub mod tests {
                 let digits = number.trim_end_matches(char::is_alphabetic);
                 if let Ok(v) = digits.parse::<f64>() {
                     a.set.insert(name.into(), v * match &number[digits.len()..] { "GZ" => 1e9, "MZ" => 1e6, "KZ" => 1e3, "MS" => 1e-3, _ => 1.0 });
+                    if name == "TGL" { a.set.insert("TG".into(), 1.0); }
+                    // while the attenuator is set by hand, the reference level can't be higher than 10 dB below it
+                    let most = a.of("AT") - 10.0;
+                    if a.of("RE") > most { a.set.insert("RE".into(), most); }
                 }
                 let (k, v) = match c {
                     "CLN" => ("CL", 1.0),
@@ -397,6 +402,11 @@ pub mod tests {
                     "FR" => ("TM", 0.0),
                     "ZS" => ("SPM", 3.0),
                     "LS" => ("SPM", 0.0),
+                    "DTN" => ("DM", 0.0),
+                    "DTP" => ("DM", 1.0),
+                    "DTG" => ("DM", 2.0),
+                    "TG" => ("TG", 1.0),
+                    "TGF" => ("TG", 0.0),
                     "SR" => {
                         a.sweeps += 1;
                         (a.on_sweep)(a.sweeps);
@@ -412,7 +422,7 @@ pub mod tests {
             let a = lock(&self.0);
             let span = if a.of("SPM") == 3.0 { 0.0 } else { a.of("SP") };
             Ok(match q {
-                "TYP?" => "R3261A".into(),
+                "TYP?" => a.model.into(),
                 "FA?" => (a.of("CF") - span / 2.0).to_string(),
                 "FB?" => (a.of("CF") + span / 2.0).to_string(),
                 "SP?" => span.to_string(),
