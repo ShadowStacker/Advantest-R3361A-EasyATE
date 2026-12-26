@@ -62,7 +62,7 @@ function paint(c, W, H, print) {
   c.fillStyle = BACK; c.fillRect(0, 0, W, H);
   if (!T) return null;
   const zero = isZero(), R = range(), names = !zero && (showNames || panelOpen("ex") || !!past?.pair?.tags), now = ahead() ? S : T, per = now.dbdiv || 10, N = now.ndiv || 8, top = relative() ? 2 * per : now.ref;
-  const y0 = (print ? 34 : 6) + (names ? 15 : 0), left = fallOpen() ? 58 : 40, g = { x: left, y: y0, w: W - left - 12, h: H - y0 - (print ? 44 + 16 * marks.length : 20) };
+  const y0 = (print ? 34 : 6) + (names ? 15 : 0), left = fallOpen() ? 58 : 40, g = { x: left, y: y0, w: W - left - 12, h: H - y0 - (print ? 44 + 16 * marks.length : 20), names };
   const xf = f => g.x + g.w * share(f, R), wide = past?.filter && R.stop > 8 * R.start;
   const X = g.X = zero ? i => g.x + g.w * i / LAST : i => xf(freqAt(i)), Y = g.Y = v => g.y + g.h * (top - v) / (N * per);
   g.tip = v => clamp(Y(v), g.y + 22, g.y + g.h);   // where a marker points, with room for its number above
@@ -120,7 +120,7 @@ function paint(c, W, H, print) {
     c.fillStyle = LIVE; c.beginPath(); c.arc(x, Y(d[hover]), 3, 0, 7); c.fill();
   }
   c.restore();
-  if (names) drawNames(c, g, R, xf, Y);
+  if (names) drawNames(c, g, R, xf, Y, print);
   if (print) caption(c, g, W);
   return g;
 }
@@ -282,14 +282,14 @@ const overScale = p => p.x < geo.x;
 let onPlotClick = () => false;   // Explore listens to what's clicked
 canvas.addEventListener("pointerdown", e => {
   if (e.button || !T || !geo) return;
-  const p = pos(e), R = range(); if (overScale(p)) return;
-  drag = { x: p.x, start: R.start, stop: R.stop, box: e.shiftKey, mark: overMark(p), far: false };
+  const p = pos(e), R = range(), bands = overBands(p); if (NAMED.held) leaveBands(); if (overScale(p)) return;
+  drag = { x: p.x, start: R.start, stop: R.stop, box: e.shiftKey, bands, mark: bands ? -1 : overMark(p), far: false };
   try { canvas.setPointerCapture(e.pointerId); } catch (x) { /* the pointer is gone already */ }
 });
 canvas.addEventListener("pointermove", e => {
   if (!T || !geo) return;
-  const p = pos(e); hover = overScale(p) ? null : pointAt(p.x);
-  if (!drag) canvas.style.cursor = overScale(p) ? "ns-resize" : overMark(p) >= 0 ? "ew-resize" : "";
+  const p = pos(e), bands = overBands(p); hover = overScale(p) || bands ? null : pointAt(p.x); if (e.pointerType !== "touch") pointAtBands(bands && !drag?.far ? p.x : null);
+  if (!drag) canvas.style.cursor = overScale(p) ? "ns-resize" : bands ? NAMED.lit.length ? "pointer" : "default" : overMark(p) >= 0 ? "ew-resize" : "";
   else {
     if (Math.abs(p.x - drag.x) > 4) drag.far = true;
     if (drag.far && drag.mark >= 0) { const i = pointAt(clamp(p.x, geo.x, geo.x + geo.w)); cur = drag.mark; if (i != null) setMark(markAt(i)); }
@@ -303,13 +303,14 @@ canvas.addEventListener("pointerup", e => {
   const was = drag, p = pos(e); drag = null; canvas.style.cursor = "";
   if (sel) zoomTo(); else if (was.far) { if (was.mark < 0 && wish && live()) { clearTimeout(viewTimer); sendView(); } }
   else if (was.mark >= 0) { cur = was.mark; showMarks(); }
+  else if (was.bands) clickBands(p.x);
   else { const i = nearest(p); if (i != null && !onPlotClick(i, e.shiftKey)) setMark(markAt(i), e.shiftKey && marks.length > 0); }
   draw();
 });
 canvas.addEventListener("pointercancel", () => { drag = sel = null; draw(); });
-canvas.addEventListener("pointerleave", () => { hover = null; draw(); });
+canvas.addEventListener("pointerleave", () => { hover = null; pointAtBands(null); draw(); });
 canvas.addEventListener("wheel", e => {
-  e.preventDefault(); if (!T || !geo || !e.deltaY) return;
+  e.preventDefault(); if (!T || !geo || !e.deltaY) return; leaveBands();
   const p = pos(e), dy = clamp(e.deltaY * (e.deltaMode ? 33 : 1), -100, 100);
   if (overScale(p)) return stepSetting("ref", dy < 0 ? 1 : -1);
   if (isZero()) return stepSetting("sweep", dy < 0 ? -1 : 1);

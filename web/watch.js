@@ -92,16 +92,16 @@ const about = () => BW.data.watch?.ruler ? "" : "≈ ";
 const capital = s => s[0].toUpperCase() + s.slice(1);
 // a round number, not further away than half of `by`
 const even = (f, by) => { const p = 10 ** Math.floor(Math.log10(by)), s = [5, 2, 1].find(n => n * p <= by) * p; return Math.round(f / s) * s; };
-// What a place is. `at`: its frequency, or that of its channel, and `fine` the same without rounding. `label`: what the channel is called, or null. `usual`: what's mostly heard
+// What a place is. `at`: its frequency, or that of its channel, and `fine` the same without rounding. `sure`: it's known which channel that is. `label`: what the channel is called, or null. `usual`: what's mostly heard
 // there. `lo`, `hi`: from where to where it goes
 function describe(p) {
   const d = BW.data, plan = planNow(), raster = d.watch?.raster, middle = raster && p.channel != null ? raster[0] + p.channel * raster[1] : null, off = f => Math.abs(f - p.f);
   const u = (plan?.usual ?? []).map(([mhz, what]) => ({ f: mhz * 1e6, what })).filter(u => off(u.f) <= plan.reach).sort((a, b) => off(a.f) - off(b.f))[0], own = u && (middle == null || Math.abs(u.f - middle) > 1e3 && off(u.f) < off(middle));
   const on = middle != null && !own, wifi = plan?.id === "wifi" && p.width > 8e6 && p.width < 3e7 ? Math.round((p.f / 1e6 - 2407) / 5) : 0;   // `own`: it has a frequency of its own, between the channels
   // how exactly it's known. Above 300 MHz, the analyzer is off by 10 kHz here and there
-  const by = (d.stop - d.start) / LAST, sure = !!d.watch?.ruler, rough = Math.max(by / 2, !sure ? 4e-3 * (d.stop - d.start) : d.start > 3e8 ? 5e3 : 0), grid = sure && !raster && BANDS.find(b => b.step > 4 * by && p.f >= b.lo && p.f <= b.hi);
+  const by = (d.stop - d.start) / LAST, sure = !!d.watch?.ruler, rough = Math.max(by / 2, !sure ? 4e-3 * (d.stop - d.start) : d.start > 3e8 ? 5e3 : 0), used = usedAt(p.f), grid = sure && !raster && used?.step > 4 * by && used;
   const known = on ? middle : wifi > 0 && wifi < 14 ? (2407 + 5 * wifi) * 1e6 : own && off(u.f) < 2 * rough ? u.f : grid ? grid.base + Math.round((p.f - grid.base) / grid.step) * grid.step : null;
-  p.fine = known ?? p.f; p.at = known ?? even(p.f, 2 * rough);
+  p.sure = known != null; p.fine = known ?? p.f; p.at = known ?? even(p.f, 2 * rough);
   p.label = on ? plan?.channels?.find(c => Math.abs(c[1] * 1e6 - middle) < 1e3)?.[0] ?? null : wifi > 0 && wifi < 14 ? `${wifi}` : null;
   p.usual = !plan ? nameOf(p.f, p.width > 1.5e6) : on ? plan.usual?.find(u => Math.abs(u[0] * 1e6 - middle) < 1e3)?.[1] ?? "" : p.label == null && u?.what || "";
   const wide = on ? d.watch.width : p.label != null ? plan.width : p.width; p.lo = p.at - wide / 2; p.hi = p.at + wide / 2;
@@ -200,7 +200,7 @@ function renderBandStart() {
 function renderBandResults() {
   const live = !tape && watching(), box = htmlOf(`<div class="btns"><button id="bw-stop" class="primary">Stop the watch</button><button id="bw-back">← Band watch</button><button id="bw-start" title="From now on, with the settings it has now">Start a watch here</button><button id="bw-csv" title="All transmissions in this list, for a spreadsheet">Save as CSV</button></div>
     <h3 id="bw-name"></h3><p class="hint" id="bw-what"></p><div class="box warn" id="bw-lost"><b class="lbl">The analyzer shows something else now</b>The watch counts only what's in its own range.<div class="btns"><button id="bw-again">Back to the watch</button></div></div>
-    <p class="verdict" id="bw-verdict"></p><label class="check" id="bw-scanner" title="The analyzer sees the whole band several times a second, and an SDR program on this computer plays what it finds"><input type="checkbox" id="bw-scan">Scanner: my SDR goes to whoever transmits</label><div id="bw-list"><div class="chans" id="bw-places"></div><div class="axis"><span id="bw-from"></span><span id="bw-to"></span></div><button id="bw-all"></button></div>
+    <p class="verdict" id="bw-verdict"></p><label class="check" id="bw-scanner" title="The analyzer sees the whole band several times a second, and an SDR program on this computer plays what it finds"><input type="checkbox" id="bw-scan">Scanner: my SDR goes to whoever transmits</label><p class="hint" id="bw-near"></p><div id="bw-list"><div class="chans" id="bw-places"></div><div class="axis"><span id="bw-from"></span><span id="bw-to"></span></div><button id="bw-all"></button></div>
     <div id="bw-free"><b class="lbl2">Silent so far</b><p class="names" id="bw-silent"></p></div>
     <div id="bw-log"><div class="keyline"><b class="lbl2" id="bw-count"></b><div class="btns"><button id="bw-sdr" title="An SDR program on this computer plays or decodes it">▶ SDR</button><button id="bw-only">Show all</button></div></div><div id="bw-heard"></div><button id="bw-more">Show more</button></div>
     <div class="row" id="bw-set"><label for="bw-margin">Count</label><select id="bw-margin"><option value="8">weak signals too, some may be noise</option><option value="10">what's clear of the noise</option><option value="20">strong signals only</option></select></div>
@@ -209,7 +209,7 @@ function renderBandResults() {
   $("bw-stop").onclick = e => { e.target.disabled = true; stopBandWatch().catch(e => log(e.message, true)); }; $("bw-start").onclick = () => startBandWatch();
   $("bw-back").onclick = () => { BW.memory = false; if (tape) leavePast(); sourceChanged(); openBandWatch(); };
   $("bw-csv").onclick = saveHeard; $("bw-again").onclick = () => act("watch_again"); $("bw-only").onclick = () => choosePlace(null);
-  $("bw-sdr").onclick = () => { const p = picked(); if (p) sendSdr(p.fine, { off: offWatched(), wide: p.width > 1e6 }); }; $("bw-scan").onchange = e => setScan(e.target.checked);
+  $("bw-sdr").onclick = () => { const p = picked(); if (p) sendSdr(p.fine, { off: p.sure ? 0 : offWatched(), wide: p.width > 1e6 }); }; $("bw-scan").onchange = e => setScan(e.target.checked);
   $("bw-all").onclick = () => { BW.all = !BW.all; fillBandWatch(); }; $("bw-more").onclick = () => { BW.heard = Math.min(1000, BW.heard * 4); followActivity(); };
   $("bw-margin").onchange = () => { BW.margin = +$("bw-margin").value; followActivity(); };
   fillBandWatch();
@@ -229,7 +229,7 @@ function fillBandWatch() {
   if (!panelOpen("bw") || !$("bw-verdict") || !BW.source) return;
   const d = BW.data, w = d?.watch, live = !tape && watching(), over = finished(), plan = planNow();
   $("bw-lost").hidden = !live || !!past || !T || T.start === rec.watch.start && T.stop === rec.watch.stop;
-  for (const id of ["bw-csv", "bw-list", "bw-log"]) $(id).hidden = !d?.places.length; $("bw-free").hidden = $("bw-set").hidden = !d?.sweeps; $("bw-scanner").hidden = !live || !d?.sweeps || !!plan?.bursts; $("bw-scan").checked = SDR.scan;
+  for (const id of ["bw-csv", "bw-list", "bw-log"]) $(id).hidden = !d?.places.length; $("bw-free").hidden = $("bw-set").hidden = !d?.sweeps; $("bw-scanner").hidden = !live || !d?.sweeps || !!plan?.bursts; $("bw-scan").checked = SDR.scan; put($("bw-near"), live && d?.sweeps && SDR.scan ? scanNote() : "");
   put($("bw-name"), tape ? tapeTitle : live ? rec.watch.name : "In the waterfall's memory");
   if (!d?.sweeps) { put($("bw-what"), ""); put($("bw-note"), ""); return put($("bw-verdict"), BW.trouble ? sentence(BW.trouble) : tape && !d ? "Counting…" : over ? "Nothing was measured in this range." : "Waiting for the first sweeps…"); }
 
@@ -244,7 +244,7 @@ function fillBandWatch() {
   const n = Math.max(60, list[0]?.steps.length ?? 0), start = d.step0, end = start + n * d.step, sharp = n * d.step < 9e5, side = t => dayOf(start) === dayOf(end) ? hourMin(t, sharp) : dayAndTime(t);
   rowsIn($("bw-places"), BW.all ? list : list.filter((p, i) => i < FIRST || p === sel), makeChannel, (e, p) => {
     const [name, freq, more, share, map, level] = e.parts, [lit, dark] = pathOf(p.steps);
-    put(name, p.name || p.where); put(freq, [p.name && p.where, p.usual, live && sdrAt(p) && "▶ SDR"].filter(Boolean).join(" · ")); put(share, percent(p.busy)); put(level, fmtL(p.level, "dBm", 0));
+    put(name, p.name || p.where); put(freq, [p.name && p.where, p.usual, live && sdrAt(p) && `▶ SDR${SDR.to.sure ? "" : " ≈ " + fmtF(SDR.to.f)}`].filter(Boolean).join(" · ")); put(share, percent(p.busy)); put(level, fmtL(p.level, "dBm", 0));
     e.classList.toggle("on", p === sel); e.classList.toggle("now", isOn(p));
     map.setAttribute("viewBox", `0 0 ${n} 100`); map.children[0].setAttribute("d", dark); map.children[1].setAttribute("d", lit);
     more.hidden = p !== sel; if (p === sel) put(more, `Heard ${p.times === 1 ? "once" : p.times + " times"}, first ${timeOf(p.first)}, last ${timeOf(p.last)}.${p.width > 1e6 ? ` ${fmtF(+p.width.toPrecision(2))} wide.` : ""}`);

@@ -66,7 +66,7 @@ It's brand new. So far, it has run in one real analyzer, and not for hours at a 
 
 | You want to | EasyATE has |
 |---|---|
-| 📡 See what's on the air | **[Explore](docs/EXPLORE.md):** pick one of 16 bands, from AM radio to Wi-Fi. The analyzer sets itself up, and the page names what it finds |
+| 📡 See what's on the air | **[Explore](docs/EXPLORE.md):** click a band in the strip above the plot, from AM radio to 5G. The analyzer sets itself up, and the page says who's there and names what it finds |
 | 🎧 Hear it | **[Listen](docs/EXPLORE.md#listen):** one click, and the analyzer is a radio for FM, aircraft, weather radio and more |
 | 📻 Let your SDR decode it | **[SDR partner](docs/SDR.md):** click a signal, and OnAir, SDR++ or Gqrx tunes to it while the analyzer goes on sweeping. Or let your SDR jump to whoever transmits, as a scanner that watches the whole band at once |
 | 🔭 See everything at once, and what's new | **[Survey](docs/SURVEY.md):** the whole range in one picture, 250 times finer than a single sweep. Compare two of them to see what has changed |
@@ -238,6 +238,7 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 | Wheel | zoom. On the scale at the left: reference level |
 | Drag | move. With Shift: zoom into that range |
 | Click | set the marker. With Shift: add another one |
+| Click a band name above the plot | go to that band. Just point at it to read who's there |
 | Click in the waterfall | show that moment |
 
 </details>

@@ -6,11 +6,14 @@
 - **It finds the exact channel:** in a wide view, the analyzer's frequencies are a little off. So it zooms in for a few seconds and corrects the SDR
 - **Scanner:** during a [band watch](docs/BAND-WATCH.md), the SDR can go to whoever transmits. The analyzer watches all channels together, and doesn't step through them like an ordinary scanner
 - **Markers:** *To SDR* (or **Z**) tunes the SDR to the marker, and *From SDR* puts the marker where the SDR is
+- **The strip above the plot** now tells who's there when you point at it, and a click sets the analyzer to that band. Where many thin ones are side by side, you get a list to choose from. Arrows at both ends go to the next band. It knows 68 bands now, and has a color for each kind of use. More in the [guide](docs/EXPLORE.md#the-strip-above-the-plot)
+- Explore's list has all of these bands as well, and offers a band watch for the ones with voice radio
 - In Explore, a click with Shift only sets a marker
 
 Fixed:
 
 - Listening on the ham bands could miss a signal: the analyzer looked for it too close to where the wide view had shown it. Now it looks as far as the scale can be off, and it's done sooner with a steady signal
+- Explore gave the middle of a TV station or of another wide signal to the last kilohertz. Now it's a round number, because nobody can know it better than that
 
 ## 1.12.0
 

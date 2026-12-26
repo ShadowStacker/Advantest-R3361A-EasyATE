@@ -8,13 +8,12 @@ const SDR = { on: localStorage.getItem("easyate_ear") === "sdr", at: null, to: n
 const SDR_MODES = [["WFM", "FM radio stations"], ["FM", "Voice radio, weather radio"], ["AM", "Aircraft, AM radio, shortwave, CB"], ["USB", "Ham radio voice above 10 MHz"], ["LSB", "Ham radio voice below 10 MHz"]];
 const NONE = "No SDR program answers";   // what the server says
 // The channels around a frequency: the middle of one, and how far it is to the next. A TV station fills 6 MHz
-function channelsAt(f) { if (f >= 470e6 && f <= 608e6) return [473e6, 6e6]; const b = BANDS.find(b => b.step && f >= b.lo && f <= b.hi); return b && [b.base, b.step]; }
+function channelsAt(f) { if (f >= 470e6 && f <= 608e6) return [473e6, 6e6]; const b = usedAt(f); return b?.step && [b.base, b.step]; }
 // how far one turn of the dial goes
-const turnAt = f => channelsAt(f)?.[1] ?? BANDS.find(b => b.turn && f >= b.lo && f <= b.hi)?.turn ?? 25e3;
+const turnAt = f => channelsAt(f)?.[1] || placeAt(f, b => b.turn)?.turn || (/SB$/.test(soundAt(f)) ? 1e3 : 25e3);
 // How the sound is sent there. null if there's none to be had: then the program stays in the mode it's in, for example a decoder's
 function soundAt(f) {
-  const at = b => f >= b.lo && f <= b.hi, b = BANDS.find(b => b.mode && at(b)); if (b) return b.id === "fm" ? "WFM" : b.mode.toUpperCase();
-  return BANDS.some(at) ? null : f < 30e6 ? "AM" : "FM";
+  const b = usedAt(f); return b ? b.sdr ?? b.mode.toUpperCase() : placeAt(f) ? null : f < 30e6 ? "AM" : "FM";
 }
 
 // ---------- tuning it ----------
@@ -33,7 +32,7 @@ async function sendSdr(f, how = {}) {
   try {
     await tune(); localStorage.setItem("easyate_sdr", "1");
     if (!to.sure && !wide) {
-      const r = bursts ? { why: `In this view, it can be off by ${fmtF(+off.toPrecision(1))}. The band watch finds the exact channel.` } : await lookCloser(f, off, near);
+      const r = how.scan || bursts ? { why: `${how.scan ? "Here" : "In this view"}, it can be off by ${fmtF(+off.toPrecision(1))}.${how.scan ? "" : " The band watch finds the exact channel."}` } : await lookCloser(f, off, near);
       if (r.freq != null) {
         if (r.found) { to.f = snap(r.freq); to.sure = r.off <= near; await tune(); }
         const again = !to.sure && sdrCardOpen() && (how.tries ?? 0) < 3;
@@ -129,15 +128,25 @@ async function markerFromSdr() {
 }
 
 // ---------- the scanner ----------
-// how far off the frequencies of a band watch are, if it couldn't check them
-const offWatched = () => BW.data.watch?.ruler ? 0 : scaleError(BW.data.stop - BW.data.start);
+const offWatched = () => watchError(BW.data.stop - BW.data.start, BW.data.watch?.ruler);
+// Where a place is heard. If its channel isn't known, what's on the air now tells it better: a place can have a neighbor's signals in it too
+const heardAt = p => p.sure ? p.fine : BW.data.log.find(e => e.on && BW.data.places[e.place] === p)?.f ?? p.fine;
+// what to say if the watch is too wide to tell the channels apart
+function scanNote() {
+  const d = BW.data, by = !d.watch?.raster && channelsAt((d.start + d.stop) / 2)?.[1], off = offWatched(); if (!by || off <= by / 2) return "";
+  const most = by / 2 / watchError(1, true), digit = 10 ** Math.floor(Math.log10(most));
+  return `Channels are ${fmtF(by)} apart here, and this watch tells frequencies only to ${fmtF(+off.toPrecision(1))}. So the SDR can land one channel off. A watch of ${fmtF(Math.floor(most / digit) * digit)} or less gets the right one.`;
+}
 // The analyzer sees all of a band several times a second, and the SDR goes to whoever transmits. Something that's on the air most of the
 // time doesn't count, such as recorded weather. After a transmission it stays a little, because the answer often comes there.
-const STAYS = 3000, sdrAt = p => !!SDR.at?.program && !!SDR.to && Math.abs(SDR.to.from - p.fine) < (BW.data.watch?.raster ? 1 : (BW.data.stop - BW.data.start) / LAST);
+const STAYS = 3000, sdrAt = p => !!SDR.at?.program && !!SDR.to && Math.abs(SDR.to.from - heardAt(p)) < (p.sure ? 1 : offWatched());
 function scanSdr() {
   const d = BW.data, now = clockNow(); if (!SDR.scan || SDR.doing || !watching() || tape || !d) return;
-  const on = d.places.filter(p => isOn(p) && p.busy < .7).sort((a, b) => b.level - a.level); if (on.some(sdrAt)) SDR.heard = now;
-  if (on.length && now - SDR.heard > STAYS) { SDR.heard = now; sendSdr(on[0].fine, { off: offWatched(), scan: true }); }
+  const on = d.places.filter(p => isOn(p) && p.busy < .7).sort((a, b) => b.level - a.level), here = on.find(sdrAt); if (here) SDR.heard = now;
+  const go = p => sendSdr(heardAt(p), { off: p.sure ? 0 : offWatched(), scan: true });
+  // the longer it lasts, the better its frequency is known. Then it can turn out to be the next channel
+  if (here) { const by = !here.sure && channelsAt(SDR.to.f)?.[1]; if (by && Math.abs(heardAt(here) - SDR.to.f) > .65 * by) go(here); }
+  else if (on.length && now - SDR.heard > STAYS) { SDR.heard = now; go(on[0]); }
 }
 async function setScan(on) {
   SDR.scan = on; SDR.heard = 0; showSdr(); if (!on) return;

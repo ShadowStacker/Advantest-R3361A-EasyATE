@@ -134,7 +134,7 @@ fn now(link: &mut Link, program: Program) -> Res<Value> {
     Ok(json!({"program": program.name(), "freq": freq, "mode": mode}))
 }
 
-const HIDDEN: &str = "OnAir doesn't react. It only takes commands while its window is in view, so don't minimize it or cover it completely";
+const HIDDEN: &str = "OnAir doesn't react. It takes no commands while its window is minimized, so leave it open. It can be behind other windows";
 const LOCKED: &str = "OnAir doesn't let itself be tuned. Open Server, Data feeds, and take the tick off \u{201c}rigctl: let other computers connect\u{201d}";
 
 /// Which SDR program is running, and what it's tuned to.

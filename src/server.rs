@@ -32,7 +32,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 24] = [
+const PAGE: [(&str, &str, &str); 25] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -42,6 +42,7 @@ const PAGE: [(&str, &str, &str); 24] = [
     ("/terminal.js", "text/javascript", include_str!("../web/terminal.js")),
     ("/panelkeys.js", "text/javascript", include_str!("../web/panelkeys.js")),
     ("/panel.js", "text/javascript", include_str!("../web/panel.js")),
+    ("/bandplan.js", "text/javascript", include_str!("../web/bandplan.js")),
     ("/explore.js", "text/javascript", include_str!("../web/explore.js")),
     ("/sdr.js", "text/javascript", include_str!("../web/sdr.js")),
     ("/survey.js", "text/javascript", include_str!("../web/survey.js")),
@@ -1594,6 +1595,46 @@ mod tests {
         keys.sort_unstable();
         keys.dedup();
         assert!(all > 20 && keys.len() == all + 4, "{all} of {keys:?}");
+    }
+
+    /// The page's scripts share one scope: a name that two of them declare would keep one of the two from running.
+    #[test]
+    fn names_are_declared_once() {
+        let word = |s: &str| s.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect::<String>();
+        let mut seen = std::collections::HashMap::new();
+        for (file, _, text) in PAGE.iter().filter(|p| p.0.ends_with(".js")) {
+            for line in text.lines() {
+                let mut names = vec![];
+                if let Some(rest) = line.strip_prefix("async ").unwrap_or(line).strip_prefix("function ") {
+                    names.push(word(rest));
+                } else if let Some(rest) = ["const ", "let ", "class "].iter().find_map(|w| line.strip_prefix(w)) {
+                    // `const a = f(b, c), d = 2;` has two
+                    let (mut depth, mut quote, mut next) = (0, None, true);
+                    for (i, c) in rest.char_indices() {
+                        if next && c.is_alphanumeric() {
+                            names.push(word(&rest[i..]));
+                            next = false;
+                        }
+                        match (quote, c) {
+                            (Some(q), _) if c == q => quote = None,
+                            (Some(_), _) => {}
+                            (_, '"' | '\'' | '`') => quote = Some(c),
+                            (_, '(' | '[' | '{') => depth += 1,
+                            (_, ')' | ']' | '}') => depth -= 1,
+                            (_, ',') if depth == 0 => next = true,
+                            (_, ';') if depth == 0 => break,
+                            _ => {}
+                        }
+                    }
+                }
+                for name in names {
+                    if let Some(other) = seen.insert(name.clone(), *file) {
+                        panic!("{name} is in {other} and in {file}");
+                    }
+                }
+            }
+        }
+        assert!(seen.len() > 500, "{}", seen.len());
     }
 
     #[test]

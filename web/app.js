@@ -128,7 +128,7 @@ Object.assign(KEYS, { " ": () => wasThen() ? play() : toggleRun(), escape: () =>
 
 function help() {
   const more = [["Type a center frequency", "C"], ["Type a span", "S"], ["Type a reference level", "R"], ["Type an RBW", "B"], ["Move left, right", "← →"], ["Reference level", "↑ ↓"],
-    ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Larger or smaller text", "Ctrl + or −"],
+    ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Band names: who's there, go there", "Point, click"], ["Larger or smaller text", "Ctrl + or −"],
     ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"],
     ["Front panel: type a number", "0–9 . −"], ["Front panel: GHz, MHz, kHz, Hz", "G M K H"], ["Front panel: knob, step keys", "← →  ↑ ↓"], ["Front panel: a channel of RECALL or SAVE", "0–9  Enter"]];
   const keys = Object.values(MENUS).flatMap(inMenu).filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
@@ -173,7 +173,7 @@ function menuKey(e) {
   e.preventDefault();
 }
 function onKey(e) {
-  if (dropped) return menuKey(e);
+  if (dropped) return menuKey(e); if (NAMED.held && !["Tab", "Shift", "Enter", " "].includes(e.key)) { leaveBands(); if (e.key === "Escape") return; }
   const t = e.target, press = t.closest?.("button, a, summary, input[type=checkbox]") && (e.key === " " || e.key === "Enter");
   if (e.ctrlKey || e.altKey || e.metaKey || press || t.closest?.("input:not([type=checkbox]), select, textarea") || (t.ownerDocument ?? t).querySelector("dialog[open]")) return;
   if (frontKeyboard(e)) return e.preventDefault();
@@ -187,7 +187,7 @@ function listen(doc) {
   let mouse = false;
   doc.addEventListener("pointerdown", () => { mouse = true; }, true); doc.addEventListener("keydown", () => { mouse = false; }, true);
   doc.addEventListener("change", e => { if (mouse && e.target.matches("select, input[type=checkbox]")) e.target.blur(); });
-  doc.addEventListener("pointerdown", e => { if (dropped && !e.target.closest("#menu, #guardpop, #menus, #prot")) closeMenu(); });
+  doc.addEventListener("pointerdown", e => { if (dropped && !e.target.closest("#menu, #guardpop, #menus, #prot")) closeMenu(); if (NAMED.held && !e.target.closest("main")) leaveBands(); });
 }
 listen(document);
 document.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => b.closest("dialog").close());

@@ -4,7 +4,7 @@
 
 ## Explore
 
-Connect an antenna to INPUT, click the tab **Explore** at the top of the page (or press **E**) and pick a band. A piece of wire is enough for strong stations. AM and shortwave need a long one.
+Connect an antenna to INPUT, click the tab **Explore** at the top of the page (or press **E**) and pick a band: from the list, or in the [strip above the plot](#the-strip-above-the-plot). A piece of wire is enough for strong stations. AM and shortwave need a long one.
 
 - **Yellow** is the signal now. **Blue** keeps the highest level seen, so short transmissions leave a mark. The [waterfall](WATERFALL.md) (press **W**) shows when they were.
 - **Found so far** lists what stands at least 10 dB above the noise.
@@ -12,6 +12,22 @@ Connect an antenna to INPUT, click the tab **Explore** at the top of the page (o
 - Something much wider than a channel is marked "interference?". Chargers, LED lamps and solar inverters are common causes. The [noise finder](NOISE-FINDER.md) (press **I**) tells which one it is.
 - **Is it really there?** A strong station nearby can make the analyzer show signals that nobody sends. The [ghost test](GHOST-TEST.md) (press **G**) sorts them out.
 - Band names and channels follow the **US band plan**. Elsewhere, the frequencies are still right but some names won't be.
+
+### The strip above the plot
+
+![The range from 0 to 2.6 GHz. In the strip above the plot, the mouse is at a crowded place near 146 MHz, and a list shows the seven bands there, from Aircraft to Marine](images/bands.jpg)
+
+*This picture comes from a simulated analyzer with invented signals.*
+
+The strip shows who uses which frequencies: 68 bands, from AM radio to 5G.
+
+- **Rest the mouse on it** to read who's there. The plot lights up where that is.
+- **Click it,** and the analyzer goes there.
+- **Where many thin ones are side by side,** you get a list. Click, then choose one of them.
+- **The arrows** at both ends go to the next band on that side.
+- **The colors:** blue for broadcasts, green for two-way radio, orange for phones and data, gray for satellites and navigation.
+
+The strip is there in recordings, surveys and filter checks, too. In these, and while a band watch is running, a click only enlarges the picture. **View › Band names** switches the strip off.
 
 ### How exact are the frequencies?
 

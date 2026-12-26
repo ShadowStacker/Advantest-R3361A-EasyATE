@@ -31,7 +31,7 @@ Who's on the air, and when? The **band watch** (press **K**) looks at one band a
 - **Silent so far** names the channels that nobody used.
 - **Heard** lists the transmissions, the newest first. Click one to see it in the plot and in the waterfall. If you pick a channel first, these are only the ones on that channel.
 - **Save as CSV** puts them into a file for a spreadsheet.
-- **▶ SDR** tunes your [SDR program](SDR.md) to the channel that you've picked. With **Scanner**, it goes to whoever transmits, by itself.
+- **▶ SDR** tunes your [SDR program](SDR.md) to the channel that you've picked. With **[Scanner](SDR.md#the-scanner)**, it goes to whoever transmits, by itself.
 
 **What counts as a signal?** What's above the dashed line in the plot. That's normally 10 dB above the noise. With **Count**, further down in the panel, you can include weaker signals or only count the strong ones, also when the watch is over.
 

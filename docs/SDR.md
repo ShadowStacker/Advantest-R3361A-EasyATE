@@ -15,14 +15,14 @@ The analyzer sees a whole band at once and tells how strong everything is, but i
 
 | Program | Good for | Switch this on |
 |---|---|---|
-| [OnAir](https://github.com/adswill/OnAir-SDR) | Listening and decoding: Meshtastic, MeshCore, aircraft, weather sensors and much more | Open **Server › Data feeds** and tick **rigctl server**. Choose **General receiver** for sound, or a decoder. Then press **Start** there, because EasyATE can't do that |
+| [OnAir](https://github.com/adswill/OnAir-SDR) | Listening and decoding: Meshtastic, MeshCore, aircraft, weather sensors and much more | Open **Server › Data feeds** and tick **rigctl server**. Choose **General receiver** for sound, or a decoder. Then press **Start** there, because EasyATE can't do that. It starts by itself if you switch on **Settings › General › Start the receiver when OnAir SDR starts** |
 | [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) | Listening | Open **Rigctl Server** in the menu on the left. Leave **Tuning** ticked, and click **Start**. With **Listen on startup**, it's ready by itself next time |
 | [Gqrx](https://gqrx.dk/doc/remote-control) | Listening, mostly on Linux | Open **Tools** and click **Remote control**. It stays on |
 
 EasyATE finds the program by itself. **Measure › My SDR program…** says whether one answers.
 
 > [!IMPORTANT]
-> **Keep OnAir's window in view,** for example beside EasyATE. While it's minimized or completely covered, it takes no commands.
+> **Don't minimize OnAir's window.** While it is, it takes no commands. Behind other windows is fine.
 
 ## Click a signal
 
@@ -49,6 +49,8 @@ An ordinary scanner steps through its channels one by one, and misses what happe
 
 The SDR gets there a second or two after someone begins, and stays until it has been quiet for three seconds, because the answer often comes on the same channel. Channels that are in use for more than 70% of the time don't count: that's mostly recorded weather. If you tune to something else, the scanner stops.
 
+**Does it hit the right channel?** For walkie-talkies, CB and marine radio, yes. In the whole aircraft band or in a ham band, the watch is too wide to tell two neighboring channels apart. Then there's a ≈, and the SDR can be one channel off. The longer someone talks, the better the watch knows the frequency, and it corrects the SDR if necessary. For the exact channel every time, watch less at once: the page says how much. In the aircraft band that's 5 MHz, for example 118 to 123 MHz.
+
 It isn't there for LoRa, Wi-Fi and remote controls. Their signals are over before an SDR could get there.
 
 ## If it doesn't work
@@ -56,7 +58,10 @@ It isn't there for LoRa, Wi-Fi and remote controls. Their signals are over befor
 - **"No SDR program answers":** is the switch from the table above on? OnAir and SDR++ use the network port 4532, and Gqrx 7356. If you've changed that, change it back. Only one program can have port 4532 at a time.
 - **It stays at another frequency:** in SDR++, **Tuning** has to be ticked. Otherwise the signal may be beyond your SDR's range.
 - **It's silent:** is the program receiving at all? In OnAir, press **Start**. And does the SDR have an antenna?
+- **FM radio sounds sharp in OnAir?** In the Americas, set **Settings › Decoding › FM de-emphasis** to 75 µs. It begins with 50, as in Europe.
 - **It's weak there and strong here, or the other way round:** the two have different antennas. An SDR is also far more sensitive than the analyzer.
 - **SDR++ says it's busy:** it talks to one program at a time. Another one, such as a satellite tracker, may be connected.
+
+*Tried with OnAir 5.7 and a PlutoSDR next to a real R3361A. SDR++ and Gqrx have only been tried with stand-ins that answer like them. If you use one of them, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).*
 
 Other programs that work with Hamlib's `rigctl` commands may do as well. If there's a real transceiver behind it, EasyATE leaves that alone. **It only sends a frequency, a mode and "start receiving", never the command to transmit.**
