@@ -1,10 +1,11 @@
 # Changelog
 
-## 1.13.0 (not published yet)
+## 1.13.0
 
-- **Your SDR as a partner:** click a signal in Explore, and an SDR program on the same computer tunes to it, to play or decode it. The analyzer goes on sweeping meanwhile. It works with OnAir, SDR++ and Gqrx. A green line in the plot shows where the SDR is, also when you tune it by hand. More in the [guide](docs/SDR.md)
+- **Your SDR as a partner:** click a signal in Explore, and an SDR program on the same computer tunes to it, to play or decode it. The analyzer goes on sweeping meanwhile. It's made for OnAir, SDR++ and Gqrx, and has been tried with OnAir and a PlutoSDR so far. A green line in the plot shows where the SDR is, also when you tune it by hand. More in the [guide](docs/SDR.md)
 - **It finds the exact channel:** in a wide view, the analyzer's frequencies are a little off. So it zooms in for a few seconds and corrects the SDR
 - **Scanner:** during a [band watch](docs/BAND-WATCH.md), the SDR can go to whoever transmits. The analyzer watches all channels together, and doesn't step through them like an ordinary scanner
+- **LoRa packets:** pick a slot in the band watch and click **▶ SDR**, and OnAir decodes the Meshtastic packets there. [How to set it up](docs/SDR.md#read-the-lora-packets)
 - **Markers:** *To SDR* (or **Z**) tunes the SDR to the marker, and *From SDR* puts the marker where the SDR is
 - **The strip above the plot** now tells who's there when you point at it, and a click sets the analyzer to that band. Where many thin ones are side by side, you get a list to choose from. Arrows at both ends go to the next band. It knows 68 bands now, and has a color for each kind of use. More in the [guide](docs/EXPLORE.md#the-strip-above-the-plot)
 - Explore's list has all of these bands as well, and offers a band watch for the ones with voice radio

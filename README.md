@@ -27,7 +27,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.12.0:** the [filter check](docs/FILTER-CHECK.md) tells in plain words what a filter, a cable or an attenuator really does. Press <kbd>J</kbd>. See [all changes](CHANGELOG.md).
+> **New in 1.13.0:** click a signal, and [your SDR](docs/SDR.md) tunes to it, to play or decode it. And the [strip above the plot](docs/EXPLORE.md#the-strip-above-the-plot) now tells who's there, and takes you to any of 68 bands with a click. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 
@@ -97,6 +97,16 @@ And the basics, of course: all settings in two rows above the plot, zoom with th
 ![The FM band: the stations have their frequencies above them, a list at the side has a Listen button for each, and the waterfall below shows the last minute](docs/images/main.jpg)
 
 Yellow is now, blue is the highest level so far, and the waterfall shows the last minute. Click a station in the list to hear it.
+
+![The strip of band names above the plot. The mouse is at 146 MHz, and a list tells what's there: aircraft, satellites, military, 2 m ham, business and police, marine](docs/images/bands.jpg)
+
+What's at 146 MHz? Point at the strip above the plot, and it tells who's there. A click takes the analyzer to that band.
+
+### Click a signal, and your SDR plays it
+
+![The FM band again. Someone has clicked the station at 97.3 MHz, OnAir plays it, and a green line in the plot shows where the SDR is](docs/images/sdr.jpg)
+
+The analyzer sees the whole band, but it can't decode what's sent there. An SDR can, but it has to know where. So they make a good team: click a signal, and the SDR program on your computer tunes to it, while the analyzer goes on sweeping. As a scanner, the SDR even goes to whoever transmits, all by itself.
 
 ### Everything in one sharp picture
 
@@ -177,6 +187,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 - A **Prologix GPIB-USB** adapter.
 - A computer with **Windows 10/11 or Linux**, and a browser.
 - An antenna. A piece of wire does for a start, and the first three lessons don't need any.
+- If you like, an SDR with a program such as OnAir, SDR++ or Gqrx, to [play and decode](docs/SDR.md) what the analyzer finds.
 
 ![An antenna, a cable, or a radio with an attenuator goes to INPUT of the R3361A. GPIB connects the analyzer to the Prologix adapter, and USB the adapter to your computer. EasyATE runs there, in your browser](docs/images/setup.svg)
 
@@ -341,7 +352,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 
 ## You can help
 
-Do you have an analyzer from this family and a Prologix adapter? Then please [open an issue](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues) and say how it went, good or bad. Reports from **Windows** or a **Raspberry Pi** and from **other R3261 and R3361 models** help most. Ideas are welcome, too.
+Do you have an analyzer from this family and a Prologix adapter? Then please [open an issue](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues) and say how it went, good or bad. Reports from **Windows** or a **Raspberry Pi** and from **other R3261 and R3361 models** help most. Does the [SDR partner](docs/SDR.md) work with your **SDR++** or **Gqrx**? Only OnAir has been tried so far. Ideas are welcome, too.
 
 ## Build it yourself
 
