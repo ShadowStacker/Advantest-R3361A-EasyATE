@@ -34,7 +34,7 @@ The dial shows where the SDR is, and so does the green line in the plot. ◀ ▶
 
 - **In bands without sound,** such as LoRa or TV, EasyATE changes only the frequency. So a decoder keeps running.
 - **≈ means that the channel isn't sure yet.** In a wide view, the analyzer's frequencies are a little off. The SDR goes to the nearest channel at once. Then the analyzer zooms in for 3 to 6 seconds, finds the exact frequency, and the SDR moves there. If the signal stops before that, EasyATE says how far off it can be, and looks again when the signal is back.
-- **LoRa packets are too short for that.** The [band watch](BAND-WATCH.md) finds their channel: pick it in the list there, and click **▶ SDR**.
+- **LoRa packets are too short for that.** The band watch finds their channel, see [below](#read-the-lora-packets).
 
 **With markers:** *To SDR* tunes to the marker (or press **Z**). *From SDR* puts the marker where the SDR is, so you can measure what you hear.
 
@@ -53,12 +53,23 @@ The SDR gets there a second or two after someone begins, and stays until it has 
 
 It isn't there for LoRa, Wi-Fi and remote controls. Their signals are over before an SDR could get there.
 
+## Read the LoRa packets
+
+The analyzer shows which of the 104 LoRa slots are in use, but not what's in the packets. OnAir can decode them:
+
+1. In OnAir, choose **Meshtastic**, set **Band plan** to **US 915** and press **Start**.
+2. In EasyATE, start the [band watch](BAND-WATCH.md) for LoRa / Meshtastic (press **K**), and give it a few minutes.
+3. Pick a slot in the list, and click **▶ SDR**. OnAir goes there and keeps its decoder.
+
+A node hears far more than the analyzer does, and so does an SDR. So OnAir also gets packets that EasyATE can't see.
+
 ## If it doesn't work
 
 - **"No SDR program answers":** is the switch from the table above on? OnAir and SDR++ use the network port 4532, and Gqrx 7356. If you've changed that, change it back. Only one program can have port 4532 at a time.
 - **It stays at another frequency:** in SDR++, **Tuning** has to be ticked. Otherwise the signal may be beyond your SDR's range.
 - **It's silent:** is the program receiving at all? In OnAir, press **Start**. And does the SDR have an antenna?
-- **FM radio sounds sharp in OnAir?** In the Americas, set **Settings › Decoding › FM de-emphasis** to 75 µs. It begins with 50, as in Europe.
+- **OnAir's Meshtastic receiver gets nothing?** It begins with the European band plan. In the Americas, choose **US 915** under **Band plan** there.
+- **FM radio sounds sharp in OnAir?** In the Americas, set **de-emphasis** in its General receiver to 75 µs. It begins with 50, as in Europe.
 - **It's weak there and strong here, or the other way round:** the two have different antennas. An SDR is also far more sensitive than the analyzer.
 - **SDR++ says it's busy:** it talks to one program at a time. Another one, such as a satellite tracker, may be connected.
 
