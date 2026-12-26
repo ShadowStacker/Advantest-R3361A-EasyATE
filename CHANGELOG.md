@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.13.1 (not published yet)
+## 1.13.1
 
 Fixed:
 
