@@ -15,7 +15,7 @@ Connect an antenna to INPUT, click the tab **Explore** at the top of the page (o
 
 ### How exact are the frequencies?
 
-In Explore, the analyzer is good to about 1% of the span, and to 0.3% in the FM band, where it sweeps more slowly. That's enough to name FM channels, but not aircraft or ham channels. Those are marked **≈**. When you listen to one, EasyATE first zooms in and finds the exact channel.
+In Explore, the analyzer is good to about 1% of the span, and to 0.3% in the FM band, where it sweeps more slowly. That's enough to name FM channels, but not aircraft or ham channels. Those are marked **≈**. When you listen to one, or send your SDR there, EasyATE zooms in and finds the exact channel.
 
 Elsewhere, expect up to 2% with automatic sweep time. For an exact reading, zoom in or make the sweep slower. The [survey](SURVEY.md) and the [band watch](BAND-WATCH.md) check the frequencies with the analyzer's test signal and correct them.
 
@@ -30,6 +30,8 @@ The analyzer can turn AM and FM into sound at its **PHONE** jack. EasyATE parks 
 Good first picks: FM radio, then Weather radio, which is on air around the clock.
 
 The sound is mono, so stereo headphones may play on one side only. Single sideband (most HF ham voice) and digital signals won't be understandable.
+
+**Do you have an SDR?** Then a click can [tune your SDR program](SDR.md) instead. It has the better sound, can decode digital signals, and the analyzer goes on sweeping meanwhile.
 
 ### Through your computer's speakers
 

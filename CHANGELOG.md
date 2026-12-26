@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.13.0 (not published yet)
+
+- **Your SDR as a partner:** click a signal in Explore, and an SDR program on the same computer tunes to it, to play or decode it. The analyzer goes on sweeping meanwhile. It works with OnAir, SDR++ and Gqrx. A green line in the plot shows where the SDR is, also when you tune it by hand. More in the [guide](docs/SDR.md)
+- **It finds the exact channel:** in a wide view, the analyzer's frequencies are a little off. So it zooms in for a few seconds and corrects the SDR
+- **Scanner:** during a [band watch](docs/BAND-WATCH.md), the SDR can go to whoever transmits. The analyzer watches all channels together, and doesn't step through them like an ordinary scanner
+- **Markers:** *To SDR* (or **Z**) tunes the SDR to the marker, and *From SDR* puts the marker where the SDR is
+- In Explore, a click with Shift only sets a marker
+
+Fixed:
+
+- Listening on the ham bands could miss a signal: the analyzer looked for it too close to where the wide view had shown it. Now it looks as far as the scale can be off, and it's done sooner with a steady signal
+
 ## 1.12.0
 
 - **Filter check** (press **J**): what does this filter, cable or attenuator really do to a signal? Connect TG OUTPUT to INPUT and click. Put the part in between and click again. Half a minute later, EasyATE says in plain words what it is, what it lets through and what it holds back, all the way from 0.3 MHz to 2.6 GHz. It also tells what's easily missed: many simple filters let signals through again far above, and some cheap ones are duds. More in the [guide](docs/FILTER-CHECK.md)

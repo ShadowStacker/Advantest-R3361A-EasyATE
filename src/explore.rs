@@ -114,12 +114,12 @@ impl Explorer {
             self.view = Some(sa.settings()?);
             sa.set_unit("dBm")?;
         }
-        let f = match a["seek"].as_f64() {
-            Some(d) => find_center(sa, f, d.clamp(5e3, 1e6))?.map_or(f, |found| match (a["base"].as_f64(), a["step"].as_f64()) {
-                (Some(base), Some(step)) if step > 0.0 => base + ((found - base) / step).round() * step,
-                _ => found,
-            }),
-            None => f,
+        let f = match (a["seek"].as_f64(), a["base"].as_f64(), a["step"].as_f64()) {
+            (Some(d), Some(base), Some(step)) if step > 0.0 => {
+                sa.cmd("SOF")?;
+                zoom_in(sa, f, d.clamp(5e3, 1e6), step / 2.0)?.map_or(f, |(found, _)| base + ((found - base) / step).round() * step)
+            }
+            _ => f,
         };
         sa.set("center", Val::Num(f))?;
         sa.cmd("ZS")?;
@@ -161,6 +161,23 @@ impl Explorer {
         Ok(self.json())
     }
 
+    /// The frequency of the signal near `freq`, which can be `off` by that much, to within `near` (all in Hz). For that it
+    /// zooms in as far as it has to, and then puts the view back. `found` is false if there's no signal now. `off` tells how
+    /// far off the answer can still be: if the signal stops meanwhile, that's more than `near`.
+    pub fn exact(&mut self, sa: &mut R3361, a: &Value) -> Res<Value> {
+        let n = |k: &str| a[k].as_f64().filter(|v| *v > 0.0).ok_or(format!("missing {k}"));
+        let (f, off, near) = (n("freq")?, n("off")?, n("near")?);
+        if self.listening() {
+            return Err("stop listening first".into());
+        }
+        let view = sa.settings()?;
+        let found = zoom_in(sa, f, off.clamp(5e3, 1e6), near);
+        let back = sa.restore(&view);
+        let found = found?;
+        let (freq, left) = found.unwrap_or((f, off));
+        back.map(|()| json!({"freq": freq, "off": left, "found": found.is_some()}))
+    }
+
     /// Back to the settings from before the lesson.
     pub fn put_back(&mut self, sa: &mut R3361) -> Res<Value> {
         if let Some(s) = &self.before {
@@ -193,10 +210,25 @@ impl Explorer {
     }
 }
 
+/// Zoom in on the signal that's within `off` of `f`, until its frequency is known to within `near`. The answer is where it is
+/// and how far off that can be, if there's a signal.
+fn zoom_in(sa: &mut R3361, mut f: f64, mut off: f64, near: f64) -> Res<Option<(f64, f64)>> {
+    let mut found = None;
+    while let Some(at) = find_center(sa, f, off)? {
+        // a fast sweep can be off by up to 1.7% of what it shows
+        let left = 0.017 * 4.0 * off;
+        (f, found) = (at, Some((at, left)));
+        if left <= near || off <= 5e3 {
+            break;
+        }
+        off = left.max(5e3);
+    }
+    Ok(found)
+}
+
 /// Zoom in on `f` and return the middle of the strongest signal within `d` of it, if there is one now.
 fn find_center(sa: &mut R3361, f: f64, d: f64) -> Res<Option<f64>> {
     let span = 4.0 * d;
-    sa.cmd("SOF")?;
     sa.linear()?;
     sa.set("center", Val::Num(f))?;
     sa.set("span", Val::Num(span))?;
@@ -206,16 +238,21 @@ fn find_center(sa: &mut R3361, f: f64, d: f64) -> Res<Option<f64>> {
     sa.set("sweep", Val::Auto)?;
     sa.set_detector("posi")?;
     let mut hold = vec![f64::NEG_INFINITY; crate::r3361::POINTS];
-    let mut freqs = vec![];
+    let mut last = None;
+    // speech moves a signal to and fro, so it takes a few sweeps to find its middle. A steady one stays where it is
     for _ in 0..4 {
         if !sa.single_sweep()? {
             return Err("the sweep did not finish".into());
         }
-        let (fr, l) = sa.trace_levels("A")?;
+        let (freqs, l) = sa.trace_levels("A")?;
         hold.iter_mut().zip(l).for_each(|(h, v)| *h = h.max(v));
-        freqs = fr;
+        let now = middle(&freqs, &hold, f, d);
+        if now.zip(last).is_some_and(|(a, b): (f64, f64)| (a - b).abs() < span / 500.0) {
+            return Ok(now);
+        }
+        last = now;
     }
-    Ok(middle(&freqs, &hold, f, d))
+    Ok(last)
 }
 
 fn middle(freqs: &[f64], levels: &[f64], f: f64, d: f64) -> Option<f64> {
@@ -380,6 +417,78 @@ mod tests {
         assert_eq!(middle(&freqs, &l, 122.2e6, 60e3), None);
         l[690..].fill(-30.0); // cut off by the edge of the screen
         assert_eq!(middle(&freqs, &l, 122.7e6, 50e3), Some(122.695e6));
+    }
+
+    /// One signal, 12 kHz wide, that's there for so many sweeps. As on the real one, frequencies in a fast sweep are too high,
+    /// by 1.7% of the span.
+    struct Air {
+        signal: f64,
+        lasts: usize,
+        now: std::collections::HashMap<String, f64>,
+        sent: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Bus for Air {
+        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
+        fn local(&mut self) -> Res<()> { Ok(()) }
+        fn name(&self) -> String { "air".into() }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(Some(status::SWEEP_DONE)) }
+        fn write(&mut self, c: &str) -> Res<()> {
+            lock(&self.sent).push(c.into());
+            let unit = [("GZ", 1e9), ("MZ", 1e6), ("KZ", 1e3), ("HZ", 1.0)].into_iter().find(|u| c.ends_with(u.0));
+            if let (Some((u, by)), Some(name)) = (unit, c.get(..2)) {
+                self.now.insert(name.into(), c[2..].trim_end_matches(u).parse::<f64>().unwrap() * by);
+            }
+            Ok(())
+        }
+        fn query(&mut self, q: &str) -> Res<String> {
+            let (center, span) = (self.now["CF"], self.now["SP"]);
+            Ok(match q {
+                "FA?" => center - span / 2.0,
+                "FB?" => center + span / 2.0,
+                "SW?" => 0.05,
+                _ => q.strip_suffix('?').and_then(|n| self.now.get(n)).copied().unwrap_or(0.0),
+            }.to_string())
+        }
+        fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> {
+            let (center, span, rbw, on) = (self.now["CF"], self.now["SP"], self.now["RB"], self.lasts > 0);
+            self.lasts = self.lasts.saturating_sub(1);
+            Ok((0..POINTS).flat_map(|i| {
+                let f = center + span * (i as f64 / (POINTS - 1) as f64 - 0.5 - 0.017);
+                let away = ((f - self.signal).abs() - 6e3).max(0.0) / rbw;
+                if on { (50.0 + (200.0 - 60.0 * away * away).max(0.0)) as u16 } else { 50 }
+            }.to_be_bytes()).collect())
+        }
+    }
+
+    /// The view of the aircraft band, with that on the air.
+    fn aircraft(signal: f64, lasts: usize) -> (R3361, Arc<Mutex<Vec<String>>>) {
+        let (sent, now) = (Arc::default(), [("CF", 127.5e6), ("SP", 19e6), ("RB", 30e3)].map(|(k, v)| (k.to_string(), v)).into());
+        (R3361::new(Box::new(Air { signal, lasts, now, sent: Arc::clone(&sent) }), 8).unwrap(), sent)
+    }
+
+    #[test]
+    fn the_exact_frequency_and_the_view_from_before() {
+        // aircraft, 25 kHz apart: the view of the band is off by up to 95 kHz. And a marker in a view of 100 MHz
+        for (seen, signal, off, near) in [(125.42e6, 125.35e6, 95e3, 12.5e3), (125.9e6, 125.35e6, 1e6, 5e3), (125.3493e6, 125.35e6, 5e3, 5e3)] {
+            let (mut sa, sent) = aircraft(signal, 99);
+            let r = Explorer::default().exact(&mut sa, &json!({"freq": seen, "off": off, "near": near})).unwrap();
+            assert_eq!(r["found"], true, "{seen}");
+            assert!((r["freq"].as_f64().unwrap() - signal).abs() < near && r["off"].as_f64().unwrap() <= near, "{r} for {signal}");
+            assert_eq!(["CF?", "SP?", "RB?"].map(|q| sa.num(q).unwrap()), [127.5e6, 19e6, 30e3]);
+            assert!(!lock(&sent).iter().any(|c| c.starts_with("SM") || c == "SON" || c.starts_with("AT") && c != "AT0DB"), "{:?}", lock(&sent));
+        }
+        // it stops when it has zoomed in once: closer than before, but not close enough
+        let mut e = Explorer::default();
+        let (mut sa, _) = aircraft(125.35e6, 2);
+        let r = e.exact(&mut sa, &json!({"freq": 125.9e6, "off": 1e6, "near": 5e3})).unwrap();
+        assert_eq!((&r["found"], &r["off"]), (&json!(true), &json!(68e3)));
+        assert!((r["freq"].as_f64().unwrap() - 125.35e6).abs() <= 68e3, "{r}");
+        // it's gone from the start: the frequency stays, and so does the view
+        let (mut sa, _) = aircraft(125.35e6, 0);
+        assert_eq!(e.exact(&mut sa, &json!({"freq": 125.42e6, "off": 95e3, "near": 12.5e3})).unwrap(), json!({"freq": 125.42e6, "off": 95e3, "found": false}));
+        assert_eq!(sa.num("SP?").unwrap(), 19e6);
+        assert!(e.exact(&mut sa, &json!({"freq": 125.42e6})).is_err());
     }
 
     #[test]

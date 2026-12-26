@@ -15,6 +15,7 @@ use crate::prologix::Res;
 use crate::r3361::{max_hz, settle_time, Look, Val, R3361};
 use crate::saved::{Saved, Setup};
 use crate::screenshot::{self, Picture};
+use crate::sdr;
 use crate::survey::{Plan, Survey};
 use crate::watch::Watch;
 use crate::{ghosts, mains, noise};
@@ -31,7 +32,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 23] = [
+const PAGE: [(&str, &str, &str); 24] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
@@ -42,6 +43,7 @@ const PAGE: [(&str, &str, &str); 23] = [
     ("/panelkeys.js", "text/javascript", include_str!("../web/panelkeys.js")),
     ("/panel.js", "text/javascript", include_str!("../web/panel.js")),
     ("/explore.js", "text/javascript", include_str!("../web/explore.js")),
+    ("/sdr.js", "text/javascript", include_str!("../web/sdr.js")),
     ("/survey.js", "text/javascript", include_str!("../web/survey.js")),
     ("/checks.js", "text/javascript", include_str!("../web/checks.js")),
     ("/noise.js", "text/javascript", include_str!("../web/noise.js")),
@@ -301,6 +303,8 @@ impl App {
             // the analyzer's screen is, and what they found
             "/api/check" => json_reply((self.check.json(), 200)),
             "/api/filters" => json_reply((lock(&self.bench).json(), 200)),
+            // which SDR program is running on this computer, and what it's tuned to
+            "/api/sdr" => json_reply((sdr::look(&sdr::PORTS), 200)),
             "/screenshot.svg" => {
                 let (lines, sent) = &*lock(&self.screenshot);
                 Response::from_data(Picture::read(*lines, sent).svg(arg("look") == Some("paper")))
@@ -521,6 +525,7 @@ impl App {
             "/api/check" => return files(self.checks(data)),
             "/api/filters" => return files(self.filters(data)),
             "/api/backup" => return files(self.back_up(data)),
+            "/api/sdr" => return files(sdr::tune(&sdr::PORTS, data["freq"].as_f64().unwrap_or(0.0), data["mode"].as_str())),
             "/api/health" => return files(text(data, "name").and_then(|name| match text(data, "do")? {
                 "note" => self.health.note(name, text(data, "text")?),
                 "delete" => self.health.delete(name),
@@ -697,6 +702,7 @@ impl App {
                     _ => e.put_back(sa),
                 };
             }
+            "exact" => return lock(&self.explorer).exact(sa, arg),
             // someone has used the analyzer's own keys
             "watch_again" => {
                 let setup = lock(&self.watching).clone().filter(|_| lock(&self.history).watch().is_some()).ok_or("no band watch is running")?;
@@ -1580,6 +1586,14 @@ mod tests {
             assert_eq!(app.get(p.0, "").status_code(), 200);
         }
         assert_eq!(app.get("/nope.js", "").status_code(), 404);
+        // in the menus, everything has a key of its own, and none is one of those for the fields above the plot
+        let mut keys: Vec<&str> = PAGE.iter().filter(|p| p.0.ends_with(".js")).flat_map(|p| p.2.split("[\"").skip(1))
+            .filter_map(|entry| entry.split_once("\", \"")?.1.split_once("\", ")).map(|(key, _)| key).filter(|key| key.chars().count() == 1).collect();
+        let all = keys.len();
+        keys.extend(["C", "S", "R", "B"]);
+        keys.sort_unstable();
+        keys.dedup();
+        assert!(all > 20 && keys.len() == all + 4, "{all} of {keys:?}");
     }
 
     #[test]

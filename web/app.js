@@ -88,6 +88,7 @@ const MENUS = {
   Measure: [
     ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "Y", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "K", () => togglePanel("bw"), () => panelOpen("bw")], ["Ghost test", "G", () => ghostTest()], ["Noise finder", "I", () => togglePanel("nf"), () => panelOpen("nf")], ["Filter check", "J", () => togglePanel("fc"), () => panelOpen("fc")], ["Connect a transmitter…", "", transmitter], 0,
     ["Highest peak", "P", inPlot(peak)], ["Next peak", "N", inPlot(nextPeak)], ["Marker to center", "M", markerToCenter], ["Clear markers", "Delete", clearMarks], 0,
+    ["Tune my SDR to the marker", "Z", inPlot(markerToSdr)], ["Marker to where my SDR is", "", inPlot(markerFromSdr)], ["My SDR program…", "", openSdr], 0,
     ["Max hold", "H", inPlot(() => setHold(!holdOn), () => holdOn), () => holdOn], ["Average", "A", inPlot(() => setAvg(!avgOn), () => avgOn), () => avgOn], ["Start both over", "X", startOver], 0,
     ["Store reference", "", inPlot(storeRef)], ["Show relative to it", "", inPlot(() => refTrace && setRel(!relOn), () => relOn), () => relOn],
   ],
@@ -112,7 +113,7 @@ const MENUS = {
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: filter check", "", () => visit("docs/FILTER-CHECK.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: screenshots", "", () => visit("docs/SCREENSHOT.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: your SDR as a partner", "", () => visit("docs/SDR.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: filter check", "", () => visit("docs/FILTER-CHECK.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: screenshots", "", () => visit("docs/SCREENSHOT.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };

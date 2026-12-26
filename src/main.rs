@@ -17,6 +17,7 @@ mod r3361;
 mod ruler;
 mod saved;
 mod screenshot;
+mod sdr;
 mod server;
 mod store;
 mod survey;

@@ -24,13 +24,13 @@ const BANDS = [
     see: "Peaks near 462.6 and 467.6 MHz. Have your own walkie-talkie? Transmit from across the room and watch." },
   { id: "tv", name: "TV stations", lo: 470e6, hi: 608e6, rbw: 100e3, about: "Digital TV. Each station fills 6 MHz.",
     see: "Flat blocks 6 MHz wide, with a small spike (the pilot) at their left edge. Digital: nothing to listen to." },
-  { id: "cell", name: "Cell towers", lo: 600e6, hi: 900e6, rbw: 300e3, about: "4G and 5G downlinks. Often the strongest signals in town.",
+  { id: "cell", name: "Cell towers", lo: 600e6, hi: 900e6, rbw: 300e3, turn: 5e6, about: "4G and 5G downlinks. Often the strongest signals in town.",
     see: "Flat-topped blocks 5–20 MHz wide, for example at 617–652, 728–768 and 869–894 MHz." },
-  { id: "ism", name: "LoRa / Meshtastic", lo: 902e6, hi: 928e6, rbw: 100e3, about: "Mesh nodes, smart meters and other gadgets share this band.",
+  { id: "ism", name: "LoRa / Meshtastic", lo: 902e6, hi: 928e6, rbw: 100e3, turn: 250e3, about: "Mesh nodes, smart meters and other gadgets share this band.",
     see: "Bursts at changing frequencies. The waterfall (W) shows them one by one: give it a few minutes. Meshtastic's US default sits at 906.875 MHz, 250 kHz wide." },
   { id: "adsb", name: "Aircraft beacons", lo: 1085e6, hi: 1095e6, rbw: 1e6, about: "Planes report their position on 1090 MHz.",
     see: "A hump at 1090 MHz that builds up slowly from very short pulses." },
-  { id: "wifi", name: "Wi-Fi / Bluetooth", lo: 2400e6, hi: 2500e6, rbw: 300e3, about: "Wi-Fi, Bluetooth, and your microwave oven.",
+  { id: "wifi", name: "Wi-Fi / Bluetooth", lo: 2400e6, hi: 2500e6, rbw: 300e3, turn: 5e6, about: "Wi-Fi, Bluetooth, and your microwave oven.",
     see: "Humps 20 MHz wide near 2412, 2437 and 2462 MHz. In the waterfall (W), Bluetooth is a scatter of dots. Run the microwave and look again." },
 ];
 const ALLOC = [
@@ -72,10 +72,19 @@ function nameOf(f, wide) {
   const a = ALLOC.find(a => m >= a[0] && m <= a[1]); return a ? a[2] : "";
 }
 
-// The same for something read off the plot, where the analyzer's frequency scale is off by up to 0.8% of the span
-// (measured; always too high in wide views). Two bands if it could be either, nothing if it's anyone's guess.
+// How far off a frequency read from the plot can be: the analyzer's scale is off by up to 0.8% of the span (measured), and more in
+// narrow views. A survey and a band watch correct theirs.
+const scaleError = span => (span < 15e6 ? .02 : .008) * span;
+const errorAt = f => past?.filter ? f / 2e3 : picture() && !past.pair ? 2e4 : !past && watching() ? 1e4 : scaleError(T.stop - T.start);
+// The same for what's found in this band's view. In bands with a slower sweep, the scale is three times better
+const offHere = () => scaleError(T.stop > T.start ? T.stop - T.start : band.hi - band.lo) / (band.sweep ? 3 : 1);
+// The frequencies that zooming in has found, by the view and by what's read off it there
+const EXACT = {}, viewNow = () => `${T.start} ${T.stop} `, exactAt = f => T && EXACT[viewNow() + f];
+// is that too much to tell the band's channels apart?
+const rough = () => !!band?.step && offHere() > band.step / 2;
+// Which band something read off the plot belongs to. Two if it could be either, nothing if it's anyone's guess. In wide views, frequencies are always too high.
 function namesNear(f) {
-  const span = T.stop - T.start, sharp = picture() && !past.pair, off = past?.filter ? f / 2e3 : sharp ? 2e4 : (span < 15e6 ? .02 : .008) * span, hi = span > 1e8 && !sharp ? f : f + off;
+  const span = T.stop - T.start, sharp = picture() && !past.pair, off = errorAt(f), hi = span > 1e8 && !sharp ? f : f + off;
   if (off < 4e3) return nameOf(f);
   const names = [...new Set(ALLOC.filter(a => a[1] * 1e6 >= f - off && a[0] * 1e6 <= hi).map(a => a[2]))];
   return names.length > 2 ? "" : names.join(" or ");
@@ -96,16 +105,17 @@ function renderBands() {
 async function openBand(b) {
   const r = await goView(b.full ? { full: true, sweep: b.sweep } : { start: b.lo, stop: b.hi, rbw: b.rbw, sweep: b.sweep });
   if (!r) return;
-  band = b; found = []; setHold(true); renderBand();
+  band = b; found = []; setHold(true); renderBand(); if (SDR.on) readSdr();
 }
 function renderBand() {
   const on = S.explore?.listening;
   $("excard").innerHTML = `<div class="btns"><button id="ex-back">← All bands</button><button id="ex-again" title="Forget the blue trace and start collecting again">Start over</button><button id="ex-watch" title="For minutes or a whole night: what's on the air, and how busy each channel is" ${WATCHES.some(w => w.id === band.id) ? "" : "hidden"}>Watch this band</button></div>
     <h3 style="margin-top:10px">${band.name}</h3>
     <div class="box see"><b class="lbl">What you'll see</b>${band.see}</div>
+    ${band.full ? "" : `<div class="ear"><span>A click</span><button data-ear="" class="${SDR.on ? "" : "on"}">${band.mode ? "plays it on PHONE" : "sets a marker"}</button><button data-ear="sdr" class="${SDR.on ? "on" : ""}" title="An SDR program on this computer plays or decodes it, and the analyzer goes on sweeping">tunes my SDR</button></div>`}
     <div id="ex-listen"></div>
     <b class="lbl2">Found so far</b><div id="ex-found"></div>
-    <p class="hint">The blue trace keeps the highest level seen, so short transmissions leave a mark. ${band.mode ? "To hear something that isn't listed, click it on the plot." + (rough(band) ? " ≈ means the exact channel is found when you listen." : "") : "Click the plot to read any point."}</p>`;
+    <p class="hint">The blue trace keeps the highest level seen, so short transmissions leave a mark. ${SDR.on && !band.full ? "To tune to something that isn't listed, click it in the plot. With Shift, a click only sets a marker." : band.mode ? "To hear something that isn't listed, click it on the plot." : "Click the plot to read any point."}${rough() && (SDR.on || band.mode) ? " ≈ means the exact channel is found when you click." : ""}</p>`;
   $("ex-back").onclick = async () => { await stopListen(); band = null; setHold(false); renderBands(); };
   $("ex-again").onclick = async () => { await stopListen(); resetHold(); found = []; renderFound(); };
   $("ex-watch").onclick = () => { const w = WATCHES.find(w => w.id === band.id); band = null; setHold(false); startBandWatch(w); };
@@ -116,11 +126,10 @@ $("excard").addEventListener("click", e => {
   if (b) openBand(BANDS.find(x => x.id === b.dataset.band));
   if (s) pickSignal(+s.dataset.f);
 });
-// the band view is only good to about 0.4% of its span: is that enough to tell this band's channels apart?
-const rough = b => !!b?.step && (b.hi - b.lo) * 0.004 > b.step / 2;
 function modeFor(f) { const b = BANDS.find(b => b.mode && f >= b.lo && f <= b.hi); return b ? { mode: b.mode, rbw: b.lrbw, step: b.step } : { mode: f < 30e6 ? "am" : "fm", rbw: 30e3, step: 25e3 }; }
 function listenable(f) { return BANDS.some(b => b.mode && f >= b.lo && f <= b.hi); }
 function pickSignal(f) {
+  const s = SDR.on && !band.full && found.find(s => s.f === f); if (s) return sendFound(s);
   if (listenable(f)) return listenTo(f);
   if (!T || T.stop <= T.start) return;
   setMark({ f });
@@ -130,7 +139,8 @@ const odd = s => !!band?.step && s.width > Math.max(8 * band.step, 6 * (band.hi 
 function renderFound() {
   const box = $("ex-found"); if (!box || !band || box.matches(":active")) return;   // not under a finger that's clicking
   if (!found.length) { box.innerHTML = `<p class="hint">Nothing clear of the noise yet. Give it a moment, or try a longer antenna.</p>`; return; }
-  box.innerHTML = found.map(s => `<button class="sig ${tuned && Math.abs(tuned.from - s.f) < 1 ? "on" : ""}" data-f="${s.f}"><b>${rough(band) ? "≈ " : ""}${fmtF(s.f)}</b><span>${odd(s) ? fmtF(+s.width.toPrecision(2)) + " wide: interference?" : (s.wide && !band.full ? fmtF(+s.width.toPrecision(2)) + " wide · " : "") + (band.full ? namesNear(s.f) : nameOf(s.f, s.wide))}</span><i>${fmtL(s.level, "dBm", 0)}</i>${listenable(s.f) && !s.wide ? "<em>▶ Listen</em>" : "<em></em>"}</button>`).join("");
+  const now = SDR.on ? SDR.to : tuned;
+  box.innerHTML = found.map(s => `<button class="sig ${now && Math.abs(now.from - s.f) < 1 ? "on" : ""}" data-f="${s.f}"><b>${rough() && !exactAt(s.f) ? "≈ " : ""}${fmtF(exactAt(s.f) ?? s.f)}</b><span>${odd(s) ? fmtF(+s.width.toPrecision(2)) + " wide: interference?" : (s.wide && !band.full ? fmtF(+s.width.toPrecision(2)) + " wide · " : "") + (band.full ? namesNear(s.f) : nameOf(exactAt(s.f) ?? s.f, s.wide))}</span><i>${fmtL(s.level, "dBm", 0)}</i><em>${SDR.on && !band.full ? "▶ SDR" : listenable(s.f) && !s.wide ? "▶ Listen" : ""}</em></button>`).join("");
 }
 setInterval(() => {
   if (past || !panelOpen("ex") || !band || !hold || !T || T.stop <= T.start || S.explore?.listening) return;
@@ -144,7 +154,7 @@ async function listenTo(f, exact) {
   if (tuning) return; tuning = true;
   const m = modeFor(f), was = tuned;
   tuned = { f, mode: (tuned && Math.abs(tuned.f - f) < 1e6 ? tuned.mode : m.mode), rbw: m.rbw, step: m.step };
-  const seek = !exact && rough(band) ? { seek: (band.hi - band.lo) * 0.005, step: band.step, base: band.base } : {};
+  const seek = !exact && rough() ? { seek: offHere(), step: band.step, base: band.base } : {};
   const r = await setup("listen", { freq: f, mode: tuned.mode, rbw: tuned.rbw, volume, ...seek });
   tuning = false;
   if (!r) tuned = was; else { tuned.from = f; tuned.f = r.freq; }
@@ -155,7 +165,7 @@ async function stopListen() {
   pcStop(); await setup("listen_stop"); tuned = null; renderListen(); renderFound();
 }
 function renderListen() {
-  const box = $("ex-listen"); if (!box) return;
+  const box = $("ex-listen"); if (!box) return; if (SDR.on && !band.full) { box.innerHTML = sdrCard(); return; }
   if (!tuned) { box.innerHTML = ""; return; }
   const name = nameOf(tuned.f);
   box.innerHTML = `<div class="radio"><div class="hint">Listening on the analyzer's PHONE jack</div>
@@ -208,15 +218,16 @@ $("excard").addEventListener("click", async e => {
   const list = found.filter(s => !s.wide && listenable(s.f)); if (!list.length) return;
   listenTo(r === "next" ? (list.find(s => s.f > tuned.from + 1) || list[0]).f : ([...list].reverse().find(s => s.f < tuned.from - 1) || list[list.length - 1]).f);
 });
-onPlotClick = i => {
-  if (!panelOpen("ex") || !band?.mode || isZero()) return false;
+onPlotClick = (i, more) => {
+  const sdr = SDR.on && !band?.full; if (more || !panelOpen("ex") || !band || !sdr && !band.mode || isZero()) return false;
   // clicking near a found signal means that signal
   const near = found.find(s => Math.abs(s.f - freqAt(i)) < Math.max(s.width, (T.stop - T.start) / 100));
-  listenTo(near ? near.f : band.base + Math.round((freqAt(i) - band.base) / band.step) * band.step);
+  const f = near ? near.f : band.step ? band.base + Math.round((freqAt(i) - band.base) / band.step) * band.step : exactly(i);
+  if (sdr) sendFound(near ?? { f }); else listenTo(f);
   return true;
 };
 function afterTrace() {
-  showTime(); showWatch();
+  showTime(); showWatch(); lookAgain();
   const m = $("ex-lvl"); if (!m || !tuned || T.stop > T.start) return;
   const avg = T.levels.reduce((a, b) => a + b, 0) / T.levels.length;
   m.style.width = Math.max(0, Math.min(100, (avg + 90) / 70 * 100)) + "%";
@@ -238,7 +249,7 @@ function drawNames(c, g, R, xf, Y) {
   c.textBaseline = "bottom"; const boxes = [];
   for (const s of [...peaks].sort((a, b) => b.level - a.level)) {
     if (s.f < R.start || s.f > R.stop) continue;
-    const t = s.text ?? String(+(s.f / 1e6).toFixed(3)), w = c.measureText(t).width / 2 + 3, x = clamp(xf(s.f), g.x + w, g.x + g.w - w); let y = clamp(Y(s.level) - 4, g.y + 14, g.y + g.h);
+    const t = s.text ?? String(+((exactAt(s.f) ?? s.f) / 1e6).toFixed(3)), w = c.measureText(t).width / 2 + 3, x = clamp(xf(s.f), g.x + w, g.x + g.w - w); let y = clamp(Y(s.level) - 4, g.y + 14, g.y + g.h);
     for (const [at, tip] of tips) if (Math.abs(at - x) < w + 5 && y > tip - 23 && y - 12 < tip) y = Math.max(tip - 23, g.y + 14);   // over the marker's number
     if (boxes.some(b => Math.abs(b[0] - x) < b[1] + w && Math.abs(b[2] - y) < 13)) continue;
     boxes.push([x, w, y]); c.fillStyle = s.color ?? INK; c.fillText(t, x, y);

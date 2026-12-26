@@ -99,6 +99,9 @@
       <button id="mk2cf" title="Move the marker's frequency to the center (M)">To center</button>
       <button id="clrmk" title="Remove all markers (Delete)">Clear</button>
       <span class="sep"></span>
+      <button id="mk2sdr" hidden title="Tune your SDR program to the marker (Z)">To SDR</button>
+      <button id="sdr2mk" hidden title="Put the marker where your SDR program is tuned">From SDR</button>
+      <span class="sep" id="sdrsep" hidden></span>
       <button id="ghostbtn" title="Are these signals real? Overload can make the analyzer show some that nobody sends (G)">Ghost test</button>
       <span class="gap"></span>
       <span id="stats"></span>
@@ -214,6 +217,22 @@
   <div class="navrow"><span></span><button data-dismiss>Close</button></div>
 </dialog>
 
+<dialog id="sdrdlg">
+  <h2>Your SDR as a partner</h2>
+  <p>Click a signal in EasyATE, and an SDR program on this computer tunes to it, to play or decode it. The analyzer goes on sweeping meanwhile. The SDR needs an antenna of its own.</p>
+  <div id="sdrstate" role="status"></div>
+  <div id="sdrhow">
+    <div class="box"><h3><a href="https://on-air.dev" target="_blank" rel="noopener">OnAir</a></h3><p class="hint">Plays and decodes: Meshtastic, MeshCore, aircraft, weather sensors and much more.</p>
+      <ol><li>Open <b>Server</b> › <b>Data feeds</b> and tick <b>rigctl server</b>.</li><li>Choose <b>General receiver</b> for sound, or a decoder.</li><li>Press <b>Start</b> there. EasyATE can't do that.</li><li>Keep its window in view. Minimized, it doesn't react.</li></ol></div>
+    <div class="box"><h3><a href="https://github.com/AlexandreRouma/SDRPlusPlus" target="_blank" rel="noopener">SDR++</a></h3><p class="hint">Small and fast, for listening.</p>
+      <ol><li>Open <b>Rigctl Server</b> in the menu on the left.</li><li>Leave <b>Tuning</b> ticked, and click <b>Start</b>.</li><li>Tick <b>Listen on startup</b>, and next time it's ready by itself.</li></ol></div>
+    <div class="box"><h3><a href="https://gqrx.dk" target="_blank" rel="noopener">Gqrx</a></h3><p class="hint">The classic on Linux, for listening.</p>
+      <ol><li>Open <b>Tools</b> and click <b>Remote control</b>. It stays on.</li></ol></div>
+  </div>
+  <p class="hint">OnAir and SDR++ use the same network port, 4532, so only one of them can be reached at a time.</p>
+  <div class="navrow"><a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/docs/SDR.md" target="_blank" rel="noopener">Guide</a><div class="btns"><button id="sdrgo" class="primary" hidden></button><button data-dismiss autofocus>Close</button></div></div>
+</dialog>
+
 <dialog id="shotdlg">
   <div id="shothead"><h2>The analyzer's screen</h2><select id="shotlook" aria-label="Colors"><option value="screen">In the screen's colors</option><option value="paper">Black on white</option></select></div>
   <img id="shotimg" alt="What the analyzer's screen shows">
@@ -293,6 +312,7 @@
 <script src="/terminal.js"></script>
 <script src="/panel.js"></script>
 <script src="/explore.js"></script>
+<script src="/sdr.js"></script>
 <script src="/survey.js"></script>
 <script src="/checks.js"></script>
 <script src="/noise.js"></script>

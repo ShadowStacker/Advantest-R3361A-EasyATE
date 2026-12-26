@@ -68,6 +68,7 @@ It's brand new. So far, it has run in one real analyzer, and not for hours at a 
 |---|---|
 | 📡 See what's on the air | **[Explore](docs/EXPLORE.md):** pick one of 16 bands, from AM radio to Wi-Fi. The analyzer sets itself up, and the page names what it finds |
 | 🎧 Hear it | **[Listen](docs/EXPLORE.md#listen):** one click, and the analyzer is a radio for FM, aircraft, weather radio and more |
+| 📻 Let your SDR decode it | **[SDR partner](docs/SDR.md):** click a signal, and OnAir, SDR++ or Gqrx tunes to it while the analyzer goes on sweeping. Or let your SDR jump to whoever transmits, as a scanner that watches the whole band at once |
 | 🔭 See everything at once, and what's new | **[Survey](docs/SURVEY.md):** the whole range in one picture, 250 times finer than a single sweep. Compare two of them to see what has changed |
 | 💡 Find out what makes the noise | **[Noise finder](docs/NOISE-FINDER.md):** switch a gadget on and off, and see what it puts on the air. It also knows noise from the mains, and helps you to hunt it down |
 | 👻 Know which signals are real | **[Ghost test](docs/GHOST-TEST.md):** strong signals can make the analyzer show others that nobody sends. One key sorts them out |
@@ -228,6 +229,7 @@ Tested on hardware so far: **a Linux PC only**. The other versions pass the auto
 | <kbd>H</kbd> <kbd>A</kbd> | max hold, average | <kbd>R</kbd> <kbd>B</kbd> | type a reference level, an RBW |
 | <kbd>G</kbd> | ghost test | <kbd>I</kbd> | noise finder |
 | <kbd>K</kbd> | band watch | <kbd>J</kbd> | filter check |
+| <kbd>Z</kbd> | tune the SDR to the marker | | |
 | <kbd>X</kbd> | start max hold and average over | <kbd>Q</kbd> | Turbo |
 | <kbd>D</kbd> | screenshot of the analyzer | <kbd>?</kbd> | all the others |
 
@@ -267,6 +269,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | Guide | What's in it |
 |---|---|
 | [Explore, listen and learn](docs/EXPLORE.md) | What to look for, how the sound works, how exact the frequencies are |
+| [Your SDR as a partner](docs/SDR.md) | How to connect OnAir, SDR++ or Gqrx, send your SDR to a signal, and use it as a scanner |
 | [The survey](docs/SURVEY.md) | How to make, read and compare them, and what they can't show |
 | [The noise finder](docs/NOISE-FINDER.md) | How to test a gadget, and how to track down noise from the mains |
 | [The ghost test](docs/GHOST-TEST.md) | How it tells real signals from made-up ones, and what helps against those |
@@ -324,12 +327,15 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Turbo: every sweep in the live picture (1.10)
 - [x] Screenshots of the analyzer's own screen (1.11)
 - [x] Filter check: what filters, cables and attenuators do to a signal, in plain words (1.12)
-- [ ] The same for amplifiers
+- [x] SDR partner: click a signal, and your SDR program tunes to it. With a scanner that watches the whole band (1.13)
+- [ ] The filter check for amplifiers
 - [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
-- [ ] Guided handheld and ham radio checks: power, harmonics, frequency error
-- [ ] Limit lines
+- [ ] Guided handheld and ham radio checks: power, harmonics, bandwidth and frequency error, with limits and a one-page report
+- [ ] A door for Python, LabVIEW and MATLAB: the analyzer understands SCPI over the network, like a modern one
+- [ ] Limit lines, and corrections for cables, attenuators and antennas
+- [ ] Logging for hours: how a level or a frequency drifts, for example while a radio warms up
 - [ ] More lessons
 
 ## You can help
@@ -370,6 +376,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/measure.rs` | What these measurements share, such as putting your settings back |
 | `src/screenshot.rs` | Screenshots: turns what the analyzer would send to a printer or a plotter into a picture |
 | `src/saved.rs` | Saved settings |
+| `src/sdr.rs` | Tunes an SDR program on the same computer |
 | `src/channels.rs` | SAVE and RECALL in the analyzer's own memory |
 | `src/backup.rs` | Backups of the calibration and the firmware |
 | `src/store.rs` | Folders with files that people name |

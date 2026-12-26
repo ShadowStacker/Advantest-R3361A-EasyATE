@@ -92,7 +92,7 @@ function paint(c, W, H, print) {
   if (relative()) dashed(g.x, g.x + g.w, 0);
   const limits = overlay && !relative() && !zero && Math.abs(overlay.freqs[0] - T.start) < 1e3 && Math.abs(overlay.freqs[1] - T.stop) < 1e3;
   if (limits) for (const [, lo, hi, up, down] of overlay.bands) { dashed(xf(lo), xf(hi), overlay.ref30 + up); dashed(xf(lo), xf(hi), overlay.ref30 - down); }
-  c.stroke(); c.setLineDash([]); if (!relative() && !zero) paintLimit(c, g, xf, Y);
+  c.stroke(); c.setLineDash([]); if (!relative() && !zero) paintLimit(c, g, xf, Y); if (!print && !zero) paintSdr(c, g, xf);
   if (limits) { c.fillStyle = DIM; c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText("Spec limits, relative to 30 MHz", g.x + 6, Y(overlay.ref30 + overlay.bands[0][3]) - 3); }
   if (!print && (busyMsg || waitingForTrace())) c.globalAlpha = .45;
   const d = tf(shown());
@@ -303,7 +303,7 @@ canvas.addEventListener("pointerup", e => {
   const was = drag, p = pos(e); drag = null; canvas.style.cursor = "";
   if (sel) zoomTo(); else if (was.far) { if (was.mark < 0 && wish && live()) { clearTimeout(viewTimer); sendView(); } }
   else if (was.mark >= 0) { cur = was.mark; showMarks(); }
-  else { const i = nearest(p); if (i != null && !onPlotClick(i)) setMark(markAt(i), e.shiftKey && marks.length > 0); }
+  else { const i = nearest(p); if (i != null && !onPlotClick(i, e.shiftKey)) setMark(markAt(i), e.shiftKey && marks.length > 0); }
   draw();
 });
 canvas.addEventListener("pointercancel", () => { drag = sel = null; draw(); });

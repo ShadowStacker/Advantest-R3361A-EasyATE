@@ -165,6 +165,7 @@ body.fronted #plotbox, body.fronted > .away { display: none !important; }
 .radio .btns { margin-top: 7px; } .radio p { margin: 5px 0 0; }
 .dial { display: flex; align-items: center; justify-content: space-between; margin: 4px 0; } .dial > button { font-size: 14px; padding: 5px 11px; }
 .dial div { text-align: center; } .dial b { display: block; font-size: 21px; line-height: 1.25; font-weight: 600; } .dial span { color: var(--dim); font-size: 11px; }
+.ear { display: flex; align-items: center; gap: 4px; margin: 8px 0; } .ear span { flex: 1; color: var(--dim); } .radio .ear { margin: 0; }
 .meter { height: 6px; background: var(--raise); border-radius: 3px; overflow: hidden; margin-top: 6px; } .meter div { height: 100%; width: 0; background: var(--ok); transition: width .3s; }
 .row { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 6px; margin-top: 6px; } .row label { color: var(--dim); }
 
@@ -232,6 +233,8 @@ dialog .f { display: grid; grid-template-columns: 165px 1fr 80px; gap: 8px; alig
 .plan { border-radius: 3px; padding: 8px 10px; margin: 10px 0; border: 1px solid var(--line2); background: var(--bg); } .plan.good { border-color: var(--ok); } .plan.bad { border-color: var(--err); } .plan.care { border-color: var(--accent); }
 .plan ul { margin: 4px 0 0; padding-left: 16px; } .chain { font: 11.5px var(--mono); margin-bottom: 5px; }
 #bkdlg { width: 560px; } #bkdlg .box { padding: 8px 10px; } #bkdlg .box button { float: right; margin-left: 12px; min-width: 66px; } #bkdlg .box p { margin: 4px 0 0; } #bkdlg .box p:empty { display: none; } #bkdlg .meter { clear: both; } #bkdlg .state { font-variant-numeric: tabular-nums; } #bkdlg .state.bad { color: var(--err); } #bkdlg a { color: var(--accent); }
+#sdrdlg { width: 760px; } #sdrhow { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 8px; } #sdrhow .box { margin: 0; border-left-width: 1px; } #sdrhow h3 { font-size: 13px; margin: 0; } #sdrhow p { margin: 0 0 5px; } #sdrhow ol { padding-left: 15px; } #sdrhow li { margin-bottom: 3px; } #sdrdlg > .hint { margin: 8px 0 0; }
+@media (max-width: 640px) { #sdrhow { grid-template-columns: 1fr; } }
 #shotdlg { width: min(914px, 94vw, (94vh - 112px) * 45 / 37); } #shothead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; } #shothead h2 { margin: 0; } #shothead select { width: auto; }
 #shotimg { display: block; width: 100%; aspect-ratio: 45 / 37; border: 1px solid var(--line2); border-radius: 3px; background: #16161c; } #shotmsg { margin-top: 7px; color: var(--dim); font-variant-numeric: tabular-nums; } #shotmsg.bad { color: var(--err); } #shotdlg .navrow { flex-wrap: wrap; gap: 6px; margin-top: 8px; } #shotdlg .navrow .hint { margin: 0 2px 0 0; align-self: center; }
 #healthdlg { width: 940px; max-height: 94vh; } #healthdlg .btns:empty { display: none; } #hrhead { font-size: 13px; margin-bottom: 4px; } #hrhead .badge { vertical-align: 1px; margin-right: 3px; } #hrtext { max-width: 110ch; } #hrtext:empty { display: none; }
