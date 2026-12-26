@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1 (not published yet)
+
+Fixed:
+
+- After opening a band in Explore, *Previous found* and *Next found* stayed gray for the SDR, until you clicked a signal
+
 ## 1.13.0
 
 - **Your SDR as a partner:** click a signal in Explore, and an SDR program on the same computer tunes to it, to play or decode it. The analyzer goes on sweeping meanwhile. It's made for OnAir, SDR++ and Gqrx, and has been tried with OnAir and a PlutoSDR so far. A green line in the plot shows where the SDR is, also when you tune it by hand. More in the [guide](docs/SDR.md)

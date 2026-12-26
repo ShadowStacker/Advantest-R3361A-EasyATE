@@ -104,6 +104,7 @@ const odd = s => !!band?.step && s.width > Math.max(8 * band.step, 6 * (band.hi 
 function renderFound() {
   const box = $("ex-found"); if (!box || !band || box.matches(":active")) return;   // not under a finger that's clicking
   $("ex-near").hidden = !looksCloser();
+  for (const b of $("ex-listen").querySelectorAll("[data-sdr=prev],[data-sdr=next]")) b.disabled = found.every(odd);   // in the SDR's card
   if (!found.length) { box.innerHTML = `<p class="hint">Nothing clear of the noise yet. Give it a moment, or try a longer antenna.</p>`; return; }
   const now = SDR.on ? SDR.to : tuned;
   box.innerHTML = found.map(s => `<button class="sig ${now && Math.abs(now.from - s.f) < 1 ? "on" : ""}" data-f="${s.f}"><b>${rough() && !exactAt(s.f) ? "≈ " : ""}${fmtF(exactAt(s.f) ?? s.f)}</b><span>${odd(s) ? fmtF(+s.width.toPrecision(2)) + " wide: interference?" : (s.wide && !band.full ? fmtF(+s.width.toPrecision(2)) + " wide · " : "") + (band.full ? namesNear(s.f) : nameOf(exactAt(s.f) ?? s.f, s.wide))}</span><i>${fmtL(s.level, "dBm", 0)}</i><em>${SDR.on && !band.full ? "▶ SDR" : listenable(s.f) && !s.wide ? "▶ Listen" : ""}</em></button>`).join("");

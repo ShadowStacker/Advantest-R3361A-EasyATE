@@ -96,11 +96,11 @@ const sendFound = s => sendSdr(s.f, { off: offHere(), wide: s.wide || odd(s), bu
 function sdrCard() {
   const { at, to, doing, trouble } = SDR, name = at?.program;
   if (!to || !name || trouble) return `<div class="radio"><div class="ear"><span>${doing || (trouble ? trouble + "." : at ? NONE + " yet." : "Looking for your SDR program…")}</span><button data-sdr="setup">Set up…</button></div></div>`;
-  const mode = at.mode?.split("_")[0], here = found.length ? "" : "disabled";   // there's a WFM_ST as well
+  const mode = at.mode?.split("_")[0];   // there's a WFM_ST as well
   return `<div class="radio"><div class="ear"><span>${doing || `${name} is at`}</span><button data-sdr="setup">Set up…</button></div>
     <div class="dial"><button data-sdr="down" title="One channel down">◀</button><div><b>${to.sure ? "" : "≈ "}${fmtF(to.f)}</b><span>${nameOf(to.f) || "&nbsp;"}</span></div><button data-sdr="up" title="One channel up">▶</button></div>
     <div class="btns">${SDR_MODES.map(([m, tip]) => `<button data-sdrmode="${m}" title="${tip}" class="${m === mode ? "on" : ""}">${m}</button>`).join("")}</div>
-    <div class="btns"><button data-sdr="prev" ${here}>Previous found</button><button data-sdr="next" ${here}>Next found</button></div>
+    <div class="btns"><button data-sdr="prev">Previous found</button><button data-sdr="next">Next found</button></div>
     <p class="hint">${[sdrNotes(), name === "OnAir" && "If nothing happens there, press Start in OnAir."].filter(Boolean).join(" ")}</p></div>`;
 }
 $("excard").addEventListener("click", async e => {
