@@ -18,6 +18,9 @@ ctrlc = { version = "3", features = ["termination"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Devices_Communication", "Win32_Foundation"] } # the one that serialport uses
+
 # the published version now and then forgets a connection, see vendor/tiny_http/README.md
 [patch.crates-io]
 tiny_http = { path = "vendor/tiny_http" }

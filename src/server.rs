@@ -300,7 +300,7 @@ impl App {
         match path {
             "/api/settings" => json_reply(self.share("settings", |_| Duration::ZERO, |sa| {
                 self.hold_attenuator(sa)?;
-                let mut m = obj(json!({"version": env!("CARGO_PKG_VERSION"), "addr": sa.addr(), "port": sa.port_name(),
+                let mut m = obj(json!({"version": env!("CARGO_PKG_VERSION"), "addr": sa.addr(), "port": sa.port_name(), "delay_ms": sa.delay(),
                                        "auto_local": self.auto_local.load(Ordering::Relaxed)}));
                 let mut s = sa.settings_lately()?;
                 if let Some(w) = lock(&self.history).watch() {

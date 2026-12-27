@@ -33,6 +33,14 @@ pub trait Bus: Send {
     fn spoll(&mut self) -> Res<Option<u8>>;
     fn local(&mut self) -> Res<()>;
     fn name(&self) -> String;
+    /// True once after the adapter was unplugged and is back. The analyzer may have other settings by then.
+    fn came_back(&mut self) -> bool {
+        false
+    }
+    /// How long an answer takes that the adapter knows by itself.
+    fn delay(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 #[cfg(unix)]
@@ -41,13 +49,18 @@ type Port = serialport::TTYPort;
 type Port = serialport::COMPort;
 
 pub struct Prologix {
-    port: Port,
+    /// None while the adapter is unplugged. Windows opens a port only once, so the old one has to be closed before the next try.
+    port: Option<Port>,
     name: String,
     version: String,
     addr: Option<u8>,
     /// Questions that the adapter still has to work through because it was stuck. It ends each of them with
     /// its version, and until the last one, everything it sends is old.
     behind: usize,
+    delay: Duration,
+    /// While it's unplugged: when it was looked for last.
+    looked: Option<Instant>,
+    back: bool,
 }
 
 /// Serial ports that could be the adapter, most likely first.
@@ -113,8 +126,28 @@ fn before_version(buf: &[u8], version: &[u8]) -> Option<usize> {
     line.strip_suffix(version).map(<[u8]>::len)
 }
 
-/// The adapter's USB chip holds a short reply back for 16 ms in case more follows. Ask the driver for 1 ms:
-/// a question then takes 5 ms instead of 16. If it doesn't work, things are only slower.
+/// The adapter's USB chip holds a short reply back for 16 ms in case more follows. On Windows, that time can only be changed with an
+/// administrator's rights. But the chip sends at once what ends with a certain character, and here, that's the line feed. The driver
+/// passes that on to the chip when a program wants to know about the character, too. If it doesn't work, things are only slower.
+#[cfg(windows)]
+fn low_latency(port: &Port) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Devices::Communication::{GetCommState, SetCommMask, SetCommState, DCB, EV_RXFLAG};
+    let handle = port.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE;
+    // SAFETY: the handle is open, and a DCB is plain numbers that GetCommState fills in
+    unsafe {
+        let mut dcb: DCB = std::mem::zeroed();
+        dcb.DCBlength = std::mem::size_of::<DCB>() as u32;
+        if GetCommState(handle, &mut dcb) != 0 {
+            dcb.EvtChar = b'\n' as _;
+            if SetCommState(handle, &dcb) != 0 {
+                SetCommMask(handle, EV_RXFLAG);
+            }
+        }
+    }
+}
+
+/// The same on Linux: ask the driver for 1 ms. A question then takes 5 ms instead of 16.
 #[cfg(target_os = "linux")]
 fn low_latency(port: &Port) {
     use std::os::fd::AsRawFd;
@@ -133,6 +166,9 @@ fn low_latency(port: &Port) {
 /// How long to wait before checking whether a reply is only late.
 const PATIENCE: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(2) };
 const GIVE_UP: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(20) };
+/// While the adapter is unplugged, look for it so often.
+const LOOK_AGAIN: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_millis(900) };
+const GONE: &str = "the adapter is gone. Plug it into this computer's USB again, and EasyATE carries on by itself. If that doesn't help, leave it unplugged for half a minute";
 const STUCK: &str = "the analyzer takes no commands. Check that it's on and the cable is plugged in. If a list or a window is open on its screen, press LCL on the analyzer, then CENTER FREQ. If nothing helps, restart it: pull the adapter off the analyzer (its USB side can stay), switch the analyzer off and on, and put the adapter back when it shows a trace again";
 
 impl Prologix {
@@ -161,7 +197,32 @@ impl Prologix {
             .open_native()
             .map_err(|e| format!("{name}: {e}"))?;
         let _ = port.clear(ClearBuffer::All);
-        Ok(Self { port, name: name.into(), version: String::new(), addr: None, behind: 0 })
+        Ok(Self::on(port, name.into()))
+    }
+
+    fn on(port: Port, name: String) -> Self {
+        Self { port: Some(port), name, version: String::new(), addr: None, behind: 0, delay: Duration::ZERO, looked: None, back: false }
+    }
+
+    fn port(&mut self) -> Res<&mut Port> {
+        self.port.as_mut().ok_or_else(|| GONE.into())
+    }
+
+    /// The port doesn't work any more, so it's unplugged. Close it: only then it can be opened again.
+    fn gone(&mut self, e: &dyn std::fmt::Display) -> String {
+        (self.port, self.looked) = (None, Some(Instant::now()));
+        format!("{GONE} ({}: {e})", self.name)
+    }
+
+    /// Look if it's plugged in again. Under the same name only: other devices with the same USB chip aren't to be disturbed.
+    fn come_back(&mut self) -> Res<()> {
+        if self.looked.is_some_and(|at| at.elapsed() < LOOK_AGAIN) {
+            return Err(GONE.into());
+        }
+        let found = Self::open_port(&self.name).map_err(|_| GONE.to_string()).and_then(Self::setup);
+        self.looked = Some(Instant::now());
+        *self = Self { back: true, ..found? };
+        Ok(())
     }
 
     fn setup(mut self) -> Res<Self> {
@@ -179,8 +240,8 @@ impl Prologix {
         if !self.version.to_uppercase().contains("GPIB") {
             return Err(format!("{}: not a Prologix GPIB adapter", self.name));
         }
-        #[cfg(target_os = "linux")]
-        low_latency(&self.port);
+        #[cfg(any(target_os = "linux", windows))]
+        low_latency(self.port()?);
         for c in [
             "++savecfg 0", // don't write the adapter's EEPROM on every change
             "++mode 1",    // controller
@@ -190,6 +251,12 @@ impl Prologix {
             "++read_tmo_ms 1500",
         ] {
             self.cmd(c)?;
+        }
+        self.delay = Duration::MAX;
+        for _ in 0..3 {
+            let t = Instant::now();
+            self.ask_version()?;
+            self.delay = self.delay.min(t.elapsed());
         }
         Ok(self)
     }
@@ -202,7 +269,7 @@ impl Prologix {
     fn send(&mut self, bytes: &[u8]) -> Res<()> {
         let mut line = bytes.to_vec();
         line.push(b'\n');
-        self.port.write_all(&line).map_err(|e| format!("adapter write failed: {e}"))
+        self.port()?.write_all(&line).map_err(|e| self.gone(&e))
     }
 
     fn cmd(&mut self, s: &str) -> Res<()> {
@@ -212,7 +279,7 @@ impl Prologix {
     }
 
     fn drain(&mut self) -> Res<()> {
-        self.port.clear(ClearBuffer::Input).map_err(|e| format!("adapter: {e}"))
+        self.port()?.clear(ClearBuffer::Input).map_err(|e| self.gone(&e))
     }
 
     /// Add to `buf` until `done(buffer)` or the timeout. Returns whatever arrived.
@@ -220,10 +287,10 @@ impl Prologix {
         let end = Instant::now() + timeout;
         let mut chunk = [0u8; 4096];
         while !done(&buf) && Instant::now() < end {
-            match self.port.read(&mut chunk) {
+            match self.port()?.read(&mut chunk) {
                 Ok(n) => buf.extend_from_slice(&chunk[..n]),
                 Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
-                Err(e) => return Err(format!("adapter read failed: {e}")),
+                Err(e) => return Err(self.gone(&e)),
             }
         }
         Ok(buf)
@@ -280,7 +347,11 @@ impl Prologix {
 
 impl Bus for Prologix {
     fn addr(&mut self, a: u8) -> Res<()> {
-        self.catch_up()?; // the driver calls this before everything it does
+        // the driver calls this before everything it does
+        if self.port.is_none() {
+            self.come_back()?;
+        }
+        self.catch_up()?;
         if self.addr != Some(a) {
             self.cmd(&format!("++addr {a}"))?;
             self.addr = Some(a);
@@ -355,6 +426,14 @@ impl Bus for Prologix {
     fn name(&self) -> String {
         self.name.clone()
     }
+
+    fn came_back(&mut self) -> bool {
+        std::mem::take(&mut self.back)
+    }
+
+    fn delay(&self) -> Duration {
+        self.delay
+    }
 }
 
 #[cfg(test)]
@@ -387,7 +466,55 @@ mod tests {
                 }
             }
         });
-        Prologix { port: near, name: String::new(), version: VERSION.into(), addr: None, behind: 0 }
+        Prologix { version: VERSION.into(), ..Prologix::on(near, String::new()) }
+    }
+
+    /// The adapter is a file that points to a terminal. When that's closed, it's as if the plug was pulled.
+    #[cfg(unix)]
+    #[test]
+    fn an_unplugged_adapter_comes_back() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        use std::sync::Arc;
+        let place = std::env::temp_dir().join(format!("easyate-plug-{}", std::process::id()));
+        let plug_in = |answer: &'static str| {
+            let (mut far, near) = Port::pair().unwrap();
+            let _ = std::fs::remove_file(&place);
+            std::os::unix::fs::symlink(near.name().unwrap(), &place).unwrap();
+            let plugged = Arc::new(AtomicBool::new(true));
+            let still = plugged.clone();
+            std::thread::spawn(move || {
+                let (_near, mut text, mut byte) = (near, String::new(), [0u8]);
+                while still.load(SeqCst) {
+                    match far.read(&mut byte) {
+                        Ok(1) if byte[0] != b'\n' => text.push(byte[0] as char),
+                        Ok(1) => match &std::mem::take(&mut text)[..] {
+                            "++ver" => far.write_all(format!("{VERSION}\r\n").as_bytes()).unwrap(),
+                            "++read eoi" => far.write_all(format!("{answer}\n").as_bytes()).unwrap(),
+                            _ => {}
+                        },
+                        _ => {}
+                    }
+                }
+            });
+            plugged
+        };
+        let first = plug_in("before");
+        let mut p = Prologix::open_port(place.to_str().unwrap()).and_then(Prologix::setup).unwrap();
+        let ask = |p: &mut Prologix| p.addr(8).and_then(|()| p.query("CF?"));
+        assert!(ask(&mut p).unwrap() == "before" && !p.came_back());
+        first.store(false, SeqCst);
+        sleep(Duration::from_millis(100));
+        std::fs::remove_file(&place).unwrap();
+        for _ in 0..5 {
+            assert!(ask(&mut p).unwrap_err().starts_with(GONE) && !p.came_back());
+            sleep(Duration::from_millis(30));
+        }
+        let second = plug_in("after");
+        sleep(LOOK_AGAIN);
+        assert_eq!(ask(&mut p).unwrap(), "after");
+        assert!(p.came_back() && !p.came_back());
+        second.store(false, SeqCst);
+        std::fs::remove_file(&place).unwrap();
     }
 
     #[cfg(unix)]

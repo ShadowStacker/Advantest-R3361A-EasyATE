@@ -18,6 +18,12 @@ Fixed:
 - Without Turbo, recordings and band watches could leave out sweeps while a steady signal was the only thing above the bottom of the screen. Two sweeps look exactly the same then, and the second one was taken for the first
 - After the input protection had raised the attenuator, the page showed the old one for up to 4 seconds, and for up to 20 during a band watch
 - If you had moved a panel into its own window, what you were typing there could be overwritten
+- **An unplugged adapter comes back by itself** when you plug it in again. Before, EasyATE had to be started anew. Meanwhile, the page says so, and the last picture is dimmed. Before, it looked as if the picture and the input protection were still running
+- On Windows, the live picture without Turbo came only two thirds as often as on Linux, because the adapter's driver holds answers back. EasyATE now asks it not to, and tells you if that doesn't help
+- If the analyzer shows UNCAL, the page now does so, too: the sweep is too fast for the filters, and signals look weaker than they are. One click puts that right
+- The menu *Help* was cut off in narrow windows
+
+This is the first version that was tried with a real analyzer on Windows.
 
 ## 1.14.0
 

@@ -11,7 +11,7 @@ Two kinds of memory chips in the analyzer can't be bought again, because of what
 | Chips | EEPROM, 16 KB | EPROMs, 512 KB in the development unit |
 | What's in it | The factory's corrections for this one analyzer, and which options it has | The program that runs the analyzer |
 | If it's lost | Only a calibration lab can make it again | The analyzer doesn't start any more |
-| Time for a backup | Less than a minute | About 18 minutes |
+| Time for a backup | About a minute, longer if the [driver holds answers back](GPIB.md#connecting) | About 18 minutes |
 
 - **It only reads.** There's no button to put a backup back, and commands that would change the calibration are refused, even in the terminal.
 - **Everything is read twice and compared,** in small pieces. If two readings differ, that piece is read again. If they never agree, nothing is saved.

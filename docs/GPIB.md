@@ -11,7 +11,7 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - There is no `*IDN?`. Identify it with `TYP?`, which returns for example `R3361A`.
 - The default reply ending (`DL3`) is CR LF *without* EOI. Send **`DL4`** (LF + EOI) and **`HD0`** (no headers) first. After every power-up the analyzer has forgotten both, and then every question takes seconds instead of milliseconds, because the adapter waits for an EOI that never comes. EasyATE recognizes that by the CR and sends both again.
 - After a batch of settings the analyzer can take **over 2 seconds** to answer. If you give up too early, the late reply gets mixed up with the next one. EasyATE handles this by asking the adapter for `++ver`: whatever arrives before the version is the analyzer's reply.
-- The adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows there's a setting that should do the same (not tried): *Device Manager → Ports → the adapter → Port Settings → Advanced → Latency Timer*.
+- **Latency:** the adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows, it asks the driver to pass on every line at once. If the program still says at its start that the driver holds answers back, set *Device Manager → Ports → USB Serial Port → Port Settings → Advanced → Latency Timer* to 1 ms, then unplug the adapter and plug it in again. On a Windows 10 PC, the live picture went from 2.5 to 3.7 sweeps a second that way, as many as on Linux. With [Turbo](TURBO.md), it makes no difference: 11.6 either way.
 
 ## How fast is it?
 

@@ -20,7 +20,7 @@ function showBusy(msg) {
   showBanner(); if (T) draw(); paintFront();
 }
 // not over a result: there's no live picture to wait for
-const showBanner = () => { $("banner").style.display = busyMsg && !picture() ? "block" : "none"; };
+const showBanner = () => { $("banner").style.display = (busyMsg || lost?.marked) && !picture() ? "block" : "none"; };
 
 // ---------- parsing ----------
 // "2.4G", "50 ms", "−10". 98,5 is 98.5, and 1,300 is 1300. `name`: the setting it's for.
@@ -40,10 +40,19 @@ function unitFor(v, kind, name) {
 
 // ---------- server ----------
 function log(msg, err) { const l = $("log"); l.textContent = l.title = msg; l.className = err ? "err" : ""; }
-// it goes away by itself once the analyzer can be read again
+// it goes away by itself once the analyzer can be read again. If that isn't at the next try, the picture is marked as an old one
+let lost = null;   // since when there's no picture, and whether it's marked
 function showTrouble(msg) {
   if (msg) log(msg, true); else if (trouble && $("log").textContent === trouble) log("");
+  if (msg) lost = lost ? { ...lost, marked: true } : { at: Date.now() }; else if (lost) { const back = lost.marked; lost = null; showBanner(); if (back) refreshSettings(); }
   if (msg !== trouble) { trouble = msg; paintFront(); }
+  markOld();
+}
+function markOld() {
+  const on = !!lost?.marked; document.body.classList.toggle("lost", on); if (!on || busyMsg) return;
+  $("banner").replaceChildren(el("b", "", `No live picture since ${new Date(lost.at).toLocaleTimeString()}`), el("p", "", trouble.replace(/\w$/, "$&."))); showBanner();
+  $("fps").textContent = "no picture"; $("prot").className = "off"; $("prot").textContent = "Can't protect";
+  $("gstat").textContent = "EasyATE can't reach the analyzer, so it can't watch the input or change the attenuator. Take care yourself of what's on INPUT.";
 }
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
@@ -52,7 +61,7 @@ async function api(path, body) {
   if (j.error) throw new Error(sentence(j.error));
   return j;
 }
-let refreshing = null;
+let refreshing = null, slowTold = false;
 // calls that arrive while one is waiting share it, so they can't pile up behind a slow analyzer
 function refreshSettings() { return refreshing ??= readSettings().finally(() => { refreshing = null; }); }
 async function readSettings() {
@@ -65,6 +74,10 @@ async function readSettings() {
     // someone switched it with the analyzer's keys or a command: nothing moves until the next sweep is asked for
     if (j.trigger === "single" && before && before !== "single" && running) { setRunning(false); log("The analyzer is in single sweep. Click Run for a live picture."); }
     $("conn").textContent = `${j.model} · GPIB ${j.addr}`; $("conn").className = "ok"; $("conn").title = "Connected through " + j.port;
+    if (j.delay_ms > 10) {
+      $("conn").title += `. Its driver holds every answer back for ${Math.round(j.delay_ms)} ms, so the picture comes less often without Turbo. The guide "GPIB" tells how to change that ("Latency").`;
+      if (!slowTold) { slowTold = true; log("The adapter's driver holds answers back, which slows the picture. Point at the port's name on the left to learn more."); }
+    }
   } catch (e) { $("conn").textContent = "not connected"; $("conn").className = "bad"; log(e.message, true); }
 }
 async function set(name, value) {
@@ -98,10 +111,16 @@ function fill() {
   $("tgcell").hidden = document.querySelector("[data-panel=fc]").hidden = nowS().tg == null; $("tgcell").classList.toggle("on", !!S.tg_on); $("tgbtn").classList.toggle("on", !!S.tg_on); $("tgbtn").textContent = S.tg_on ? "on" : "off";
   showFlags();
 }
+// The analyzer shows UNCAL then. Its filters need time to follow (the rule is checked on a real one)
+function tooFast() {
+  if (past || !S.span || S.sweep_auto !== false || S.span_mode === "log") return false;
+  return S.sweep < .99 * 2 * S.span / (S.rbw * Math.min(S.rbw, S.vbw));
+}
 // things that are easily forgotten: one click puts them right. And a backup, which takes long
 function showFlags() {
   const { running, chips, done, size } = BK.job;
   const flags = [S.cal && ["30 MHz test signal is on ×", "Switch it off", () => act("cal_off")],
+    tooFast() && ["UNCAL ×", "The sweep is too fast for this RBW and VBW, so signals look weaker than they are. Click to let the analyzer choose all three", async () => { for (const k of ["rbw", "vbw", "sweep"]) await set(k, "auto"); }],
     S.span === 0 && ["Zero span ×", "Back to a normal span", back], S.span_mode === "log" && ["Log span ×", "Back to a normal span", () => act("linear")],
     S.auto_local === false && ["Keys locked ×", "Release the analyzer's own keys after every request", () => act("auto_local", true)],
     HR.now?.state === "none" && ["Not calibrated", "The analyzer has no calibration results, so levels can be off by a few dB. Click to see more", () => openHealth()],
@@ -292,6 +311,7 @@ function showGuard(g) {
   $("guardbtn").textContent = g.on ? "Turn guard off" : "Turn guard on";
   $("guardbtn").disabled = g.tx; $("guardbtn").dataset.on = g.on ? "1" : "";
   $("txbtn").textContent = g.tx ? "End transmitter mode" : "Connect a transmitter…"; $("txbtn").dataset.tx = g.tx ? "1" : "";
+  markOld();
   const al = $("alarm");
   al.style.display = g.alarm ? "flex" : "none";
   if (g.alarm) { al.className = g.alarm.danger ? "danger" : ""; al.firstElementChild.textContent = minus(g.alarm.text); $("findlvl").style.display = g.alarm.danger ? "none" : ""; }

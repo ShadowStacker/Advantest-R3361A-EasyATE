@@ -433,6 +433,11 @@ impl R3361 {
         self.bus.name()
     }
 
+    /// How long an answer takes that the adapter knows by itself, in ms. If that's more than 10, its driver holds answers back.
+    pub fn delay(&self) -> f64 {
+        self.bus.delay().as_secs_f64() * 1000.0
+    }
+
     pub fn addr(&self) -> u8 {
         self.addr
     }
@@ -479,6 +484,12 @@ impl R3361 {
             self.turbo.interrupted();
         }
         let res = io(self);
+        if self.bus.came_back() {
+            // someone may have used the analyzer meanwhile
+            (self.scale, self.details, self.settling, self.busy) = (None, None, Some(Duration::ZERO), true);
+            self.turbo.came_back();
+            self.console.log(self.source, "(The adapter is back)", Ok(None), Duration::ZERO);
+        }
         self.idle_since = Instant::now();
         if !self.unseen {
             let rx = res.as_ref().map(show).map_err(String::as_str);

@@ -75,6 +75,7 @@ When a log ends, its report is saved as a PDF next to it, in the folder `logs`. 
 
 - **What's too short.** A sweep passes each frequency only once. So what's shorter than the time from one sweep to the next can slip through. The tab says how short that is at the moment.
 - **The power of wide signals.** The level is the highest point in the window. If a signal is wider than the analyzer's filter (RBW), its real power is higher. How much it changes is right all the same.
+- **A signal without any quiet next to it.** *There* means 13 dB above the noise around the window, and the other signals of the log don't count as noise. But something needs to be quiet: between two stations that touch, there's no telling.
 - **Two in one window** count as one, the stronger one. Give each its own window, or make the windows narrower.
 - **What runs off the top of the screen.** Then it says *> −20 dBm*, because it's at least that strong.
 - **Whose fault it is.** If everything drifts at the same time and in the same way, it's probably the analyzer, or the cable. The looks at the test signal tell you more.

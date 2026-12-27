@@ -219,7 +219,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** That's the safe order. If it hangs on its splash screen, its backup battery [may be empty](docs/GPIB.md#when-recall-or-save-crashes-the-analyzer).
 3. **Run `easyate`** (on Linux: `./easyate` in a terminal). It finds the adapter and opens the control page in your browser.
 
-Tested on hardware so far: **a Linux PC only**. The other versions pass the automated tests but haven't been used with an analyzer yet. [Reports are welcome](#you-can-help).
+Tested with a real analyzer so far: **Linux and Windows 10 PCs**. Windows found the adapter without installing anything. The version for the Raspberry Pi passes the automated tests but hasn't been used with an analyzer yet. [Reports are welcome](#you-can-help).
 
 > [!WARNING]
 > **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Open the tab **Transmitter check** first: it tells you what has to go in between. See also [Input protection](docs/INPUT-PROTECTION.md).
@@ -330,6 +330,9 @@ It refuses commands that change the calibration memory. [Turbo](docs/TURBO.md#is
 **It says that no adapter was found.**<br>
 On Linux it's usually the access to the port, on Windows the driver: see [Get started](#get-started). Another program that uses the adapter can be the reason, too. If you have several, `--port NAME` picks one.
 
+**The adapter was unplugged. What now?**<br>
+Plug it into the same computer again. The picture comes back by itself, and so does a data log that was running. If Windows says that it doesn't recognize the device, leave it unplugged for half a minute first.
+
 **Do other GPIB adapters work?**<br>
 Only the Prologix GPIB-USB has been tried. One that takes the same `++` commands may work.
 
@@ -369,7 +372,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 
 ## You can help
 
-Do you have an analyzer from this family and a Prologix adapter? Then please [open an issue](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues) and say how it went, good or bad. Reports from **Windows** or a **Raspberry Pi** and from **other R3261 and R3361 models** help most. Does the [SDR partner](docs/SDR.md) work with your **SDR++** or **Gqrx**? Only OnAir has been tried so far. Ideas are welcome, too.
+Do you have an analyzer from this family and a Prologix adapter? Then please [open an issue](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues) and say how it went, good or bad. Reports from **Windows 11** or a **Raspberry Pi** and from **other R3261 and R3361 models** help most. Does the [SDR partner](docs/SDR.md) work with your **SDR++** or **Gqrx**? Only OnAir has been tried so far. Ideas are welcome, too.
 
 ## Build it yourself
 

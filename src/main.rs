@@ -215,6 +215,9 @@ fn serve(o: Opts) -> Res<()> {
     let mut sa = connect(&o)?;
     let model = sa.model()?;
     println!("Connected: {model} at GPIB {} via {}", o.addr, sa.port_name());
+    if sa.delay() > 10.0 {
+        println!("The adapter's driver holds answers back, so the picture comes less often without Turbo. docs/GPIB.md tells how to change that (\"Latency\").");
+    }
     if sa.turbo_left_over() == Ok(true) {
         println!("Turbo was still running from last time. It's off now.");
     }

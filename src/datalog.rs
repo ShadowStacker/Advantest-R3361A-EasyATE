@@ -225,23 +225,35 @@ impl Trace {
         Some(if middle > self.bottom + 0.5 { middle } else { part_of(&v, 0.9) - 5.0 })
     }
 
-    /// The noise next to a window. If there's more on one side, something is there, and the other one counts.
-    fn noise_beside(&self, a: usize, b: usize) -> f64 {
+    /// The noise next to a window, without the windows of the `others`. If there's more on one side, something is there, and the
+    /// other one counts.
+    fn noise_beside(&self, a: usize, b: usize, others: &[(f64, f64)]) -> f64 {
         let n = (b - a + 1).max(60);
-        let (left, right) = (a.saturating_sub(n).max(self.first).min(a)..a, b + 1..(b + 1 + n).min(POINTS));
-        match (self.noise(left.clone()), self.noise(right.clone())) {
-            (Some(l), Some(r)) if (l - r).abs() < 3.0 => self.noise(left.chain(right)),
+        let taken: Vec<_> = others.iter().filter_map(|w| self.points(*w)).filter(|w| *w != (a, b)).collect();
+        let free = |i: &usize| !taken.iter().any(|(x, y)| (x..=y).contains(&i));
+        let left: Vec<usize> = (self.first.min(a)..a).rev().filter(free).take(n).collect();
+        let right: Vec<usize> = (b + 1..POINTS).filter(free).take(n).collect();
+        match (self.quietest(&left), self.quietest(&right)) {
+            (Some(l), Some(r)) if (l - r).abs() < 3.0 => self.noise(left.into_iter().chain(right)),
             (Some(l), Some(r)) => Some(l.min(r)),
             (l, r) => l.or(r),
         }.or_else(|| self.noise(self.first..POINTS)).unwrap_or(self.bottom)
     }
 
-    /// The signal in a window. None if that isn't on the screen.
-    fn read(&self, window: (f64, f64)) -> Option<Reading> {
+    /// The noise among points in a row. If something fills most of them, for example a station that isn't in the log, a third of them
+    /// is far below the rest, and that's the noise. Noise alone never differs that much.
+    fn quietest(&self, points: &[usize]) -> Option<f64> {
+        let all = self.noise(points.iter().copied())?;
+        let parts = points.chunks(points.len().div_ceil(3)).filter_map(|p| self.noise(p.iter().copied()));
+        Some(parts.fold(all, |low, p| if p < all - 10.0 { low.min(p) } else { low }))
+    }
+
+    /// The signal in a window. None if that isn't on the screen. `others`: the windows of the other signals.
+    fn read(&self, window: (f64, f64), others: &[(f64, f64)]) -> Option<Reading> {
         let (a, b) = self.points(window)?;
         let l = &self.levels;
         let top = (a..=b).max_by(|x, y| l[*x].total_cmp(&l[*y]))?;
-        let rise = l[top] - self.noise_beside(a, b);
+        let rise = l[top] - self.noise_beside(a, b, others);
         // at the edge of the window, it can be the flank of something stronger outside
         let flank = top == a && a > self.first && l[a - 1] > l[top] || top == b && b < LAST && l[b + 1] > l[top];
         let there = rise >= SURE && !flank;
@@ -840,7 +852,7 @@ impl Log {
         }
         let trace = Trace::new(scale, details, levels);
         let windows = self.windows();
-        self.seen = windows.iter().map(|w| trace.as_ref().filter(|_| self.sharp(*w))?.read(*w)).collect();
+        self.seen = windows.iter().map(|w| trace.as_ref().filter(|_| self.sharp(*w))?.read(*w, &windows)).collect();
         let noise = trace.as_ref().and_then(|x| {
             let taken: Vec<_> = windows.iter().filter_map(|w| x.points(*w)).collect();
             let noise = x.noise((x.first..POINTS).filter(|i| !taken.iter().any(|(a, b)| (a..=b).contains(&i)))).or_else(|| x.noise(x.first..POINTS))?;
@@ -1259,7 +1271,7 @@ pub fn test_signal(sa: &mut R3361, limits: &Limits, left: &mut Option<Setup>) ->
                 continue;
             }
             let trace = Trace::new(&look.scale, &sa.details()?, &look.levels());
-            let seen = trace.and_then(|t| t.read((look.scale.start, look.scale.stop))).filter(|r| r.there && (r.level - TEST_DBM).abs() < 5.0);
+            let seen = trace.and_then(|t| t.read((look.scale.start, look.scale.stop), &[])).filter(|r| r.there && (r.level - TEST_DBM).abs() < 5.0);
             let seen = seen.ok_or_else(|| Stop::Failed("the analyzer's test signal didn't show up".into()))?;
             level.add(seen.level);
             if let Some(f) = seen.f {
@@ -1639,7 +1651,7 @@ mod tests {
         }
 
         fn read(&mut self, signals: &[(f64, f64, f64)], window: (f64, f64)) -> Reading {
-            Trace::new(&scale(), &details(), &self.sweep(signals)).unwrap().read(window).unwrap()
+            Trace::new(&scale(), &details(), &self.sweep(signals)).unwrap().read(window, &[]).unwrap()
         }
     }
 
@@ -1699,12 +1711,30 @@ mod tests {
         assert!(r.there && r.f.is_none() && near(r.level, -10.0, 0.5), "{r:?}");
         // a window without a point in it, one at the edge, and one off the screen
         let trace = Trace::new(&scale(), &details(), &sky.sweep(&[(905.5e6, -20.0, 0.0)])).unwrap();
-        assert!(near(trace.read((905.5e6, 905.501e6)).unwrap().level, -20.0, 0.5));
-        assert!(trace.read((904e6, 905.8e6)).unwrap().there && trace.read((900e6, 904e6)).is_none() && trace.read((925.1e6, 926e6)).is_none());
+        assert!(near(trace.read((905.5e6, 905.501e6), &[]).unwrap().level, -20.0, 0.5));
+        assert!(trace.read((904e6, 905.8e6), &[]).unwrap().there && trace.read((900e6, 904e6), &[]).is_none() && trace.read((925.1e6, 926e6), &[]).is_none());
         assert!(Trace::new(&Scale { unit: "V", ..scale() }, &details(), &trace.levels).is_none() && Trace::new(&Scale { stop: 905e6, ..scale() }, &details(), &trace.levels).is_none());
         // in other units, it's still dBm
         let other = Trace::new(&Scale { unit: "dBuV", reference: 107.0, ..scale() }, &details(), &trace.levels.iter().map(|l| l + 107.0).collect::<Vec<_>>()).unwrap();
-        assert!(near(other.read((905.2e6, 905.8e6)).unwrap().level, -20.0, 0.5));
+        assert!(near(other.read((905.2e6, 905.8e6), &[]).unwrap().level, -20.0, 0.5));
+    }
+
+    /// Two radio stations close together, the second one at the edge of the screen: all that's next to it is the first one.
+    #[test]
+    fn a_strong_neighbor_is_no_noise() {
+        let mut sky = Sky(4);
+        let end = scale().stop;
+        let (near_one, edge) = ((end - 2.2e6, -20.0, 1e6), (end - 0.6e6, -25.0, 0.2e6));
+        let (w, v) = ((end - 1.2e6, end + 0.1e6), (end - 3.2e6, end - 1.2e6));
+        for others in [&[w, v][..], &[]] {
+            for _ in 0..200 {
+                let trace = Trace::new(&scale(), &details(), &sky.sweep(&[near_one, edge])).unwrap();
+                assert!(trace.read(w, others).unwrap().there && trace.read(v, others).unwrap().there, "{}", others.len());
+            }
+            // when it's off the air, its neighbor doesn't make it one
+            let hits = (0..2000).filter(|_| Trace::new(&scale(), &details(), &sky.sweep(&[near_one])).unwrap().read(w, others).unwrap().there).count();
+            assert!(hits <= 2, "{hits} with {}", others.len());
+        }
     }
 
     #[test]
@@ -1712,7 +1742,7 @@ mod tests {
         let mut sky = Sky(3);
         let mut read = |down: f64, level: f64| {
             let levels: Vec<f64> = sky.sweep(&[(915e6, level + down, 0.0)]).iter().map(|l| (l - down).max(-80.0)).collect();
-            Trace::new(&scale(), &details(), &levels).unwrap().read((914.6e6, 915.4e6)).unwrap()
+            Trace::new(&scale(), &details(), &levels).unwrap().read((914.6e6, 915.4e6), &[]).unwrap()
         };
         let hits = [12.0, 14.0, 25.0].map(|down| (0..1000).filter(|_| read(down, -90.0).there).count());
         assert!(hits.iter().all(|n| *n <= 2), "{hits:?}");

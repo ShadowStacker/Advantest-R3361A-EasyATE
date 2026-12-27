@@ -82,6 +82,7 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 main { position: relative; flex: 1; min-height: 0; background: var(--plot); } main:has(~ #fall:not([hidden])), main:has(~ #logbox:not([hidden])) { min-height: min(120px, 40%); }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
 #banner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #15191df2; border: 1px solid var(--accent); border-radius: 4px; padding: 10px 14px; max-width: 380px; text-align: center; display: none; }
+#banner p { margin: 4px 0 0; } body.lost #plot { opacity: .4; }
 #alarm { position: absolute; left: 56px; right: 20px; top: 24px; display: none; gap: 8px; align-items: center; background: #2b2414f2; border: 1px solid var(--accent); border-radius: 4px; padding: 8px 12px; }
 #alarm.danger { background: #571a1ff2; border: 2px solid var(--err); font-size: 15px; font-weight: 600; } #alarm span { flex: 1; }
 
@@ -296,6 +297,7 @@ body.popped > :not(dialog) { position: static !important; flex: 1 !important; wi
   #marks td { padding: 0 5px; } #marks td:nth-child(2) { width: 104px; } #marks td:nth-child(3) { width: 84px; } #marks td:nth-child(4) { width: 112px; } #marks td:nth-child(5) { width: 74px; }
 }
 @media (max-width: 900px) { #hrcols { grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; } .hrbar { flex-wrap: wrap; } } @media (max-width: 500px) { #hrcols th:nth-child(4), #hrcols td:nth-child(4) { display: none; } } @media (max-width: 900px) { #strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } #hint, #single, .top span { display: none; } .top h2 { flex: 1; } }
+@media (max-width: 1150px) { #brand { display: none; } #menus button { padding: 3px 6px; } #bar:has(#recbar:not([hidden]), #logbar:not([hidden])) :is(#fps, #shotbtn) { display: none; } }
 @media (max-width: 1000px) { #fps, #shotbtn { display: none; } }
 @media (max-width: 700px) {
   #strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cell button { padding-right: 5px; } .cell input { padding: 0 5px; }

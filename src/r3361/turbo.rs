@@ -134,6 +134,12 @@ impl Turbo {
 
     /// Something is sent that may change settings, also those which don't come with the pictures. And there may be pictures now if
     /// there weren't before.
+    /// The adapter was away. If the program still runs, it has to be told again to send its pictures.
+    pub fn came_back(&mut self) {
+        self.pointed = false;
+        self.settings_change();
+    }
+
     pub fn settings_change(&mut self) {
         self.all = None;
         self.checked = false;
