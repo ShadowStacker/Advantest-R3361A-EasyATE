@@ -53,9 +53,10 @@ function logRow(data, kind, { only = null, change = false, ppm = false, noise = 
   const say = (v, digits = 2) => { const x = +v.toFixed(digits), t = unit ? minus(x) : fmtF(v); return (signed && x > 0 ? "+" : "") + (unit ? t : minus(t)); };
   return { kind, curves, lo, hi, unit, signed, say, title: kind === "level" ? change ? "Change of the level, dB" : "Level, dBm" : kind === "hz" ? `Change of the frequency${ppm ? ", ppm" : ""}` : "Width" };
 }
-// The numbers at its axis, as [value, text]
+// The numbers at its axis, as [value, text]. One or two alone wouldn't tell how much the curve moves, so then they're closer together
 function marksOf(row, most) {
-  const all = roundOnes(row.lo, row.hi, most), by = all.length > 1 ? all[1] - all[0] : 1, digits = Math.max(0, -Math.floor(Math.log10(by) + 1e-9));
+  let all = roundOnes(row.lo, row.hi, most); if (all.length < 3) all = roundOnes(row.lo, row.hi, 1.7 * most, [1, 2, 2.5, 5, 10]);
+  const digits = [0, 1, 2].find(n => all.every(v => Math.abs(v.toFixed(n) - v) < 1e-6)) ?? 3;
   return all.map(v => [v, row.unit ? (row.signed && v > 0 ? "+" : "") + minus(v.toFixed(digits)) : (row.signed && v > 0 ? "+" : "") + minus(fmtF(v))]);
 }
 // Collects the same calls as a canvas' path, for an SVG

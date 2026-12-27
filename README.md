@@ -58,7 +58,7 @@ For the keys, the knob, the markers and everything else, Turbo calls Advantest's
 
 The firmware, the calibration and your saved settings are never written to. EasyATE also wants a backup of the calibration first, and it checks that it knows your firmware: Turbo needs version F00 from 1994.
 
-It's brand new. So far, it has run in one real analyzer, for up to seven hours at a time. If you try it, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).
+It's brand new. So far, it has run in one real analyzer, for nearly nine hours at a time. If you try it, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).
 
 **[The whole story](docs/TURBO.md#how-we-found-it)** · [Is it safe?](docs/TURBO.md#is-that-safe-for-the-analyzer) · [How it's tested](docs/TURBO.md#how-well-is-it-tested) · [The program, with comments](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/helper/turbo.s)
 

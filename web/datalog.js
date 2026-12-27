@@ -1,8 +1,9 @@
 // The data log: how strong a few signals are, where, and how wide, with every sweep, for minutes or for days. The program does the
 // logging, see src/datalog.rs. What's wanted and what came of it are in the side panel, and the chart is below the plot, see logchart.js.
 // `run`: the log that's running, as the program tells it with every trace. `open`: the name of the one that's shown. `form`: what the next
-// one is about. `note`: the one that someone is writing, {id, t}. `ended`: the one that was stopped here, as an answer from before can come later
-const LG = { run: null, open: "", list: [], folder: "", trouble: "", ended: "", drawn: "", filled: 0, note: {}, form: { signals: [], only: false, follow: true, check: "30", hours: "0", add: "", name: "" } };
+// one is about. `note`: the one that someone is writing, {id, t}. `ended`: the one that was stopped here, as an answer from before can come later.
+// `seen`: what was there in the last seconds
+const LG = { run: null, open: "", list: [], folder: "", trouble: "", ended: "", drawn: "", filled: 0, note: {}, seen: null, form: { signals: [], only: false, follow: true, check: "30", hours: "0", add: "", name: "" } };
 try { Object.assign(LG.form, JSON.parse(localStorage.getItem("easyate_logform"))); } catch (e) { /* there's none yet */ }
 const LOG_RUNS = "The data log is running. Stop it before you change the settings.";
 const logging = () => !!LG.run, tied = () => watching() || logging();   // the settings have to stay as they are
@@ -13,7 +14,7 @@ function showLogRun(run) {
   const trouble = run?.error ?? "", was = LG.run; if (trouble && trouble !== LG.trouble) log(trouble, true);
   LG.trouble = trouble; LG.run = run = trouble || run?.name === LG.ended ? null : run; if (was && run && was.changed !== run.changed) refreshSettings();
   if (run && !was) { if (!LG.open) { openLog(run.name, localStorage.getItem("easyate_logchart") !== ""); } renderLogs(); } else if (was && !run) logOver(was);
-  logClock(); if (performance.now() - LG.filled > 250) { fillLog(); fillForm(); }
+  keepSeen(); logClock(); if (performance.now() - LG.filled > 250) { fillLog(); fillForm(); }
 }
 function logClock() {
   const r = LG.run, now = clockNow(); $("logbar").hidden = !r; if (!r) return;
@@ -108,18 +109,34 @@ function addSignal(f, width = 0) {
   const all = LG.form.signals; if (all.length >= LOG_INKS.length) return log(`${LOG_INKS.length} signals are the most.`, true);
   all.push({ f, half: +Math.max(.75 * width, 3 * (S.rbw || 0), 5 * (T.stop - T.start) / last()).toPrecision(2), name: "", limit: null, below: false }); return all.at(-1);
 }
-const foundNow = () => findSignals(T.levels, T.start, T.stop, {}, S.rbw || 0, 40).filter(s => s.f >= range().start && s.f <= range().stop);
+// The highest level of every point in the last seconds, and the next highest. A single sweep shows only a part of a radio station, which moves
+// to and fro, and mostly none of the short packets that a node sends. Old ones sink by 3 dB a second
+function keepSeen() {
+  if (!panelOpen("dl") || LG.open || past || !T?.fresh || isZero()) return LG.seen = null;
+  const at = performance.now(), key = [T.start, T.stop, T.ref, T.dbdiv, T.unit, S.rbw, T.levels.length].join(), had = LG.seen, L = T.levels; if (had?.key !== key) return LG.seen = { key, at, once: [...L], twice: L.map(() => Math.min(...L)), n: 1 };
+  const less = 3 * (at - had.at) / 1e3; had.at = at; had.n++; L.forEach((v, i) => { const a = had.once[i] - less; had.once[i] = Math.max(a, v); had.twice[i] = Math.max(had.twice[i] - less, Math.min(a, v)); });
+}
+// What was there at least twice. The lines that a packet leaves where it begins or ends are narrower than the analyzer's filter, so they're no
+// signals. And a gap that's narrower than two filters doesn't part two of them: they'd share a window anyway
+const around = (L, k, of) => k ? L.map((v, i) => of(...L.slice(Math.max(0, i - k), i + k + 1))) : L;
+function seenNow(L = LG.seen?.n > 1 ? LG.seen.twice : T.levels) {
+  const filter = (S.rbw || 0) / (T.stop - T.start) * last(), a = Math.floor(filter / 4), b = Math.round(filter); return around(around(around(around(L, a, Math.min), a, Math.max), b, Math.max), b, Math.min);
+}
+const foundNow = (L = seenNow()) => findSignals(L, T.start, T.stop, {}, S.rbw || 0, 40).filter(s => s.f >= range().start && s.f <= range().stop);
 function addAll() {
   if (!T || past || isZero()) return; const all = LG.form.signals, held = f => all.some(s => { const w = windowFor(s); return f > w.a && f < w.b; });
-  const found = foundNow().filter(s => !held(s.f)).slice(0, LOG_INKS.length - all.length).sort((a, b) => a.f - b.f); found.forEach(s => addSignal(s.f, s.width));
-  if (!found.length) log(all.length < LOG_INKS.length ? "Nothing else stands out from the noise." : `${LOG_INKS.length} signals are the most.`); changedSignals();
+  // the flank of a strong one isn't another signal: between two of them, there has to be a valley of 10 dB
+  let L = seenNow(), found = foundNow(L); if (!found.length) found = foundNow(L = seenNow(LG.seen?.once));
+  const taken = [], clear = s => taken.every(o => Math.min(...L.slice(Math.min(s.i, o.i), Math.max(s.i, o.i) + 1)) < s.level - 10);
+  const had = all.length; for (const s of found) if (all.length < LOG_INKS.length && clear(s)) { taken.push(s); if (!held(s.f)) addSignal(s.f, s.width); }
+  all.push(...all.splice(had).sort((a, b) => a.f - b.f)); if (all.length === had) log(all.length < LOG_INKS.length ? "Nothing else stands out from the noise." : `${LOG_INKS.length} signals are the most.`); changedSignals();
 }
 function changedSignals() { keepLogForm(); showSignals(); fillForm(); draw(); }
 // A click in the plot adds what's there. Explore listens to clicks as well
 const clickedBefore = onPlotClick;
 onPlotClick = (i, more) => {
   if (more || !panelOpen("dl") || LG.open || LG.run || past || isZero() || CK.job.state === "running") return clickedBefore(i, more);
-  const f = exactly(i), all = LG.form.signals, n = all.findIndex(s => { const w = windowFor(s); return f > w.a && f < w.b; }), near = foundNow().find(s => Math.abs(s.f - f) < Math.max(s.width, (T.stop - T.start) / 100));
+  const f = exactly(i), all = LG.form.signals, n = all.findIndex(s => { const w = windowFor(s); return f > w.a && f < w.b; }), of = found => found.find(s => Math.abs(s.f - f) < Math.max(s.width, (T.stop - T.start) / 100)), near = of(foundNow()) ?? of(foundNow(seenNow(LG.seen?.once)));
   if (n < 0) { addSignal(near?.f ?? f, near?.width); changedSignals(); } $("lg-signals").children[n < 0 ? all.length - 1 : n]?.querySelector("input").focus(); return true;
 };
 function setupParts() {

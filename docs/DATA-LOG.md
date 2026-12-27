@@ -20,7 +20,7 @@ What drifts, and what happens while you're away? The **data log** notes how stro
 
 1. Go where your signals are. They all have to be in the picture, and none of them should run off the top of the screen.
 2. Switch [Turbo](TURBO.md) on. It brings two to three times as many sweeps. And only with Turbo does anyone know if a sweep got lost.
-3. Open the tab **Data log** at the top of the page, and click the signals in the plot.
+3. Open the tab **Data log** at the top of the page, and click the signals in the plot. **Add all that stand out** takes them all at once.
 4. Click **Start the log**, and let it run. **You can close the page,** but not the program, and the computer mustn't go to sleep.
 5. Click **Stop the log**. It stays in the list **Your logs**, together with a report as a PDF.
 
@@ -84,6 +84,7 @@ When a log ends, its report is saved as a PDF next to it, in the folder `logs`. 
 - **Levels** are right to about ±1.5 dB, and frequencies to about 1% of the span, now and then only to 2%. **What has changed** is known much better.
 - **For small drifts, choose a small span.** The log can tell a tenth of a point of the sweep, and there are always 701 of them. Besides, the analyzer's own frequency is much steadier in a span of 2 MHz or less.
 - **The analyzer needs to warm up as well.** Its manual says half an hour, and its data sheet counts from a full hour.
+- **How steady is it when it's warm?** A log of its own test signal, over seven minutes in a span of 2 MHz: from one sweep to the next, the level changed by 0.01 dB and the frequency by 60 Hz on average, now and then by up to 540 Hz. The averages of half a minute stayed within 0.03 dB and 40 Hz.
 
 | Span | Sweeps a second | [With Turbo](TURBO.md) | Then the next one comes after | One point | Its own frequency shakes by up to |
 |---|---|---|---|---|---|

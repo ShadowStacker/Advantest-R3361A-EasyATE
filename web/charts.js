@@ -2,8 +2,8 @@
 const SVG = "http://www.w3.org/2000/svg";
 const drawn = (tag, more, text) => { const e = document.createElementNS(SVG, tag); for (const k in more) e.setAttribute(k, more[k]); if (text != null) e.textContent = text; return e; };
 // round numbers for an axis, no more than `most`
-function roundOnes(lo, hi, most) {
-  const raw = (hi - lo) / most, p = 10 ** Math.floor(Math.log10(raw)), step = p * [1, 2, 5, 10].find(m => m * p >= raw * .999), all = [];
+function roundOnes(lo, hi, most, steps = [1, 2, 5, 10]) {
+  const raw = (hi - lo) / most, p = 10 ** Math.floor(Math.log10(raw)), step = p * steps.find(m => m * p >= raw * .999), all = [];
   for (let n = Math.ceil(lo / step - 1e-9); n * step <= hi + step * 1e-9; n++) all.push(+(n * step).toPrecision(12)); return all;
 }
 const linePath = points => points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
