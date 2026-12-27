@@ -1102,31 +1102,6 @@ pub fn talk(sa: &mut R3361, limits: &Limits, task: &Task, left: &mut Option<Setu
 
 const EXTENSION: &str = ".json";
 
-/// The PDF of a check has the name of its file.
-fn as_pdf(name: &str) -> String {
-    format!("{}.pdf", name.trim_end_matches(EXTENSION))
-}
-
-fn from_base64(text: &str) -> Option<Vec<u8>> {
-    let (mut out, mut bits, mut n) = (Vec::with_capacity(text.len() / 4 * 3), 0_u32, 0);
-    for c in text.trim_end_matches('=').bytes() {
-        let six = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        (bits, n) = (bits << 6 | u32::from(six), n + 6);
-        if n >= 8 {
-            n -= 8;
-            out.push((bits >> n & 0xff) as u8);
-        }
-    }
-    Some(out)
-}
-
 /// The results so far, a file for each.
 pub struct Reports {
     pub store: Store,
@@ -1174,38 +1149,20 @@ impl Reports {
         let mut all = self.read(name).ok_or("that file can't be read")?;
         change(&mut all);
         self.store.write(name, all.to_string().as_bytes(), true)?;
-        self.forget_pdf(name);
+        self.store.forget_pdf(name);
         Ok(())
-    }
-
-    /// Its report as a PDF, in Base64. The page makes that, and it's kept next to the file of the check until something about it changes.
-    pub fn keep_pdf(&self, name: &str, base64: &str) -> Res<String> {
-        self.store.path(name)?;
-        let data = from_base64(base64).filter(|d| d.starts_with(b"%PDF-")).ok_or("that isn't a PDF")?;
-        let pdf = as_pdf(name);
-        self.store.write(&pdf, &data, true).map(|()| pdf)
-    }
-
-    /// Where a PDF is. Like with the other files, a request can't reach anything else with that.
-    pub fn pdf(&self, pdf: &str) -> Option<PathBuf> {
-        self.store.path(&format!("{}{EXTENSION}", pdf.strip_suffix(".pdf")?)).ok()?;
-        Some(self.store.folder.join(pdf)).filter(|p| p.is_file())
-    }
-
-    fn forget_pdf(&self, name: &str) {
-        let _ = std::fs::remove_file(self.store.folder.join(as_pdf(name))); // mostly there's none
     }
 
     pub fn delete(&mut self, name: &str) -> Res<()> {
         self.store.delete(name)?;
-        self.forget_pdf(name);
+        self.store.forget_pdf(name);
         Ok(())
     }
 
     pub fn rename(&mut self, name: &str, to: &str) -> Res<String> {
         let new = self.store.rename(name, to)?;
         if new != name {
-            self.forget_pdf(name);
+            self.store.forget_pdf(name);
         }
         if self.last.as_deref() == Some(name) {
             self.last = Some(new.clone());
@@ -1218,7 +1175,7 @@ impl Reports {
         let mut all: Vec<Value> = self.store.names().iter().filter_map(|n| {
             let mut one = self.read(n)?;
             one["name"] = json!(n);
-            one["pdf"] = json!(self.pdf(&as_pdf(n)).is_some());
+            one["pdf"] = json!(self.store.pdf(&self.store.as_pdf(n)).is_some());
             if let Value::Object(m) = &mut one["result"]["pictures"] {
                 m.retain(|k, _| k == "all" || k == "low");
             }
@@ -1741,22 +1698,20 @@ mod tests {
         let mut r = Reports::new(folder.0.clone());
         r.save(&json!({"name": "Node"}), &json!({"f": 9e8}), "R3361A", 5.0).unwrap();
         let has = |r: &Reports| r.json()["list"][0]["pdf"] == true;
-        assert!(!has(&r) && r.pdf("Node.pdf").is_none());
+        assert!(!has(&r) && r.store.pdf("Node.pdf").is_none());
         // "%PDF-1.5" and a few more bytes, among them all 64 characters
-        assert_eq!(from_base64("AAECA/8=").as_deref(), Some(&[0, 1, 2, 3, 255][..]));
-        assert_eq!(from_base64("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/").map(|b| (b.len(), b[47])), Some((48, 0xbf)));
-        assert!(from_base64("a b").is_none() && r.keep_pdf("Node.json", "AAEC").is_err() && r.keep_pdf("other.json", "JVBERi0xLjU=").is_err());
-        assert_eq!(r.keep_pdf("Node.json", "JVBERi0xLjU=").as_deref(), Ok("Node.pdf"));
-        assert_eq!(std::fs::read(r.pdf("Node.pdf").unwrap()).unwrap(), b"%PDF-1.5");
-        assert!(has(&r) && r.json()["list"].as_array().unwrap().len() == 1 && ["Node", "Node.json", "../Node.pdf", "x.pdf"].iter().all(|n| r.pdf(n).is_none()));
+        assert!(r.store.keep_pdf("Node.json", "AAEC").is_err() && r.store.keep_pdf("other.json", "JVBERi0xLjU=").is_err());
+        assert_eq!(r.store.keep_pdf("Node.json", "JVBERi0xLjU=").as_deref(), Ok("Node.pdf"));
+        assert_eq!(std::fs::read(r.store.pdf("Node.pdf").unwrap()).unwrap(), b"%PDF-1.5");
+        assert!(has(&r) && r.json()["list"].as_array().unwrap().len() == 1 && ["Node", "Node.json", "../Node.pdf", "x.pdf"].iter().all(|n| r.store.pdf(n).is_none()));
         // once something about the check changes, it would be wrong
         r.note("Node.json", json!({"rule": "own"}).as_object().unwrap()).unwrap();
         assert!(!has(&r));
         for go in [|r: &mut Reports| r.rename("Node.json", "New").map(|_| ()), |r: &mut Reports| r.delete("New.json")] {
             let name = r.json()["list"][0]["name"].as_str().unwrap().to_string();
-            r.keep_pdf(&name, "JVBERi0xLjU=").unwrap();
+            r.store.keep_pdf(&name, "JVBERi0xLjU=").unwrap();
             go(&mut r).unwrap();
-            assert!(!folder.0.join(as_pdf(&name)).exists());
+            assert!(!folder.0.join(r.store.as_pdf(&name)).exists());
         }
         assert!(r.json()["list"].as_array().unwrap().is_empty());
     }

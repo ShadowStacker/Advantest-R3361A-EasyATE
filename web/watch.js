@@ -86,7 +86,6 @@ async function stopBandWatch() {
 }
 
 // ---------- names and numbers ----------
-const percent = v => v ? +(100 * v).toPrecision(2) + "%" : "0%";
 // without the test signal, the frequencies are as the analyzer tells them
 const about = () => BW.data.watch?.ruler ? "" : "≈ ";
 const capital = s => s[0].toUpperCase() + s.slice(1);
@@ -223,9 +222,7 @@ function rowsIn(box, items, make, tell) {
   items.forEach((it, i) => { const e = box.children[i]; e.item = it; tell(e, it); });
 }
 const put = (e, text) => { if (e.textContent !== text) e.textContent = text; };
-const some = (n, word) => `${n} ${n === 1 ? word : word.endsWith("y") ? word.slice(0, -1) + "ies" : word + "s"}`;
-const hourMin = (t, sharp) => sharp ? hms(t) : hms(t).slice(0, 5), today = t => dayOf(t) === dayOf(clockNow());
-const fromTo = (a, b) => `${dayAndTime(a)} to ${dayOf(b) === dayOf(a) ? hourMin(b) : dayAndTime(b)}`;
+const today = t => dayOf(t) === dayOf(clockNow());
 function fillBandWatch() {
   if (!panelOpen("bw") || !$("bw-verdict") || !BW.source) return;
   const d = BW.data, w = d?.watch, live = !tape && watching(), over = finished(), plan = planNow();
@@ -256,11 +253,9 @@ function fillBandWatch() {
     const free = all.filter(([, mhz]) => !list.some(p => Math.abs(mhz * 1e6 - p.at) < .45 * (w.width + p.hi - p.lo))).map(c => c[0]);
     put($("bw-silent"), free.length ? `${capital(plan.word)}${free.length === 1 ? "" : "s"} ${runs(free)}` : "None.");
   }
-  // the transmissions, with a line for every new day
-  const items = []; let day = dayOf(clockNow());
-  for (const e of d.log) { const its = dayOf(e.from); if (its !== day) items.push({ day: its }); day = its; items.push(e); }
+  // the transmissions
   put($("bw-count"), sel ? "Heard on " + (sel.name ? `${plan.word} ${sel.label}` : sel.where) : `Heard (${d.count}), the newest first`); $("bw-only").hidden = $("bw-sdr").hidden = !sel;
-  rowsIn($("bw-heard"), items, makeHeard, (e, it) => {
+  rowsIn($("bw-heard"), withDays(d.log, e => e.from, dayOf(clockNow())), makeHeard, (e, it) => {
     const [time, name, long, level] = e.parts, p = d.places[it.place]; e.disabled = !!it.day; e.classList.toggle("day", !!it.day); e.classList.toggle("now", !!it.on && !over);
     put(time, it.day ?? hms(it.from)); put(name, it.day ? "" : p ? nameOfPlace(p) || p.where : about() + fmtF(tidy(it.f, 1e4))); put(long, it.day ? "" : howLong(it)); put(level, it.day ? "" : fmtL(it.level, "dBm", 0));
   });

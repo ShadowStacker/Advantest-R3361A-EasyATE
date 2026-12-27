@@ -30,7 +30,7 @@ const isStrong = () => readPower(TC.form.power) > 31.5;
 // (not what someone is typing in there)
 function showLimit() {
   const field = $("tc-upto"), { node } = TS; if (!field) return; field.closest(".row").hidden = !node?.own; const say = $("tc-limit"); say.textContent = ""; if (!node?.own) return;
-  const n = upTo(), was = node.own.power; if (document.activeElement !== field) field.value = minus(n); field.nextSibling.textContent = `of ${minus(node.most)}`;
+  const n = upTo(), was = node.own.power; if (!field.matches(":focus")) field.value = minus(n); field.nextSibling.textContent = `of ${minus(node.most)}`;
   say.textContent = [isStrong() ? `${n > 9 ? "Careful: " : ""}2 W modules often break with more than 8 or 9, for example an E22-900M33S. Look up what yours can take.` : "", was > n ? `It's set to ${minus(was)} now, and it gets that back at the end. If that's too much for its module, turn it down in its app first.` : ""].filter(Boolean).join(" "); say.classList.toggle("bad", isStrong() && n > 9);
 }
 // where the node of an earlier check is now
@@ -74,13 +74,15 @@ function moreBox(v) {
 }
 
 // ---------- the report as a PDF ----------
-// The report's own page makes it, in a frame that nobody sees. EasyATE keeps it next to the file of the check
+// The report's own page makes it, in a frame that nobody sees
+async function pdfFrom(address) {
+  const frame = el("iframe", "unseen"); frame.src = address; frame.tabIndex = -1; frame.setAttribute("aria-hidden", "true");
+  try { await new Promise(done => { frame.onload = done; document.body.append(frame); }); return await frame.contentWindow.makePdf(); } finally { frame.remove(); }
+}
+const base64Of = blob => new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result.split(",")[1]); r.readAsDataURL(blob); });
+// EasyATE keeps it next to the file of the check
 async function savePdf(name) {
-  const frame = el("iframe", "unseen"); frame.src = "/report?name=" + encodeURIComponent(name); frame.tabIndex = -1; frame.setAttribute("aria-hidden", "true");
-  try {
-    await new Promise(done => { frame.onload = done; document.body.append(frame); }); const blob = await frame.contentWindow.makePdf(), data = await new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result.split(",")[1]); r.readAsDataURL(blob); });
-    const { pdf } = await api("/api/transmitters", { do: "pdf", name, data }); const one = TC.list.find(v => v.name === name); if (one) one.pdf = true; return pdf;
-  } finally { frame.remove(); }
+  const data = await base64Of(await pdfFrom("/report?name=" + encodeURIComponent(name))), { pdf } = await api("/api/transmitters", { do: "pdf", name, data }), one = TC.list.find(v => v.name === name); if (one) one.pdf = true; return pdf;
 }
 const hasPdf = name => !!TC.list.find(v => v.name === name)?.pdf;
 async function getPdf(v) { try { const pdf = await savePdf(v.name), a = el("a"); a.href = "/transmitters/" + encodeURIComponent(pdf); a.download = pdf; a.click(); renderTx(); } catch (e) { log(e.message, true); } }

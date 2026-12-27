@@ -40,7 +40,7 @@ No attenuator, or no antenna socket? Then [measure through the air](#through-the
 ![First, an attenuator is screwed onto INPUT. Then a cable goes from the radio to the attenuator. 5 W go in, and 5 mW come out](images/transmitter-setup.svg)
 
 1. **Say what you'll connect:** the radio, the highest power that it can have, and the attenuator. Don't connect anything yet.
-2. Click **Set up the analyzer.** It goes into *transmitter mode*, where [nobody can set its own attenuator too low](INPUT-PROTECTION.md#what-the-guard-does).
+2. Click **Set up the analyzer.** It goes into *transmitter mode*, where [its own attenuator can't be set too low](INPUT-PROTECTION.md#what-the-guard-does). Only its PRESET key still turns it down, for two seconds, so leave that one alone until you're done.
 3. **Take the antenna off INPUT. Then the attenuator goes onto INPUT, and the radio to the attenuator.** Switch it on, but don't send yet.
 4. Click **Start the check,** and do what the page says. It listens for a moment without your radio. Then it says **Send now**, and tells you when you can stop.
 5. **When you're done,** switch the radio off, disconnect it, and click **End transmitter mode**.

@@ -4,9 +4,9 @@
 // A picture of the analyzer's screen (screenshot.js) keeps it busy in the same way, and is followed from here as well.
 const CK = { job: { state: "idle" }, following: false, trouble: "", about: "", ghosts: null };
 const CHECK_RUNS = "Wait until the measurement is done or stop it first.";
-// Whether the program is measuring by itself. It says so when someone wants something else meanwhile. Some things don't disturb a band watch
+// Whether the program is measuring by itself. It says so when someone wants something else meanwhile. Some things don't disturb a band watch or a data log
 const HARMLESS = ["guard", "guard_ack", "local", "auto_local", "watch_again"];
-const atWork = action => surveying() || CK.job.state === "running" && (log(CK.job.what === "screen" ? "Wait until the analyzer has sent its screen." : CHECK_RUNS, true), true) || watching() && !HARMLESS.includes(action) && (log(WATCH_RUNS, true), true);
+const atWork = action => surveying() || CK.job.state === "running" && (log(CK.job.what === "screen" ? "Wait until the analyzer has sent its screen." : CHECK_RUNS, true), true) || tied() && !HARMLESS.includes(action) && (log(watching() ? WATCH_RUNS : LOG_RUNS, true), true);
 // what's in the plot instead of the live picture, if that isn't a moment of the past: it has no time to move in
 const picture = () => past?.survey || past?.pair || past?.filter;
 const scalePicture = change => { if (past.survey) return scaleSurvey(change); if (past.filter) return scaleFilter(change); Object.assign(S, change); Object.assign(T, change); fill(); draw(); };
@@ -38,7 +38,7 @@ async function checkDone(j) {
   } catch (e) { log(e.message, true); }
   renderCheck();
 }
-const renderCheck = () => { renderGhosts(); renderNoise(); renderFilters(); renderTx(); renderBandWatch(); renderShot(); };
+const renderCheck = () => { renderGhosts(); renderNoise(); renderFilters(); renderTx(); renderBandWatch(); renderLogs(); renderShot(); };
 // what went wrong, in the panel that it's about
 const troubleBox = (...of) => { const d = el("div", "box warn", CK.trouble.replace(/\w$/, "$&.")); d.hidden = !CK.trouble || !of.includes(CK.about); return d; };
 function progressBox(what) {
@@ -55,15 +55,15 @@ function showCheck() {
 // ---------- showing two traces ----------
 function showPair(pair, view = null) {
   if (!past?.pair) { leavePast(); holdLive(); } if (pair.marks) { past.own ??= { marks, cur }; marks = pair.marks; cur = 0; }
-  const scale = { ref: pair.ref, dbdiv: 10, ndiv: pair.ndiv || 8, unit: "dBm" }; past.pair = pair; past.at = pair.at;
-  T = { start: pair.start, stop: pair.stop, levels: pair.one, ...scale, fresh: true, at: performance.now() }; S = thenS({ ...pair, ...scale, detector: "posi" });
+  const { ref, dbdiv = 10, ndiv = 8, unit = "dBm", detector = "posi" } = pair, scale = { ref, dbdiv, ndiv, unit }; past.pair = pair; past.at = pair.at;
+  T = { start: pair.start, stop: pair.stop, levels: pair.one, ...scale, fresh: true, at: performance.now() }; S = thenS({ ...pair, ...scale, detector });
   wish = view && { start: Math.max(pair.start, view.start), stop: Math.min(pair.stop, view.stop) };
   fill(); showMarks(); showWhen(); draw();
 }
 // zoom in on something in it, with at least 30 points of the trace
 function lookAround(lo, hi) { const more = Math.max(15 * (T.stop - T.start) / last(), .7 * (hi - lo)); goTo(lo - more, hi + more); log(""); }
 function savePairCsv() {
-  const p = past.pair, rows = [`# ${nowS().model}  ${p.title}, ${new Date(p.at).toLocaleString()}  RBW ${p.rbw} VBW ${p.vbw}${p.sweep ? ` sweep ${p.sweep}` : ""} ref ${p.ref} dBm positive peak`, ["freq_hz", ...p.names.map(n => n.replace(/\W+/g, "_") + "_dbm")].join()];
+  const p = past.pair, rows = [`# ${nowS().model}  ${p.title}, ${new Date(p.at).toLocaleString()}  RBW ${p.rbw} VBW ${p.vbw}${p.sweep ? ` sweep ${p.sweep}` : ""} ref ${p.ref} ${T.unit} detector ${S.detector}`, ["freq_hz", ...p.names.map(n => n.replace(/\W+/g, "_") + "_" + T.unit.toLowerCase().replace(/\W+/g, "_"))].join()];
   p.one.forEach((v, i) => rows.push([Math.round(freqAt(i)), v.toFixed(2), ...p.two ? [isNaN(p.two[i]) ? "" : p.two[i].toFixed(2)] : []].join()));
   download(new Blob([rows.join("\n") + "\n"], { type: "text/csv" }), "csv");
 }

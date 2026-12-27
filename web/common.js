@@ -22,8 +22,20 @@ function watts(w) {
   return `${by === 1 ? +w.toFixed(1) : +(w * by).toPrecision(2)} ${unit}`;
 }
 const wattsOf = dbm => watts(10 ** (dbm / 10 - 3));
+const percent = v => v ? +(100 * v).toPrecision(2) + "%" : "0%", some = (n, word) => `${n} ${n === 1 ? word : word.endsWith("y") ? word.slice(0, -1) + "ies" : word + "s"}`;
 // no more digits than a step of this size is worth
 const roundTo = (f, step) => { const p = 10 ** Math.floor(Math.log10(step)); return +(Math.round(f / p) * p).toPrecision(12); };
+
+// ---------- times ----------
+const hms = t => new Date(t).toTimeString().slice(0, 8), dayOf = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }), dayAndTime = t => `${dayOf(t)}, ${hms(t).slice(0, 5)}`;
+const lasted = ms => { const s = Math.round(ms / 1e3), m = Math.round(s / 60); return s < 90 ? s + " s" : m < 90 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const hourMin = (t, sharp) => sharp ? hms(t) : hms(t).slice(0, 5), fromTo = (a, b) => { const sharp = b - a < 6e5; return `${dayOf(a)}, ${hourMin(a, sharp)} to ${dayOf(b) === dayOf(a) ? "" : dayOf(b) + ", "}${hourMin(b, sharp)}`; };
+// a list with a line for every new day. `when`: the time of an entry, `day`: the one that needs no line
+function withDays(list, when, day = "") { const all = []; for (const e of list) { const its = dayOf(when(e)); if (its !== day) all.push({ day: its }); day = its; all.push(e); } return all; }
+
+// How far off a frequency read from a view of this width can be: the analyzer's scale is off by up to 0.8% of the span (measured), and
+// more in narrow views
+const scaleError = span => (span < 15e6 ? .02 : .008) * span;
 
 // ---------- curves ----------
 // the first one that isn't lower

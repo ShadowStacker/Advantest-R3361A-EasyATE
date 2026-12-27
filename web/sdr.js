@@ -46,7 +46,7 @@ async function sendSdr(f, how = {}) {
 }
 // The exact frequency of a signal. The analyzer has the same settings afterwards, and the picture goes on
 async function lookCloser(f, off, near) {
-  if (watching() || SV.job.state === "running" || CK.job.state === "running") return { why: "The analyzer is measuring, so it can't look for the exact frequency." };
+  if (tied() || SV.job.state === "running" || CK.job.state === "running") return { why: "The analyzer is measuring, so it can't look for the exact frequency." };
   SDR.doing = "Finding the exact frequency…"; showSdr(); showBusy(SDR.doing);
   try { const r = await api("/api/action", { name: "exact", arg: { freq: f, off, near } }); return r.busy ? { why: r.busy } : r; }
   catch (e) { return { why: e.message }; } finally { showBusy(null); }

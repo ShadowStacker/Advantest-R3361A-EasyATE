@@ -27,7 +27,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.14.0:** the [transmitter check](docs/TRANSMITTER-CHECK.md). Connect your handheld, LoRa node or SDR through an attenuator, and half a minute later you know how strong it really is, whether it's on frequency, and what it sends that it shouldn't. A [LoRa node on USB](docs/TRANSMITTER-CHECK.md#a-lora-node-on-usb-does-it-by-itself) even goes through all of its power settings by itself. With a report as a PDF. See [all changes](CHANGELOG.md).
+> **New in 1.15.0:** the [data log](docs/DATA-LOG.md). Click up to eight signals, and EasyATE notes how strong each one is, where it is and how wide, with every sweep, for minutes or for days. So you can see how far a radio drifts until it's warm, and what happened during the night, in one chart from the whole night down to a single sweep. With a report as a PDF. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 
@@ -35,7 +35,7 @@ No installer, no internet, no account.</p>
 
 ![The same half minute in two waterfalls, three times as fast as in real time. Without Turbo, 3.8 sweeps a second catch 33 of 60 short radio packets. With Turbo, 8.5 sweeps a second catch 53 of them](docs/images/turbo-race.svg)
 
-By itself, the R3361A sends a computer about four sweeps a second, and whatever happens in between is lost. We wanted to know why, so we read its firmware. The answer: its processor isn't too slow, it's busy with the wrong things. So EasyATE lends it a program of its own. It's just 1.7 KB, goes over the same old GPIB cable in three seconds, and is gone when you switch it off.
+By itself, the R3361A sends a computer about four sweeps a second, and whatever happens in between is lost. We wanted to know why, so we read its firmware. The answer: its processor isn't too slow, it's busy with the wrong things. So EasyATE lends it a program of its own. It's not even 2 KB, goes over the same old GPIB cable in three seconds, and is gone when you switch it off.
 
 ![Sweeps that reach the PC each second, normal and with Turbo: full span 4.1 and 11.7, with 30 ms sweeps 4.4 and 15.5, 1 GHz 4.0 and 11.7, 100 MHz 3.9 and 9.7, 20 MHz 3.9 and 10.8, 5 MHz 3.1 and 6.5, 1 MHz 3.5 and 8.6](docs/images/turbo-speed.svg)
 
@@ -58,7 +58,7 @@ For the keys, the knob, the markers and everything else, Turbo calls Advantest's
 
 The firmware, the calibration and your saved settings are never written to. EasyATE also wants a backup of the calibration first, and it checks that it knows your firmware: Turbo needs version F00 from 1994.
 
-It's brand new. So far, it has run in one real analyzer, and not for hours at a time yet. If you try it, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).
+It's brand new. So far, it has run in one real analyzer, for up to seven hours at a time. If you try it, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).
 
 **[The whole story](docs/TURBO.md#how-we-found-it)** · [Is it safe?](docs/TURBO.md#is-that-safe-for-the-analyzer) · [How it's tested](docs/TURBO.md#how-well-is-it-tested) · [The program, with comments](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/helper/turbo.s)
 
@@ -75,6 +75,7 @@ It's brand new. So far, it has run in one real analyzer, and not for hours at a 
 | 🌊 Catch what comes and goes | **[Waterfall](docs/WATERFALL.md):** every sweep is a line of color. Go back up to two hours, or record a whole night |
 | ⚡ Miss less of it | **[Turbo](docs/TURBO.md):** two to three times as many sweeps a second, and the analyzer's own keys work while the picture runs |
 | 🕒 Know who's on the air, and when | **[Band watch](docs/BAND-WATCH.md):** logs every transmission in a band for minutes or for a whole night, and shows how busy each channel is. For example, which of the 104 Meshtastic slots are in use |
+| 🌙 See what drifts, and what happened at night | **[Data log](docs/DATA-LOG.md):** notes the level, frequency and width of up to eight signals with every sweep, for minutes or for days. One chart goes from the whole night down to a single sweep, with events, notes and a report as a PDF |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
 | 🩺 See a part getting worse | **[Health record](docs/HEALTH.md):** keeps what each self-calibration had to correct, and says if a part has moved too far, or if the backup battery has lost it all |
@@ -158,6 +159,12 @@ Two Wi-Fi channels, a microwave oven, and Bluetooth hopping all over the place. 
 ![A night in the LoRa band: 7 of 104 Meshtastic slots in use, with a small chart of the night for each of them](docs/images/band-watch.jpg)
 
 A whole night in the LoRa band: 7 of the 104 Meshtastic slots were in use, the busiest one for 4% of the time. Each channel has a small chart of when it was busy, and a click shows its transmissions.
+
+### What drifts, and what happened?
+
+![A night at 433 MHz in one chart: the level and the frequency of four signals, with two notes, and below them when they were on the air. The panel beside it lists 66 events](docs/images/data-log.jpg)
+
+Four signals in one night, with every single sweep. A beacon drifts until it's warm. An old transmitter gets weaker, and is off the air for seven minutes. A weather sensor sends every ten minutes, and now and then, someone opens the garage gate. Click an event, and the chart goes there.
 
 ### The whole front panel, on your screen
 
@@ -297,6 +304,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The transmitter check](docs/TRANSMITTER-CHECK.md) | Which attenuator you need, how to test handhelds, LoRa nodes and SDRs, what the points mean, and which rules they're compared with |
 | [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
 | [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
+| [The data log](docs/DATA-LOG.md) | How to log signals for hours, how to read the chart, how exact it is, and what's in its files |
 | [Turbo](docs/TURBO.md) | What you gain, when it waits, whether it's safe for the analyzer, and how it works |
 | [The front panel](docs/FRONT-PANEL.md) | What you can click, SAVE and RECALL, and what works by hand only |
 | [Screenshots](docs/SCREENSHOT.md) | The analyzer's own screen as a picture, and how that works |
@@ -326,7 +334,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Only the Prologix GPIB-USB has been tried. One that takes the same `++` commands may work.
 
 **Where are my files?**<br>
-Next to the program, in the folders `recordings`, `surveys`, `filters`, `transmitters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
+Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
 
 **Are the band names right where I live?**<br>
 They follow the band plan of the US. Elsewhere the frequencies are still right, but some names won't be.
@@ -350,13 +358,13 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Filter check: what filters, cables and attenuators do to a signal, in plain words (1.12)
 - [x] SDR partner: click a signal, and your SDR program tunes to it. With a scanner that watches the whole band (1.13)
 - [x] Transmitter check: power, frequency, width and harmonics of handhelds, LoRa nodes and SDRs, with limits and a report as a PDF. LoRa nodes on USB go through all of their power settings by themselves (1.14)
+- [x] Data log: how levels and frequencies drift, and what happens at night, with every sweep, for minutes or for days (1.15)
 - [ ] The filter check for amplifiers
 - [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
 - [ ] Transmitter check: operate Meshtastic nodes on USB, too
 - [ ] A door for Python, LabVIEW and MATLAB: the analyzer understands SCPI over the network, like a modern one
 - [ ] Limit lines, and corrections for cables, attenuators and antennas
-- [ ] Logging for hours: how a level or a frequency drifts, for example while a radio warms up
 - [ ] More lessons
 
 ## You can help
@@ -390,6 +398,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/history.rs` | The waterfall's memory and recordings |
 | `src/survey.rs` | The survey |
 | `src/watch.rs`, `src/activity.rs` | The band watch: its setup, and how it finds and counts transmissions |
+| `src/datalog.rs` | The data log: what it notes with every sweep, its file, and how the chart gets any part of it at once |
 | `src/ruler.rs` | How far the analyzer's frequencies are off |
 | `src/ghosts.rs` | The ghost test |
 | `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |

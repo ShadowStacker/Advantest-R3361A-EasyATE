@@ -11,6 +11,7 @@ bus     = $1AC007       ; bus lines: 30 = NRFD, NDAC
 data    = $1AC00E
 gfx     = $1A8000       ; graphics chip, bit 14 = takes a word
 answer  = $102A34       ; what the firmware sends after a routine for an answer has returned
+pointer = $1045A2       ; which routine that is
 limit   = $10D678       ; where the firmware's memory manager ends. This program lies above that. 137000 after power-on and PRESET
 shown   = $13E944       ; trace A, corrected
 raw     = $13F944       ; what the converter has measured, 12 bits
@@ -46,11 +47,12 @@ on:     DC.W 0                  ; +A   1 = this loop runs
 passes: DC.W 0                  ; +C   how often the picture was drawn
 sweeps: DC.W 0                  ; +E
         DC.L $45415445          ; +10  "EATE", to recognize it by. Later versions keep everything up to here where it is
-        DC.W 1                  ; +14  version
+        DC.W 2                  ; +14  version
 able:   DC.W 0                  ; +16  1 = the PC can have pictures
 fresh:  DC.W 0                  ; a picture that the PC hasn't got yet
 waiting: DC.W 0                 ; the PC waits for one
 hungry: DC.W 0                  ; pictures sent since the loop last came around: after 4 the PC misses one, so that the screen and the keys live
+begun:  DC.W 0                  ; the main loop has sent the first byte of a picture
 
 ; ---------- into the main loop: only while it draws, so that the graphics chip isn't left in the middle of a command
 install: MOVEM.L D0/A0,-(A7)
@@ -71,6 +73,7 @@ i1:     MOVE.L #turbo,slot
         CLR.W waiting
         CLR.W fresh
         CLR.W hungry
+        CLR.W begun
         MOVE.W #1,able          ; (the first pass finds out)
         MOVE.W #1,on
         MOVEQ #$31,D7
@@ -87,7 +90,7 @@ turbo:  MOVE.L #base,limit      ; PRESET gives the firmware all of its memory ba
         BSR choose
         TST.W waiting
         BEQ.S u0
-        JSR $548E0              ; LCL pressed? The chip's interrupts are off, so nobody else notices
+        JSR $548E0              ; LCL pressed? (In case that sending has read the chip's news about it)
         TST.W able              ; no pictures any more: say so
         BEQ.S u9
         TST.W fresh             ; a picture was held back
@@ -191,8 +194,8 @@ orders: MOVE.B $104E20,D0       ; is there a command at all?
 o1:     BSR away
 o2:     JMP $54306
 
-; A key or a command may keep the main loop busy for minutes (a calibration). While the PC waits for a picture, the GPIB chip's interrupts
-; are off, and nothing else could be asked. So: no pictures from here to the next pass, and whoever waits is told so.
+; A key or a command may keep the main loop busy for minutes (a calibration). While the PC waits for a picture, it can't ask anything else.
+; So: no pictures from here to the next pass, and whoever waits is told so.
 away:   CLR.W able
         TST.W waiting
         BEQ.S a1
@@ -305,8 +308,21 @@ v4:     ADDQ.W #1,sweeps
 v5:     MOVEM.L (A7)+,D0-D7/A0-A6
         RTS
 
-; ---------- the PC has been waiting: its answer comes from here, as the firmware does it with late answers
-reply:  CLR.W waiting
+; ---------- the PC has been waiting: its answer comes from here. Meanwhile the GPIB chip's interrupts are off, as the firmware does it with
+; late answers. But PRESET starts the firmware anew and leaves the chip as it is: with its interrupts off, the analyzer wouldn't hear the
+; PC any more until it's switched off. So they're off only for moments. Of a picture, only the first byte is sent here. When the chip
+; wants the next one, it calls `sender`, and that sends the rest
+reply:  PEA $93.W
+        JSR $54874
+        ADDQ.L #4,A7
+        CLR.W waiting
+        MOVE.B $1024B0,D0       ; has it given up and sent a command instead? The firmware switches the interrupts on when that's done
+        OR.B $104BB9,D0
+        BNE y4
+        TST.W $106F3E
+        BNE y4
+        CMPI.L #base+4,pointer  ; or a question? Then it's reading the answer to that
+        BNE y2
         JSR $548E0              ; (sending reads the chip's status and with it the news about LCL)
         BTST #1,adsr
         BEQ.S y2                ; it has given up
@@ -316,8 +332,23 @@ reply:  CLR.W waiting
         MOVEQ #$4E,D0           ; N: no pictures now
         TST.W able
         BEQ.S y1
-        BSR picture
-        MOVE.B sweeps+1(PC),D0
+        MOVE.W #1,begun
+        MOVEQ #0,D0
+        MOVE.B shown,D0
+        MOVE.W D0,data
+        PEA $13.W
+        JSR $54874
+        ADDQ.L #4,A7
+y3:     TST.W begun             ; until it's done
+        BEQ.S y4
+        BTST #1,adsr            ; or the PC has gone
+        BEQ.S y5
+        MOVE.B bus,D0
+        ANDI.B #$30,D0
+        BNE.S y3
+y5:     CLR.W begun
+        BRA.S y2
+y4:     RTS
 y1:     MOVE.B D0,answer
         PEA $1.W
         JSR $552B8              ; sends it, and the end of the line
@@ -331,24 +362,34 @@ y2:     PEA $5.W                ; the chip's interrupts on again
         LEA 12(A7),A7
         RTS
 
-; ---------- the PC reads: called by the firmware in its GPIB interrupt
-sender: TST.W on
+; ---------- the PC reads, or takes the rest of a picture: called by the firmware in its GPIB interrupt
+sender: PEA $13.W               ; the chip's interrupts on again, see `reply`. (The processor doesn't take another one before this one is over)
+        JSR $54874
+        ADDQ.L #4,A7
+        TST.W on
         BEQ.S x3
         CMPI.L #base,limit      ; a PRESET, or the firmware has started anew: then nobody would send a late answer
         BNE.S x2
+        TST.W begun
+        BNE.S x5
         TST.W able
         BEQ.S x2
         TST.W fresh
         BEQ.S x1
         CMPI.W #4,hungry
         BCC.S x1
-        MOVEM.L D0-D6/A0-A4,-(A7)
+x5:     MOVEM.L D0-D6/A0-A4,-(A7)
         BSR.S picture
         MOVEM.L (A7)+,D0-D6/A0-A4
         MOVE.B sweeps+1(PC),D7
         BRA.S x4
-x1:     MOVE.W #1,waiting       ; nothing new yet: leave the interrupt without an answer, the main loop sends it.
-        UNLK A6                 ; The chip's interrupts stay off until then
+x1:     TST.W waiting           ; asked again? Then the chip's interrupts stay off until there's an answer: should it want one byte after
+        BEQ.S x6                ; the other from here, nothing else would ever be done
+        PEA $93.W
+        JSR $54874
+        ADDQ.L #4,A7
+x6:     MOVE.W #1,waiting       ; nothing new yet: leave the interrupt without an answer, the main loop sends it
+        UNLK A6
         UNLK A6
         RTS
 x2:     MOVEQ #$4E,D7           ; N
@@ -358,7 +399,8 @@ x4:     MOVE.B D7,answer
         MOVEQ #1,D7
         RTS
 
-picture: CLR.W fresh
+picture: MOVE.W #$2100,SR       ; the sweep's end, keys and the knob needn't wait for this
+        CLR.W fresh
         ADDQ.W #1,hungry
         LEA isr0,A0
         LEA data,A3
@@ -366,28 +408,36 @@ picture: CLR.W fresh
         MOVEQ #0,D0
         LEA shown,A4
         MOVE.W #2*points-1,D3
-        BSR.S t1
+        TST.W begun
+        BEQ.S t8
+        CLR.W begun
+        ADDQ.L #1,A4            ; the first byte has gone already
+        SUBQ.W #1,D3
+t8:     BSR.S t1
         TST.W D3
         BPL.S t9                ; the PC has gone
         LEA block,A4
         MOVEQ #2*extra-1,D3
+        BSR.S t1
+t9:     MOVE.W #$2700,SR
+        RTS
 t1:     MOVE.B (A4)+,D0
         MOVE.W D0,(A3)
         MOVE.W (A0),D1
         AND.W D4,D1
         BEQ.S t2                ; the PC hasn't taken it yet
 t0:     DBRA D3,t1
-t9:     RTS
+t7:     RTS
 t2:     MOVE.W (A0),D1
         AND.W D4,D1
         DBNE D2,t2
         BNE.S t0
         MOVE.W #200,D2          ; it takes a while: is anybody still there?
         BTST #1,adsr
-        BEQ.S t9
+        BEQ.S t7
         MOVE.W isr1,D1
         BTST #6,D1
-        BNE.S t9
+        BNE.S t7
         MOVE.B bus,D1
         ANDI.B #$30,D1
         BNE.S t2

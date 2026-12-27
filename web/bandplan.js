@@ -183,7 +183,7 @@ function pointAtBands(x) {
 }
 function leaveBands() { NAMED.held = false; pointAtBands(null); }
 function showBandTip() {
-  const tip = $("bandtip"), { lit, x, held } = NAMED, one = lit.length === 1, to = opensBand() || live() && !watching() ? "set the analyzer to it" : "zoom in on it"; if (!lit.length || !geo) return;
+  const tip = $("bandtip"), { lit, x, held } = NAMED, one = lit.length === 1, to = opensBand() || live() && !tied() ? "set the analyzer to it" : "zoom in on it"; if (!lit.length || !geo) return;
   tip.className = held ? "held" : "";
   if (one) { const head = el("b", "", lit[0][2]); head.append(el("span", "", rangeOfBand(lit[0]))); const kind = el("p", "hint"); kind.append(dotOf(lit[0]), USES[lit[0][3]][0]); tip.replaceChildren(head, kind, el("p", "", aboutBand(lit[0])), el("p", "hint", "Click: " + to)); }
   else {
@@ -201,5 +201,5 @@ function clickBands(x) {
   clearTimeout(NAMED.timer); Object.assign(NAMED, { lit, x, go: 0, held: true }); showBandTip(); draw();
 }
 // In Explore, it's opened there. Everywhere else, only the range changes
-const opensBand = () => panelOpen("ex") && !past && !watching();
+const opensBand = () => panelOpen("ex") && !past && !tied();
 function goBand(a) { const b = PLACES[ALLOC.indexOf(a)]; if (opensBand()) openBand(b); else goTo(b.lo, b.hi, 0); }

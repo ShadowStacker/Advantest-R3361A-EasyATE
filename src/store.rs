@@ -92,6 +92,49 @@ impl Store {
         }
         Ok(to)
     }
+
+    /// The PDF about a file has its name.
+    pub fn as_pdf(&self, name: &str) -> String {
+        format!("{}.pdf", name.trim_end_matches(self.extension))
+    }
+
+    /// A report about one of the files as a PDF, in Base64. The page makes that, and it's kept next to the file until something about that changes.
+    pub fn keep_pdf(&self, name: &str, base64: &str) -> Res<String> {
+        self.path(name)?;
+        let data = from_base64(base64).filter(|d| d.starts_with(b"%PDF-")).ok_or("that isn't a PDF")?;
+        let pdf = self.as_pdf(name);
+        self.write(&pdf, &data, true).map(|()| pdf)
+    }
+
+    /// Where a PDF is. Like with the other files, a request can't reach anything else with that.
+    pub fn pdf(&self, pdf: &str) -> Option<PathBuf> {
+        self.path(&format!("{}{}", pdf.strip_suffix(".pdf")?, self.extension)).ok()?;
+        Some(self.folder.join(pdf)).filter(|p| p.is_file())
+    }
+
+    pub fn forget_pdf(&self, name: &str) {
+        let _ = fs::remove_file(self.folder.join(self.as_pdf(name))); // mostly there's none
+    }
+}
+
+fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let (mut out, mut bits, mut n) = (Vec::with_capacity(text.len() / 4 * 3), 0_u32, 0);
+    for c in text.trim_end_matches('=').bytes() {
+        let six = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        (bits, n) = (bits << 6 | u32::from(six), n + 6);
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n & 0xff) as u8);
+        }
+    }
+    Some(out)
 }
 
 /// Names that Windows keeps for devices, with any extension.
@@ -154,5 +197,12 @@ pub mod tests {
         assert_eq!(s.rename("Day.txt", "day").unwrap(), "day.txt");
         s.delete(&new).unwrap();
         assert!(s.path(&new).is_err());
+    }
+
+    #[test]
+    fn base64() {
+        assert_eq!(from_base64("AAECA/8=").as_deref(), Some(&[0, 1, 2, 3, 255][..]));
+        assert_eq!(from_base64("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/").map(|b| (b.len(), b[47])), Some((48, 0xbf)));
+        assert!(from_base64("a b").is_none());
     }
 }

@@ -102,6 +102,6 @@ function savePage() { const copy = document.documentElement.cloneNode(true); cop
 const button = id => document.getElementById(id); button("print").onclick = () => window.print(); button("save").onclick = savePage; button("pdf").onclick = async e => { const b = e.target; b.disabled = true; try { keepAs(await pdfNow(), fileTitle() + ".pdf"); } finally { b.disabled = false; } };
 const readOne = async name => { const r = await fetch("/transmitters/" + encodeURIComponent(name)); if (!r.ok) throw new Error("That check isn't there any more."); return { ...await r.json(), name }; };
 const drawnReport = (async () => {
-  const asked = new URLSearchParams(location.search); try { if (asked.has("compare")) return await compareAll(asked.getAll("compare").filter(Boolean)); return reportOf(await readOne(asked.get("name") ?? "")); }
+  const asked = new URLSearchParams(location.search); try { if (asked.has("compare")) return await compareAll(asked.getAll("compare").filter(Boolean)); if (asked.has("log")) return await reportOfLog(asked.get("log"), +asked.get("from"), +asked.get("to")); return reportOf(await readOne(asked.get("name") ?? "")); }
   catch (e) { button("tools").remove(); const s = el("div", "sheet"); s.append(Object.assign(el("p", "", e instanceof TypeError && /fetch/i.test(e.message) ? "EasyATE isn't running. Start it again and load this page once more." : e.message), { id: "trouble" })); button("pages").replaceChildren(s); throw e; }
 })(); drawnReport.catch(() => {});

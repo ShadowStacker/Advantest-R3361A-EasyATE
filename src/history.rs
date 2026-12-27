@@ -58,9 +58,9 @@ impl Line {
                "rbw": d.rbw, "vbw": d.vbw, "sweep": d.sweep, "att": d.att, "detector": d.detector, "levels": s.levels(&self.counts)})
     }
 
-    /// There's next to nothing above the bottom line of the screen.
+    /// There's no noise above the bottom line of the screen, only signals, if anything at all. Then two sweeps can look the same.
     pub fn quiet(&self) -> bool {
-        self.counts.iter().filter(|c| **c > 0).count() < 10
+        self.counts.iter().filter(|c| **c == 0).count() > self.counts.len() / 2
     }
 
     /// The most time before `t` that it stands for. If the line before is older, there was a break.

@@ -19,10 +19,8 @@ const LUT = Uint32Array.from({ length: 256 }, (_, n) => {
 });
 
 // ---------- times ----------
-const hms = t => new Date(t).toTimeString().slice(0, 8), dayOf = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }), dayAndTime = t => `${dayOf(t)}, ${hms(t).slice(0, 5)}`;
-const lasted = ms => { const s = Math.round(ms / 1e3), m = Math.round(s / 60); return s < 90 ? s + " s" : m < 90 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const stopwatch = ms => { const s = Math.max(0, Math.floor(ms / 1e3)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
-const megabytes = b => b < 1e7 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e6) + " MB";
+const megabytes = b => b < 1e5 ? Math.round(b / 1e3) + " kB" : b < 1e7 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e6) + " MB";
 const clockNow = () => Date.now() + skew;
 const recUrl = () => tape ? "rec=" + encodeURIComponent(tape) + "&" : "";
 

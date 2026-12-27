@@ -250,8 +250,14 @@ impl Scale {
         self.reference + (count - TOP) * (self.dbdiv.unwrap_or(10.0) * self.ndiv / TOP)
     }
 
+    /// From this level on, something runs off the top of the screen: however strong it is, the analyzer reads at most 0.4 to 10 dB
+    /// above the top line, depending on the scale.
+    pub fn off_top(&self) -> f64 {
+        self.level(TOP + 5.0).max(self.reference + 0.3)
+    }
+
     /// The same, but for the digits that the analyzer leaves out in its answers.
-    fn alike(&self, other: &Self) -> bool {
+    pub fn alike(&self, other: &Self) -> bool {
         let hz = 0.004 * (self.stop - self.start).max(1e-6 * self.start).max(1.0);
         let level = if self.unit == "V" { 0.002 * self.reference } else { 0.06 };
         (self.start - other.start).abs() <= hz && (self.stop - other.stop).abs() <= hz && (self.reference - other.reference).abs() <= level
@@ -280,7 +286,7 @@ pub struct Details {
 
 impl Details {
     /// The same, but for the digits that the analyzer leaves out in its answers.
-    fn alike(&self, other: &Self) -> bool {
+    pub fn alike(&self, other: &Self) -> bool {
         let same = |a: f64, b: f64| (a - b).abs() <= 0.01 * a.abs();
         same(self.rbw, other.rbw) && same(self.vbw, other.vbw) && same(self.sweep, other.sweep) && same(self.att, other.att) && self.detector == other.detector
     }
@@ -301,6 +307,8 @@ pub struct Look {
     pub whole: bool,
     /// It's certain that this is a sweep of its own, even if it looks like the last one: after `single_sweep`, and with Turbo.
     pub done: bool,
+    /// Which sweep it is, counted in the analyzer up to 255 and on from 0. So it shows if some were missed. Only Turbo knows that.
+    pub number: Option<u8>,
 }
 
 impl Look {
@@ -376,6 +384,8 @@ pub struct R3361 {
     pub frees_keys: bool,
     /// They're locked, because something was sent or read since they were freed last.
     locked: bool,
+    /// The input protection doesn't want the attenuator below this.
+    pub least_att: f64,
     turbo: turbo::Turbo,
 }
 
@@ -397,7 +407,7 @@ impl R3361 {
         let now = Instant::now();
         let mut sa = Self {
             bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
-            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, frees_keys: false, locked: false, turbo: turbo::Turbo::default(),
+            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, frees_keys: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
         };
         sa.init_replies()?;
         Ok(sa)
@@ -407,6 +417,7 @@ impl R3361 {
     fn restarted(&mut self) -> Res<()> {
         self.init_replies()?;
         (self.scale, self.details, self.settling, self.busy) = (None, None, Some(Duration::ZERO), true);
+        self.turbo_forgotten();
         Ok(())
     }
 
@@ -708,9 +719,9 @@ impl R3361 {
         self.cmd(code)
     }
 
-    /// Whether the analyzer makes one sweep after the other. Otherwise, it waits for something.
+    /// Whether the analyzer makes one sweep after the other, and shows them. Otherwise, it waits for something, or trace A is frozen.
     pub fn sweeps(&mut self) -> Res<bool> {
-        Ok(matches!(self.trigger()?, "free run" | "line"))
+        Ok(matches!(self.trigger()?, "free run" | "line") && self.ask("TA?")?.starts_with('0'))
     }
 
     fn trigger(&mut self) -> Res<&'static str> {
@@ -987,7 +998,7 @@ impl R3361 {
         if fresh {
             self.turbo.settled_without();
         }
-        Ok(Look { scale, counts, fine: None, details: None, fresh, whole, done })
+        Ok(Look { scale, counts, fine: None, details: None, fresh, whole, done, number: None })
     }
 
     /// Wait for a trace that's entirely from the present settings, while the analyzer keeps sweeping.

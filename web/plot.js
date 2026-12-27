@@ -21,8 +21,8 @@ const isZero = () => T.stop <= T.start;
 // already, with the last good trace on it.
 const ahead = () => live() && S.at > T.at && !isZero() && S.stop > S.start;
 const range = () => past?.view ?? wish ?? (ahead() ? S : T);
-const onlyEnlarges = () => watching() && !past;   // zooming then doesn't change the analyzer
-const waitingForTrace = () => live() && (wish && !watching() || !T.fresh || ahead() && (S.start !== T.start || S.stop !== T.stop));
+const onlyEnlarges = () => tied() && !past;   // zooming then doesn't change the analyzer
+const waitingForTrace = () => live() && (wish && !tied() || !T.fresh || ahead() && (S.start !== T.start || S.stop !== T.stop));
 const freqAt = i => T.f ? T.f[i] : T.start + (T.stop - T.start) * i / last();
 const indexAt = f => T.f ? nearestIn(T.f, f) : Math.round((f - T.start) / (T.stop - T.start) * last());
 // How far across the plot a frequency is, from 0 to 1, and the other way around. For a filter, every step across multiplies the frequency
@@ -92,7 +92,7 @@ function paint(c, W, H, print) {
   if (relative()) dashed(g.x, g.x + g.w, 0);
   const limits = overlay && !relative() && !zero && Math.abs(overlay.freqs[0] - T.start) < 1e3 && Math.abs(overlay.freqs[1] - T.stop) < 1e3;
   if (limits) for (const [, lo, hi, up, down] of overlay.bands) { dashed(xf(lo), xf(hi), overlay.ref30 + up); dashed(xf(lo), xf(hi), overlay.ref30 - down); }
-  c.stroke(); c.setLineDash([]); if (!relative() && !zero) paintLimit(c, g, xf, Y); if (!print && !zero) paintSdr(c, g, xf);
+  c.stroke(); c.setLineDash([]); if (!relative() && !zero) paintLimit(c, g, xf, Y); if (!print && !zero) paintSdr(c, g, xf); if (!zero && !past?.filter) paintLogs(c, g, xf, relative() ? null : Y);
   if (limits) { c.fillStyle = DIM; c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText("Spec limits, relative to 30 MHz", g.x + 6, Y(overlay.ref30 + overlay.bands[0][3]) - 3); }
   if (!print && (busyMsg && !picture() || waitingForTrace())) c.globalAlpha = .45;
   const d = tf(shown());
@@ -229,11 +229,11 @@ function goTo(start, stop, wait = 250) {
   if (!past && (tuning || S.explore?.listening)) return;   // until the sound is there, a turn of the wheel would leave the station again
   const [lo, hi] = past?.pair || onlyEnlarges() ? [T.start, T.stop] : [0, maxHz()], span = clamp(stop - start, 1e3, hi - lo), mid = clamp((start + stop) / 2, lo + span / 2, hi - span / 2);
   wish = { start: mid - span / 2, stop: mid + span / 2 }; draw(); clearTimeout(viewTimer);
-  if (onlyEnlarges()) return log("This only enlarges the picture. The band watch goes on with its whole range.");
+  if (onlyEnlarges()) return log(`This only enlarges the picture. The ${watching() ? "band watch" : "data log"} goes on with its whole range.`);
   if (live()) viewTimer = setTimeout(sendView, wait); else log(past ? "This only enlarges the picture. Go back to live to measure there." : "Paused: this only enlarges the picture. Click Run to measure there.");
 }
 async function sendView(now) {
-  const w = wish; if (!w || !live() && !now || watching()) return;
+  const w = wish; if (!w || !live() && !now || tied()) return;
   const round = v => tidy(v, (w.stop - w.start) / 100), span = round(w.stop - w.start), mid = clamp(round((w.start + w.stop) / 2), span / 2, maxHz() - span / 2);
   if (await act("view", { center: mid, span })) log("");
   if (wish === w) { wish = null; draw(); }
@@ -249,7 +249,7 @@ function back() {
   if (past?.survey) return backInSurvey(); if (past?.filter) return backInFilter();
   if (S.explore?.listening) return stopListen();   // back to the band
   if (NF.watch) return stopWatch();
-  if (wish && (!live() || watching())) { wish = null; return draw(); }
+  if (wish && (!live() || tied())) { wish = null; return draw(); }
   if (past) return backToLive();
   if (atWork()) return;
   const v = views.pop(); $("back").disabled = !views.length;
@@ -281,7 +281,7 @@ function zoomTo() {
 }
 const overMark = p => { const d = tf(shown()); return marks.findIndex(m => { const i = idx(m); return i != null && Math.abs(geo.X(i) - p.x) < 8 && p.y < geo.tip(d[i]) + 3 && p.y > geo.tip(d[i]) - 24; }); };
 const overScale = p => p.x < geo.x;
-let onPlotClick = () => false;   // Explore listens to what's clicked
+let onPlotClick = () => false;   // Explore and the data log listen to what's clicked
 canvas.addEventListener("pointerdown", e => {
   if (e.button || !T || !geo) return;
   const p = pos(e), R = range(), bands = overBands(p); if (NAMED.held) leaveBands(); if (overScale(p)) return;
@@ -348,7 +348,7 @@ async function grab() {
   const j = await api("/api/trace?which=" + $("which").value);
   if (j.busy) { if (j.survey) followSurvey(); if (j.check) followCheck(); showBusy(j.busy); return true; }
   if (busyMsg) showBusy(null);
-  skew = j.t - Date.now(); showGuard(j.guard); showTurbo(j.turbo); showRec(j.rec); j.at = performance.now();
+  skew = j.t - Date.now(); showGuard(j.guard); showTurbo(j.turbo); showRec(j.rec); showLogRun(j.log); j.at = performance.now();
   frames = [...frames.filter(t => j.at - t < 3000), j.at]; if (running) $("fps").textContent = (frames.length / 3).toFixed(1) + " traces/s";
   frontTrace($("which").value, j); if (past) return draw();   // it goes on in the waterfall
   const prev = T;
@@ -360,7 +360,7 @@ async function grab() {
   }
   T = j;
   if (moved && prev.stop > prev.start && !goingBack) { views = [...views.slice(-29), { start: prev.start, stop: prev.stop }]; $("back").disabled = false; }
-  if (moved) { goingBack = false; if (watching()) wish = null; }
+  if (moved) { goingBack = false; if (tied()) wish = null; }
   if (moved || prev && (prev.ref !== T.ref || prev.dbdiv !== T.dbdiv)) { resetHold(); refreshSettings(); }
   if (refTrace && !fits()) {
     log(`Stored reference cleared: the ${refTrace.unit === T.unit ? "frequency range" : "unit"} changed.`, true);

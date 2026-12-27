@@ -35,8 +35,7 @@ fn to_dbm(level: f64, unit: &str) -> Option<f64> {
 pub enum Seen {
     /// Strongest signal, dBm.
     Peak(f64),
-    /// Runs off the top of the screen, which is at this many dBm. However strong the signal is, the
-    /// analyzer reads at most 0.4 to 10 dB above the top line, depending on the scale.
+    /// Runs off the top of the screen, which is at this many dBm.
     OffScreen(f64),
     Unknown,
 }
@@ -62,7 +61,7 @@ pub fn strongest(sc: &Scale, counts: &[u16], rbw: f64) -> Seen {
         return Seen::Unknown;
     };
     let peak = sc.levels(&[top])[0];
-    let over = f64::from(top) >= TOP + 5.0 && peak >= sc.reference + 0.3;
+    let over = peak >= sc.off_top();
     match (to_dbm(peak, sc.unit), to_dbm(sc.reference, sc.unit)) {
         (Some(p), Some(r)) => if over { Seen::OffScreen(r) } else { Seen::Peak(p) },
         _ => Seen::Unknown,

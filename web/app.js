@@ -1,7 +1,7 @@
 // Side panels, menus, keyboard shortcuts, and parts of the page in windows of their own. Starts everything.
 
 // ---------- side panels ----------
-const PANELS = { ex: "explore", sv: "survey", bw: "bandpane", gt: "ghostpane", nf: "noisepane", fc: "filterpane", tx: "txpane", learn: "learn", wiz: "wizard" };
+const PANELS = { ex: "explore", sv: "survey", bw: "bandpane", dl: "logpane", gt: "ghostpane", nf: "noisepane", fc: "filterpane", tx: "txpane", learn: "learn", wiz: "wizard" };
 const panelOpen = id => !$(PANELS[id]).hidden;
 async function showPanel(id) {
   const was = Object.keys(PANELS).find(panelOpen);
@@ -15,6 +15,7 @@ async function showPanel(id) {
   if (id === "ex") renderBands();
   if (id === "sv") openSurveys();
   if (id === "bw") openBandWatch();
+  if (id === "dl") openLogs();
   if (id === "gt") openGhosts();
   if (id === "nf") openNoise();
   if (id === "fc") openFilters();
@@ -26,7 +27,7 @@ const togglePanel = id => showPanel(panelOpen(id) ? null : id);
 document.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => togglePanel(b.dataset.panel));
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => showPanel(null));
 
-// drag the edge of the side panel, the terminal or the waterfall to resize it
+// drag the edge of the side panel, the terminal, the waterfall or the chart of a data log to resize it
 document.querySelectorAll("[data-grip]").forEach(g => {
   const what = g.dataset.grip, side = what === "dock", key = "easyate_" + what, apply = v => $(what).style.setProperty(side ? "--dockw" : "--high", v + "px");
   if (localStorage.getItem(key)) apply(localStorage.getItem(key));
@@ -84,10 +85,10 @@ const visit = file => window.open("https://github.com/ShadowStacker/Advantest-R3
 const MENUS = {
   File: [
     ["Record the waterfall", "", toggleRecord, () => rec.on], ["Recordings…", "O", openRecordings], 0,
-    ["Save picture", "", inPlot(savePicture)], ["Screenshot of the analyzer…", "D", () => takeShot()], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
+    ["Save picture", "", inPlot(savePicture)], ["Save picture of the data log", "", () => saveLogPicture()], ["Screenshot of the analyzer…", "D", () => takeShot()], ["Save trace as CSV", "", saveCsv], ["Save waterfall as CSV", "", saveFallCsv], ["Save command log", "", saveLog],
   ],
   Measure: [
-    ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "Y", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "K", () => togglePanel("bw"), () => panelOpen("bw")], ["Ghost test", "G", () => ghostTest()], ["Noise finder", "I", () => togglePanel("nf"), () => panelOpen("nf")], ["Filter check", "J", () => togglePanel("fc"), () => panelOpen("fc")], ["Transmitter check", "", () => togglePanel("tx"), () => panelOpen("tx")], ["Connect a transmitter…", "", transmitter], 0,
+    ["Explore signals", "E", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "Y", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "K", () => togglePanel("bw"), () => panelOpen("bw")], ["Data log", "", () => togglePanel("dl"), () => panelOpen("dl")], ["Ghost test", "G", () => ghostTest()], ["Noise finder", "I", () => togglePanel("nf"), () => panelOpen("nf")], ["Filter check", "J", () => togglePanel("fc"), () => panelOpen("fc")], ["Transmitter check", "", () => togglePanel("tx"), () => panelOpen("tx")], ["Connect a transmitter…", "", transmitter], 0,
     ["Highest peak", "P", inPlot(peak)], ["Next peak", "N", inPlot(nextPeak)], ["Marker to center", "M", markerToCenter], ["Clear markers", "Delete", clearMarks], 0,
     ["Tune my SDR to the marker", "Z", inPlot(markerToSdr)], ["Marker to where my SDR is", "", inPlot(markerFromSdr)], ["My SDR program…", "", openSdr], 0,
     ["Max hold", "H", inPlot(() => setHold(!holdOn), () => holdOn), () => holdOn], ["Average", "A", inPlot(() => setAvg(!avgOn), () => avgOn), () => avgOn], ["Start both over", "X", startOver], 0,
@@ -96,7 +97,7 @@ const MENUS = {
   "Save/Recall": savedMenu,
   View: [
     ["Full span", "F", fullSpan], ["Zoom in", "+", () => zoom(.5)], ["Zoom out", "−", () => zoom(2)], ["Previous view", "Backspace", back], 0,
-    ["Waterfall", "W", inPlot(toggleFall, fallOpen), fallOpen], ["Band names", "", inPlot(toggleNames, () => showNames), () => showNames],
+    ["Waterfall", "W", inPlot(toggleFall, fallOpen), fallOpen], ["Chart of the data log", "", inPlot(toggleChart, chartOpen), chartOpen], ["Band names", "", inPlot(toggleNames, () => showNames), () => showNames],
   ],
   Analyzer: [
     ["Live picture", "Space", toggleRun, () => running], ["Single sweep", "Enter", singleSweep], ["Turbo", "Q", toggleTurbo, () => turbo.on], 0,
@@ -107,14 +108,14 @@ const MENUS = {
     ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Health record…", "", () => openHealth()], ["Back up calibration and firmware…", "", openBackups],
   ],
   Window: [
-    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "", () => togglePanel("bw"), () => panelOpen("bw")], ["Ghost test", "", () => togglePanel("gt"), () => panelOpen("gt")], ["Noise finder", "", () => togglePanel("nf"), () => panelOpen("nf")], ["Filter check", "", () => togglePanel("fc"), () => panelOpen("fc")], ["Transmitter check", "", () => togglePanel("tx"), () => panelOpen("tx")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
+    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "", () => togglePanel("bw"), () => panelOpen("bw")], ["Data log", "", () => togglePanel("dl"), () => panelOpen("dl")], ["Ghost test", "", () => togglePanel("gt"), () => panelOpen("gt")], ["Noise finder", "", () => togglePanel("nf"), () => panelOpen("nf")], ["Filter check", "", () => togglePanel("fc"), () => panelOpen("fc")], ["Transmitter check", "", () => togglePanel("tx"), () => panelOpen("tx")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
     ["Front panel in its own window", "", () => { if (away.front) return putBack("front"); if (!frontOpen()) showFront(true); popOut("front"); }, () => !!away.front],
     ["Plot in its own window", "", () => away.plotbox ? putBack("plotbox") : popOut("plotbox"), () => !!away.plotbox],
     ["Terminal in its own window", "", () => { if (away.term) return putBack("term"); if (!termOpen()) setTerm(true); popOut("term"); }, () => !!away.term],
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: your SDR as a partner", "", () => visit("docs/SDR.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: filter check", "", () => visit("docs/FILTER-CHECK.md")], ["Guide: transmitter check", "", () => visit("docs/TRANSMITTER-CHECK.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: screenshots", "", () => visit("docs/SCREENSHOT.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: your SDR as a partner", "", () => visit("docs/SDR.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: data log", "", () => visit("docs/DATA-LOG.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: filter check", "", () => visit("docs/FILTER-CHECK.md")], ["Guide: transmitter check", "", () => visit("docs/TRANSMITTER-CHECK.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: screenshots", "", () => visit("docs/SCREENSHOT.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };
@@ -130,7 +131,7 @@ Object.assign(KEYS, { " ": () => wasThen() ? play() : toggleRun(), escape: () =>
 function help() {
   const more = [["Type a center frequency", "C"], ["Type a span", "S"], ["Type a reference level", "R"], ["Type an RBW", "B"], ["Move left, right", "← →"], ["Reference level", "↑ ↓"],
     ["Zoom", "Wheel"], ["Reference level", "Wheel on the scale"], ["Move", "Drag"], ["Zoom into a range", "Shift + drag"], ["Set or move the marker", "Click"], ["Add a marker", "Shift + click"], ["Band names: who's there, go there", "Point, click"], ["Larger or smaller text", "Ctrl + or −"],
-    ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"],
+    ["Waterfall: show that moment", "Click"], ["Waterfall: scroll back", "Wheel, drag"], ["Data log: show that moment", "Click"], ["Data log: zoom, move", "Wheel, drag"], ["Data log: zoom into a part", "Shift + drag"], ["Data log: all of it", "Double-click"], ["In the past: play or pause", "Space"], ["In the past: a sweep newer or older", "↑ ↓"], ["Back to the live picture", "Esc"],
     ["Front panel: type a number", "0–9 . −"], ["Front panel: GHz, MHz, kHz, Hz", "G M K H"], ["Front panel: knob, step keys", "← →  ↑ ↓"], ["Front panel: a channel of RECALL or SAVE", "0–9  Enter"]];
   const keys = Object.values(MENUS).flatMap(inMenu).filter(i => i && i[1]).map(i => [i[0].replace("…", ""), i[1]]);
   $("helpcard").replaceChildren(...[...keys, ...more].map(([t, key]) => { const d = el("div"); d.append(el("span", "", t), el("b", "", key)); return d; }));

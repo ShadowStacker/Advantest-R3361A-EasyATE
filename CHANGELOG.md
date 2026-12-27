@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.15.0
+
+- **Data log:** what drifts, and what happens while you're away? Click up to eight signals in the plot, and EasyATE notes how strong each one is, where it is and how wide, with every sweep, for minutes or for days. One chart shows it all, and you can zoom from the whole night down to a single sweep. More in the [guide](docs/DATA-LOG.md)
+- **Events:** give a signal a limit, and the log notes whenever it's above or below that: when, how long, how strong and at which frequency, with a picture of the screen. If only these matter to you, the rest can be left out of the file
+- **Is it the radio that drifts, or the analyzer?** Now and then, the log looks at the analyzer's own test signal, and tells you how much that has changed
+- **Numbers for any part of it:** average, lowest and highest, how much has changed and how fast, and when a radio that warms up was steady
+- **With [Turbo](docs/TURBO.md), it knows if a sweep got lost,** and the chart shows where
+- **Notes** about what you've done and when, such as *Lid on* or *Window opened*
+- **A report as a PDF,** made by itself when a log ends. And tables (CSV) for a spreadsheet
+
+Fixed:
+
+- With Turbo on, the PRESET key could leave an analyzer that didn't hear the computer any more, until it was switched off and on. So the input protection couldn't put the attenuator back up, either. We found that in the simulation. Now the attenuator is back after two seconds, and the live picture after five, with Turbo
+- If Turbo ended by itself during a band watch, there was no way to switch it on again without stopping the watch
+- With Turbo on, someone could bump the analyzer's knob and turn it right back without EasyATE noticing. Then up to three sweeps with the signals a little beside their place counted as good ones, for example in *Max hold* or in a recording
+- Without Turbo, recordings and band watches could leave out sweeps while a steady signal was the only thing above the bottom of the screen. Two sweeps look exactly the same then, and the second one was taken for the first
+- After the input protection had raised the attenuator, the page showed the old one for up to 4 seconds, and for up to 20 during a band watch
+- If you had moved a panel into its own window, what you were typing there could be overwritten
+
 ## 1.14.0
 
 - **Transmitter check:** what does your handheld, your LoRa node or your SDR really send? Connect it through an attenuator, and send when the page says so. Half a minute later, you know how strong it is, whether it's on frequency, how wide it is, and what it sends at multiples of its frequency and elsewhere. Every point passes or fails, in plain words. More in the [guide](docs/TRANSMITTER-CHECK.md)

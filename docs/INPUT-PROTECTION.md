@@ -49,6 +49,7 @@ It's on every time the program starts. **Input protected** at the top right show
 
 - It only watches while the **live picture is running** in an open browser page, or during a survey or another measurement, and only the frequencies being swept.
 - It reacts after the fact, in a fraction of a second at best. That's too late for a big overload.
+- **PRESET on the analyzer itself** turns the attenuator down to 10 dB, also in transmitter mode. It takes EasyATE two seconds to put it back up. So stop transmitting before you press that key.
 - It ignores the lowest part of the sweep (below 20 × RBW, and the tall spike there) because of the analyzer's own LO feedthrough. For HF work, use a narrower span or RBW.
 - **If the attenuator is already at 30 dB or more, it can't tell how strong a signal off the top is,** unless the top of the screen is at +20 dBm or higher. So in transmitter mode, keep the reference level above your signal.
 - It trusts the numbers you type in.

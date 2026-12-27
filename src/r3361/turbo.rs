@@ -6,11 +6,12 @@
 //!
 //! This is the only part of EasyATE that writes to the analyzer's memory. `poke` keeps it to the places in `OURS`: the factory's
 //! calibration has no protection against being written.
-use super::{above_dbm, lookup, span_mode, Details, Look, Scale, Settings, DB_PER_DIV, DETECTORS, POINTS, R3361, TRIGGERS, UNITS};
+use super::{above_dbm, lookup, span_mode, Details, Look, Scale, Settings, DB_PER_DIV, DETECTORS, POINTS, R3361, TRIGGERS, UNITS, Val};
+use crate::console::Source;
 use crate::prologix::Res;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -33,6 +34,12 @@ const FULL: u32 = 0x13_0000;
 /// The address of the routine that makes the next answer. Every question sets it.
 const ANSWER: u32 = 0x10_45A2;
 const OURS: [Range<u32>; 3] = [AT..END, LIMIT..LIMIT + 4, ANSWER..ANSWER + 4];
+/// Where the main loop's calls leave their return address, and which ones the firmware's own loop has there while it draws.
+const CALLED: u32 = 0x13_88F6;
+const DRAWS: [u32; 2] = [0x4_5136, 0x4_5186];
+/// How the analyzer ends its answers, in the third byte: `DL4`, as EasyATE sets it. PRESET keeps that, switching off doesn't.
+const ENDINGS: u32 = 0x10_45AC;
+const DL4: u32 = 15;
 
 /// Where the program touches the firmware. Its text there and at the end, with the version, has to be exactly what's expected.
 const SPOTS: [u32; 34] = [
@@ -48,11 +55,12 @@ use tests::FIRMWARE;
 /// A picture: the trace, the settings that it was made with, the number of the sweep, and a line feed.
 const SETTINGS: usize = 70;
 const PICTURE: usize = 2 * POINTS + SETTINGS + 2;
+const WAS_OFF: &str = "the analyzer was switched off, or it has started anew";
 /// Of the values in it, this is the bottom line of the screen, and so many are one count of `TBA?`.
 const BOTTOM: f64 = 448.0;
 const PER_COUNT: f64 = 8.0;
 
-/// How often to try to get into the firmware's loop. It's possible while that draws a trace, which is most of the time.
+/// How often to try to get into the firmware's loop, or to find it there. That's possible while it draws a trace, which is most of the time.
 const TRIES: u64 = 60;
 /// Between two pictures, so that others can say something to the analyzer, too.
 const BREATH: Duration = Duration::from_millis(6);
@@ -62,6 +70,11 @@ const AGAIN: u32 = 8;
 /// The same if nothing was sent since the last picture: then someone uses the analyzer's own keys, which reading the normal way
 /// would lock. One step of the knob takes it a quarter of a second.
 const AGAIN_WITH_KEYS: u32 = 50;
+/// No key keeps it from saying that there's no picture now for this long, except PRESET.
+const NO_KEY: Duration = Duration::from_millis(900);
+/// Pictures come as regularly as the sweeps, to a few ms. If one takes this much longer (in seconds), its sweep was broken off and
+/// begun again. The page's own questions cost at most 0.06 (measured on an R3361A).
+const HELD_UP: f64 = if cfg!(test) { 1.0 } else { 0.1 };
 /// If the analyzer's answers say something else than its pictures, they count, and it's asked again after this time.
 const EXPIRES: Duration = Duration::from_secs(30);
 /// A few settings don't come with the pictures, such as whether the test signal is on. If someone changes them with the analyzer's
@@ -94,6 +107,9 @@ pub struct Turbo {
     last: Vec<u8>,
     last_at: Option<Instant>,
     changed: Option<Instant>,
+    /// The number of its sweep, and how long the last sweeps took, in seconds.
+    number: u8,
+    took: VecDeque<f64>,
     /// All settings as they were at some time, and the bytes then.
     all: Option<(Instant, Vec<u8>, Settings)>,
     /// Why it has ended by itself.
@@ -125,6 +141,22 @@ impl Turbo {
         self.none = self.none.min(1);
     }
 
+    /// Whether the sweep of this picture was held up, although the settings are the same as before. That's so when someone bumps the
+    /// knob and turns it right back.
+    fn held_up(&mut self, number: u8) -> bool {
+        let n = f64::from(number.wrapping_sub(self.number).max(1));
+        self.number = number;
+        let Some(gap) = self.last_at.map(|at| at.elapsed().as_secs_f64()) else { return false };
+        let mut took = Vec::from(self.took.clone());
+        took.sort_by(f64::total_cmp);
+        let held_up = took.len() > 4 && gap > n * took[took.len() / 2] + HELD_UP;
+        if took.len() > 8 {
+            self.took.pop_front();
+        }
+        self.took.push_back(gap / n);
+        held_up
+    }
+
     /// The last picture tells how the analyzer is set: it's new, and nothing was sent since.
     fn tells(&self) -> bool {
         self.flows() && self.pointed && self.last_at.is_some_and(|at| at.elapsed() < Duration::from_secs(1))
@@ -138,6 +170,8 @@ impl Turbo {
 struct Picture {
     values: Vec<i16>,
     settings: Vec<u8>,
+    /// The sweep's number.
+    number: u8,
 }
 
 /// What the settings that come with a picture mean. They're the firmware's own variables, as `places` in turbo.s lists them. The
@@ -226,6 +260,10 @@ impl R3361 {
         (self.turbo.pointed, self.turbo.none, self.turbo.silent) = (false, 0, 0);
         let res = self.summed_up("(Turbo goes on)", |sa| {
             if !sa.is_there()? {
+                sa.num("SW?")?; // tells if it was switched off meanwhile
+                if !sa.turbo.wanted {
+                    return Err(WAS_OFF.into());
+                }
                 sa.know_firmware()?;
                 sa.load()?;
             }
@@ -375,18 +413,61 @@ impl R3361 {
 
     /// See to it that the next answer comes from the program. False if that isn't there any more.
     fn point(&mut self) -> Res<bool> {
-        if self.read_long(LIMIT)? != AT {
-            // PRESET sets the memory up anew. The program puts that right when it's done
-            sleep(Duration::from_millis(300));
-            if self.read_long(LIMIT)? != AT {
-                self.turbo_ends("the analyzer was switched off, or it has started anew");
-                return Ok(false);
-            }
+        if self.read_long(LIMIT)? != AT && !self.after_preset()? {
+            return Ok(false);
         }
         self.write_long(ANSWER, SENDER)?;
         self.free_keys()?; // its keys work until the picture is there
         self.turbo.pointed = true;
         Ok(true)
+    }
+
+    /// PRESET sets the memory up anew. If that was a command, the program puts it right when it's done. The key starts the firmware's
+    /// own loop, so the program has to begin again. But an analyzer that was switched off has forgotten it, and then it stays off:
+    /// that's the way to get rid of it if anything goes wrong. Returns whether it goes on.
+    fn after_preset(&mut self) -> Res<bool> {
+        for n in 0..TRIES {
+            sleep(Duration::from_millis(5 * (n % 7)));
+            if self.read_long(LIMIT)? == AT {
+                return Ok(true);
+            }
+            // (a moment without power may not be enough for the memory to forget the program)
+            if self.read_long(MARK)? != MARKED || self.read_long(ENDINGS)? >> 8 & 0xFF != DL4 {
+                break;
+            }
+            // never write over a program that's running
+            if DRAWS.contains(&self.read_long(CALLED)?) {
+                // first of all, the attenuator: PRESET has turned that down, and there may be a transmitter on INPUT
+                if self.num("AT?")? < self.least_att {
+                    let source = std::mem::replace(&mut self.source, Source::Guard);
+                    let res = self.set("att", Val::Num(self.least_att));
+                    self.source = source;
+                    res?;
+                }
+                let res = self.summed_up("(Turbo begins again after PRESET)", |sa| {
+                    sa.num("SW?")?; // as in `turbo_on`
+                    if sa.turbo.wanted {
+                        sa.load()?;
+                        sa.start()?;
+                    }
+                    Ok(())
+                });
+                if let Err(e) = &res {
+                    self.turbo_ends(&format!("it couldn't go on after PRESET: {e}"));
+                }
+                self.turbo.settings_change();
+                return Ok(self.turbo.wanted);
+            }
+        }
+        self.turbo_ends(WAS_OFF);
+        Ok(false)
+    }
+
+    /// The analyzer has forgotten how to answer, probably because it was switched off.
+    pub(super) fn turbo_forgotten(&mut self) {
+        if self.turbo.wanted && self.read_long(LIMIT).is_ok_and(|l| l != AT) {
+            self.turbo_ends(WAS_OFF);
+        }
     }
 
     /// The next one, which may take a sweep to come. None if there are no pictures now: with these settings, or because the
@@ -400,15 +481,19 @@ impl R3361 {
             if !self.turbo.pointed && !self.point()? {
                 return Ok(None);
             }
+            let t = Instant::now();
             let b = self.read_from_it()?;
             if b.len() >= PICTURE && b[PICTURE - 1] == b'\n' {
                 (self.turbo.none, self.turbo.silent, self.turbo.sent) = (0, 0, false);
                 let (trace, rest) = b.split_at(2 * POINTS);
-                return Ok(Some(Picture { values: trace.as_chunks::<2>().0.iter().map(|b| i16::from_be_bytes(*b)).collect(), settings: rest[..SETTINGS].to_vec() }));
+                return Ok(Some(Picture { values: trace.as_chunks::<2>().0.iter().map(|b| i16::from_be_bytes(*b)).collect(), settings: rest[..SETTINGS].to_vec(), number: rest[SETTINGS] }));
             }
             if b == b"X\n" {
                 self.turbo_ends("the program in the analyzer has ended");
                 return Ok(None);
+            }
+            if t.elapsed() > NO_KEY {
+                self.turbo.pointed = false; // so look if that was PRESET
             }
             if b != b"N\n" {
                 self.turbo.pointed = false;
@@ -469,14 +554,18 @@ impl R3361 {
         (self.scale, self.details) = (Some(scale.clone()), Some((self.waiting_since, details.clone())));
         // Below the bottom line, the analyzer isn't calibrated. The normal way, it doesn't tell what's there either.
         let fine: Vec<f64> = p.values.iter().map(|v| ((f64::from(*v) - BOTTOM) / PER_COUNT).max(0.0)).collect();
-        Ok(Some(Look { scale, counts: fine.iter().map(|c| *c as u16).collect(), fine: Some(fine), details: Some(details), fresh, whole: true, done: true }))
+        Ok(Some(Look { scale, counts: fine.iter().map(|c| *c as u16).collect(), fine: Some(fine), details: Some(details), fresh, whole: true, done: true, number: Some(p.number) }))
     }
 
     /// Whether a picture has the settings of the one before. Otherwise, it takes a while until the analyzer has settled, no
     /// matter whether they were changed with a command or with its own keys.
     fn same_settings(&mut self, p: &Picture) -> bool {
         let same = self.turbo.last == p.settings || self.turbo.last.is_empty();
-        if !same {
+        if self.turbo.last != p.settings {
+            (self.turbo.last_at, self.turbo.number) = (None, p.number);
+            self.turbo.took.clear();
+        }
+        if self.turbo.held_up(p.number) || !same {
             self.settling = Some(Duration::ZERO);
             self.turbo.changed = Some(Instant::now());
         }
@@ -553,7 +642,7 @@ mod tests {
         /// How often it's not a good moment to begin, and how often there's no picture now.
         refuses: u32,
         busy: u32,
-        /// PRESET was pressed: so often, the limit is the firmware's own, until the program puts that right.
+        /// A command for PRESET: so often, the limit is the firmware's own, until the program puts that right.
         preset: u32,
         silent: bool,
         center: f64,
@@ -612,6 +701,9 @@ mod tests {
                 }
             } else {
                 a.set(ANSWER, 0x5_A988);
+                if s == "DL4" {
+                    a.set(ENDINGS, DL4 << 8);
+                }
                 if let Some(mhz) = s.strip_prefix("CF").and_then(|c| c.strip_suffix("MZ")) {
                     a.center = mhz.parse::<f64>().unwrap() * 1e6;
                 }
@@ -635,6 +727,9 @@ mod tests {
                 return Ok(format!("{:08X}", a.long(at)));
             }
             a.asked.push(q.into());
+            if a.long(ENDINGS) >> 8 != DL4 {
+                return Ok("CF 0\r".into());
+            }
             if let Some(told) = a.told.get(q) {
                 return Ok(told.clone());
             }
@@ -658,8 +753,9 @@ mod tests {
             let there = a.long(AT) == code()[0] && a.long(MARK) == MARKED;
             let answer = match a.long(ANSWER) {
                 AT if there && a.refuses > 0 => { a.refuses -= 1; b"0\n".to_vec() }
-                AT if there => { a.ram.insert(STOP + 2, 1); b"1\n".to_vec() }
+                AT if there => { a.ram.insert(STOP + 2, 1); a.set(CALLED, AT + 0x100); b"1\n".to_vec() }
                 SENDER if there && !a.runs() => b"X\n".to_vec(),
+                SENDER if there && a.long(LIMIT) != AT => b"N\n".to_vec(),
                 SENDER if there && a.busy > 0 => { a.busy -= 1; b"N\n".to_vec() }
                 SENDER if there && !a.silent => {
                     a.sweeps = a.sweeps.wrapping_add(1);
@@ -689,7 +785,7 @@ mod tests {
     /// Byte for byte the version that went through all the tests in the simulation. A new one has to do that first.
     #[test]
     fn the_program_is_the_one_that_was_tested() {
-        assert_eq!(format!("{:x}", Sha256::digest(CODE)), "bb5e1a14d00b1deb0712830c753bb06d7b4ff926291f4bd2b0cd86cadb806561");
+        assert_eq!(format!("{:x}", Sha256::digest(CODE)), "e2140e46eed866ee8b91ad62be3fe48b367adbd8eef1d79d65f799d0e7678afc");
     }
 
     #[test]
@@ -859,6 +955,22 @@ mod tests {
     }
 
     #[test]
+    fn it_notices_when_someone_bumps_the_knob_and_turns_it_back() {
+        let (mut sa, inside) = analyzer();
+        sa.turbo_on().unwrap();
+        let mut next = || { sleep(Duration::from_millis(5)); sa.look("A").unwrap().fresh };
+        assert!((0..9).all(|_| next()));
+        // the settings are the same, only the picture takes longer: its sweep may have begun at another frequency
+        for (sweeps, fresh) in [(1, false), (250, true)] {
+            sleep(Duration::from_millis(1100));
+            let was = inside.lock().unwrap().sweeps;
+            inside.lock().unwrap().sweeps = was.wrapping_add(sweeps - 1);
+            assert_eq!(next(), fresh, "{sweeps} sweeps later");
+            while !next() {}
+        }
+    }
+
+    #[test]
     fn it_notices_when_someone_changes_the_trigger_and_changes_it_back() {
         let (mut sa, inside) = analyzer();
         sa.turbo_on().unwrap();
@@ -914,7 +1026,52 @@ mod tests {
         sa.look("A").unwrap();
         sa.num("CF?").unwrap();
         inside.lock().unwrap().preset = 1;
+        let written = inside.lock().unwrap().written.len();
         assert!(sa.look("A").unwrap().fine.is_some());
+        assert_eq!(inside.lock().unwrap().written.len(), written + 1, "it was still running");
+        // the key: the firmware's own loop runs again, and soon draws. The program is loaded and started anew
+        let key = |called: u32| {
+            let mut a = inside.lock().unwrap();
+            a.set(LIMIT, END);
+            a.set(CALLED, called);
+            a.written.clear();
+            a.asked.clear();
+        };
+        sa.num("CF?").unwrap();
+        key(0x4_5136);
+        sa.least_att = 30.0;
+        assert!(sa.look("A").unwrap().fine.is_some());
+        assert_eq!(inside.lock().unwrap().asked[..2], ["AT?", "AT30DB"], "that comes first");
+        sa.least_att = 0.0;
+        assert_eq!(sa.turbo(), json!({"on": true, "fast": true, "ended": null}));
+        assert!(inside.lock().unwrap().written.len() > code().len() && inside.lock().unwrap().long(LIMIT) == AT);
+        // as long as it's not certain whose loop that is, nothing is written
+        sa.num("CF?").unwrap();
+        key(AT + 0x100);
+        assert_eq!(sa.look("A").unwrap().counts[0], 5);
+        assert!(sa.turbo()["on"] == false && inside.lock().unwrap().written.is_empty());
+        inside.lock().unwrap().set(CALLED, 0x4_5186);
+        sa.turbo_on().unwrap();
+        // it was off only for a moment, and the program is still in the memory. That's noticed when a picture is due, or with any question
+        for asks in [false, true] {
+            sa.num("CF?").unwrap();
+            key(0x4_5136);
+            inside.lock().unwrap().set(ENDINGS, 0x0B00);
+            if asks {
+                sa.num("CF?").unwrap();
+            }
+            assert_eq!(sa.look("A").unwrap().counts[0], 5);
+            assert!(sa.turbo()["on"] == false && inside.lock().unwrap().written.is_empty());
+            sa.turbo_on().unwrap();
+        }
+        // the same while it rests
+        sa.turbo_rests().unwrap();
+        inside.lock().unwrap().boot();
+        inside.lock().unwrap().written.clear();
+        sa.turbo_again();
+        assert!(inside.lock().unwrap().written.is_empty());
+        assert!(sa.turbo()["on"] == false && sa.turbo()["ended"].is_string(), "{}", sa.turbo());
+        sa.turbo_on().unwrap();
         // now it's switched off and on. Until someone asks for it again, Turbo is off
         sa.num("CF?").unwrap();
         inside.lock().unwrap().boot();

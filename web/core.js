@@ -85,8 +85,8 @@ async function act(name, arg) {
     await refreshSettings(); return r;
   } catch (e) { log(e.message, true); }
 }
-let polls = 0;   // during a band watch, the settings stay the same, and every question to the analyzer costs time
-setInterval(() => polling() && polls++ % (watching() ? 5 : 1) === 0 && refreshSettings(), 4000);
+let polls = 0;   // during a band watch or a data log, the settings stay the same, and every question to the analyzer costs time
+setInterval(() => polling() && polls++ % (tied() ? 5 : 1) === 0 && refreshSettings(), 4000);
 
 // ---------- settings strip ----------
 const SHOW = { center: fmtF, span: fmtF, start: fmtF, stop: fmtF, rbw: fmtF, vbw: fmtF, sweep: fmtT, ref: v => fmtL(v, S.unit), att: v => v + " dB", tg: v => fmtL(v, "dBm", 0) };
@@ -187,8 +187,8 @@ function setRunning(on) {
   recordings({ do: on ? "run" : "pause" }).catch(() => {});   // while recording, the program reads the analyzer itself
 }
 async function toggleRun() {
-  if (past) return backToLive(); setRunning(!running); log(!running && watching() ? "The picture stands still. The band watch goes on." : "");
-  if (running && !watching()) { await act("continuous"); sendView(); }
+  if (past) return backToLive(); setRunning(!running); log(!running && tied() ? `The picture stands still. The ${watching() ? "band watch" : "data log"} goes on.` : "");
+  if (running && !tied()) { await act("continuous"); sendView(); }
 }
 async function singleSweep() {
   if (atWork()) return;
@@ -220,7 +220,8 @@ function showTurbo(t) {
   showRun();
 }
 async function toggleTurbo() {
-  if (switching || atWork("turbo")) return;
+  // a data log or a band watch that began with Turbo can have it back, if it went off by itself. The program knows if this one did
+  if (switching || !(tied() && turbo.ended && !turbo.on) && atWork("turbo")) return;
   const on = !turbo.on, copies = BK.job.list?.eeprom;
   if (on && copies && !copies.some(c => c.checksum_ok)) {
     if (await askYes(NO_COPY, "Make a backup")) { openBackups(); if (!BK.job.running) startBackup("eeprom"); }
@@ -278,12 +279,14 @@ function download(blob, ext) {
 }
 
 // ---------- input protection ----------
+let alarmed = "";
 function showGuard(g) {
   if (!g) return;
+  const why = g.alarm?.text ?? ""; if (why !== alarmed) { alarmed = why; if (why) refreshSettings(); }   // it has raised the attenuator
   const { att } = nowS(), limit = Math.min(25, (att ?? 10) - 5); if (g.tx !== TC.mode) { TC.mode = g.tx; renderTx(); }
   $("prot").className = g.tx ? "tx" : g.on ? "" : "off";
   $("prot").textContent = g.tx ? "Transmitter mode" : g.on ? "Input protected" : "Protection off";
-  $("gstat").textContent = g.tx ? `Transmitter mode: the attenuator stays at ${g.floor} dB or more. Connect the external attenuator to INPUT first, then the radio.`
+  $("gstat").textContent = g.tx ? `Transmitter mode: the attenuator stays at ${g.floor} dB or more. Connect the external attenuator to INPUT first, then the radio. And don't press PRESET on the analyzer: that turns its attenuator down.`
     : g.on ? `The guard is on. At ${att ?? "?"} dB attenuation, keep INPUT below about ${plus(limit)} dBm.`
     : "The guard is OFF. Nothing stops the attenuator from being set too low.";
   $("guardbtn").textContent = g.on ? "Turn guard off" : "Turn guard on";

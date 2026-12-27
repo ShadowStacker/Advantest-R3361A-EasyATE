@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 pub const TEST_HZ: f64 = 30e6;
 pub const TEST_DBM: f64 = -20.0;
 /// The analyzer's spike at 0 Hz would be stronger than the test signal. So sweeps have to begin above this.
-const CLEAR_HZ: f64 = 2e6;
+pub const CLEAR_HZ: f64 = 2e6;
 
 /// Where in a sweep a frequency really is.
 #[derive(Clone, Copy, Debug, PartialEq)]

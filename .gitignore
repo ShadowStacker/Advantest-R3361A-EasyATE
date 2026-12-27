@@ -6,10 +6,12 @@
 /backups/
 /filters/
 /health/
+/logs/
 /recordings/
 /settings/
 /surveys/
 /transmitters/
+*.datalog
 *.easyate
 *.survey
 *.bin

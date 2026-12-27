@@ -14,6 +14,7 @@
   <span class="gap"></span>
   <button id="prot" aria-haspopup="true" title="Input protection. Click for details.">Input protection</button>
   <button id="recbar" hidden><i class="dot"></i><span id="rectime"></span></button>
+  <button id="logbar" hidden><i class="dot"></i><span id="logtime"></span></button>
   <span id="fps"></span>
   <button id="shotbtn" title="What the analyzer's own screen shows, as a picture (D)">Screenshot</button>
   <button id="turbo">Turbo</button>
@@ -25,6 +26,7 @@
   <button data-panel="ex" title="See what's on the air, and listen to it (E)">Explore</button>
   <button data-panel="sv" title="Everything in fine detail, and what's new in it (Y)">Survey</button>
   <button data-panel="bw" title="What was on the air for hours, and how busy each channel is (K)">Band watch</button>
+  <button data-panel="dl" title="How signals drift and what happens to them, for minutes or for days">Data log</button>
   <button data-panel="gt" title="Which signals are real, and which does the analyzer make up? G starts the test">Ghost test</button>
   <button data-panel="nf" title="Which gadget makes the noise? (I)">Noise finder</button>
   <button data-panel="fc" title="What a filter, a cable or an attenuator does to a signal (J)">Filter check</button>
@@ -93,6 +95,22 @@
     </div>
     <div class="fallbox"><canvas id="fallmap" aria-label="Levels over frequency and time, the newest at the top"></canvas></div>
   </section>
+  <section id="logbox" hidden aria-label="Chart of the data log">
+    <div class="grip" data-grip="logbox"></div>
+    <div class="tools">
+      <b id="logname">Data log</b>
+      <button data-last="0" title="All of it (double-click in the chart)">All</button><button data-last="3600">1 h</button><button data-last="600">10 min</button><button data-last="60">1 min</button>
+      <span class="sep"></span>
+      <button data-show="level" title="How strong the signals are">Level</button><button data-show="hz" title="How far their frequencies have moved since the start">Frequency</button><button data-show="width" title="How wide they are, 10 dB below their highest point">Width</button><button data-show="noise" title="The noise between the signals">Noise</button>
+      <span class="sep"></span>
+      <button data-show="change" title="Levels as what has changed since the start. That way, a strong and a weak signal can be compared">Change only</button><button data-show="ppm" title="Frequencies in millionths instead of Hz, as crystals are specified">ppm</button>
+      <span class="gap"></span>
+      <button id="lognote" title="Write down what just happened">Add a note</button>
+      <button id="logpng" title="The chart as it is, as a picture">Save picture</button>
+      <button class="ico" id="logclose" title="Close">×</button>
+    </div>
+    <div class="fallbox"><canvas id="logmap" aria-label="Levels and frequencies over time"></canvas><table id="logtip" role="tooltip" hidden></table></div>
+  </section>
   <div id="marks">
     <div class="tools">
       <b>Markers</b>
@@ -149,6 +167,10 @@
   <section id="bandpane" class="side" hidden>
     <div class="top"><h2>Band watch</h2><span>What was on the air, and when?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close (K)">×</button></div>
     <div class="card" id="bwcard"></div>
+  </section>
+  <section id="logpane" class="side" hidden>
+    <div class="top"><h2>Data log</h2><span>What drifts, what happens?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
+    <div class="card" id="dlcard"></div>
   </section>
   <section id="ghostpane" class="side" hidden>
     <div class="top"><h2>Ghost test</h2><span>Which signals are really there?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
@@ -331,6 +353,9 @@
 <script src="/transmitter.js"></script>
 <script src="/txseries.js"></script>
 <script src="/watch.js"></script>
+<script src="/logcurve.js"></script>
+<script src="/datalog.js"></script>
+<script src="/logchart.js"></script>
 <script src="/saved.js"></script>
 <script src="/channels.js"></script>
 <script src="/backup.js"></script>

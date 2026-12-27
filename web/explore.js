@@ -25,10 +25,7 @@ function findSignals(L, f0, f1, band = {}, rbw = 0, most = 15) {
   }
   return out;
 }
-// How far off a frequency read from the plot can be: the analyzer's scale is off by up to 0.8% of the span (measured), and more in
-// narrow views. A survey and a band watch correct theirs.
-const scaleError = span => (span < 15e6 ? .02 : .008) * span;
-// A band watch checks its scale. Then it's off by up to a point of the sweep, and for something short by some more (measured on an R3361A)
+// How far off a frequency read from the plot can be, see scaleError. A survey and a band watch correct their scales. Then it's off by up to a point of the sweep, and for something short by some more (measured on an R3361A)
 const watchError = (span, checked) => checked ? 1.5 * span / LAST : scaleError(span);
 const errorAt = f => past?.filter ? f / 2e3 : picture() && !past.pair ? 2e4 : !past && watching() ? watchError(T.stop - T.start, rec.watch.ruler) : scaleError(T.stop - T.start);
 // The same for what's found in this band's view, also if its first trace is still on the way. In bands with a slower sweep, the scale is

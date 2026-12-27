@@ -148,7 +148,7 @@ function showHealth() {
   const options = list => list.map(e => new Option(hrWhen(e) + (hrCold(e) ? ", not warmed up" : "") + (e.note ? ` (${e.note.slice(0, 30)})` : ""), e.name)).reverse();
   $("hrat").replaceChildren(...options(entries)); $("hrat").value = at.name;
   $("hragainst").replaceChildren(...older.length ? options(older) : [new Option("nothing older", "")]); $("hragainst").value = b?.name ?? ""; $("hragainst").disabled = !older.length;
-  if (document.activeElement !== $("hrnote")) $("hrnote").value = at.note;
+  if (!$("hrnote").matches(":focus")) $("hrnote").value = at.note;
   const held = HR.now?.state === "fine" && HR.now.entry === at.name; $("hrdelete").disabled = held; $("hrdelete").title = held ? "These results are still in the analyzer, so they would come back" : "Delete this calibration from the record";
   showHealthParts(at, b); showHealthChecks(at, b);
 }

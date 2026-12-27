@@ -4,7 +4,7 @@
 
 The analyzer sweeps up to 11 times a second, but the live picture normally shows only 4 of them. Reading a trace over the cable takes that long, and the analyzer doesn't sweep meanwhile.
 
-With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys and knob work while the picture runs. It's a program of 1.7 KB that EasyATE lends the analyzer, and that's gone when you switch it off.
+With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys and knob work while the picture runs. It's a program of less than 2 KB that EasyATE lends the analyzer, and that's gone when you switch it off.
 
 ![The same half minute in two waterfalls, three times as fast as in real time. Without Turbo, 3.8 sweeps a second catch 33 of 60 short radio packets. With Turbo, 8.5 sweeps a second catch 53 of them](images/turbo-race.svg)
 
@@ -25,7 +25,7 @@ With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys 
 *Measured on the development unit.*
 
 - **Short signals show up more often.** The [waterfall](WATERFALL.md) and the [band watch](BAND-WATCH.md#good-to-know) see every sweep that the analyzer makes.
-- **The analyzer's keys aren't locked.** EasyATE frees them right after every picture, so the REMOTE lamp only glimmers faintly. Turn the knob, and the page follows. Only with the [front panel](FRONT-PANEL.md) open on the page, a step may get lost now and then.
+- **The analyzer's keys aren't locked.** EasyATE frees them right after every picture, so the REMOTE lamp only glimmers faintly. Turn the knob, and the page follows. Once in a while, a single press gets lost, because EasyATE was just asking for something. With the [front panel](FRONT-PANEL.md) open on the page, that happens more often.
 - **Levels are finer:** steps of 0.025 dB instead of 0.2 dB, at 10 dB per division.
 
 With some of the narrow spans, the analyzer itself takes a longer break between two sweeps, and with a slow sweep, most of the time goes into the sweep. So there, you gain less.
@@ -49,7 +49,7 @@ Click **Turbo** at the top right, or press **Q**. The first time, EasyATE asks y
 | a ring | it's on, but right now the traces come the normal way, see below |
 | gray | it's off |
 
-It stays on until you click it again, close EasyATE or switch the analyzer off. If it goes off by itself, the page says why.
+It stays on until you click it again, close EasyATE or switch the analyzer off. If it goes off by itself, the page says why. If you press PRESET on the analyzer, the live picture stands still for about five seconds, then Turbo goes on.
 
 ## When it waits
 
@@ -66,7 +66,7 @@ During a survey, the ghost test, the noise finder, the calibration wizard, a bac
 
 Turbo is the only part of EasyATE that runs a program of its own inside the analyzer. This is what it does, and what it doesn't:
 
-- **It's small and doesn't last.** 1.7 KB go into working memory that the analyzer doesn't use. When it's switched off, that's gone.
+- **It's small and doesn't last.** Less than 2 KB go into working memory that the analyzer doesn't use. When it's switched off, that's gone.
 - **The firmware, the calibration and your saved settings stay as they are.** Nothing is written there.
 - **It looks before it writes.** EasyATE checks that the analyzer has the firmware that Turbo was made for, and that the memory is free. If not, it says so and changes nothing. Then it reads back every byte before it starts.
 - **Nothing else in EasyATE writes to the analyzer's memory.** The [terminal](GPIB.md#the-analyzers-memory) still refuses commands that do.
@@ -83,10 +83,10 @@ Turbo is the only part of EasyATE that runs a program of its own inside the anal
 
 ## How well is it tested?
 
-- **On the development unit,** it was switched on and off more than 20 times so far, with nearly 4,000 pictures and no error. Levels, noise and frequencies agree with the normal way, except for the [two small differences](#whats-different-in-the-picture). The analyzer's knob, CENTER FREQ, FREQ SPAN, START, PEAK, the number keys and the step keys were tried by hand while the picture ran. Afterwards, its calibration and its saved settings were byte for byte the same as before.
-- **In a simulation** of that analyzer, which runs its real firmware, the present version has been through much more: 781 commands in ten situations each, 903 keys, 2,506 steps of the knob, all calibrations, and 7,670 steps in random order. The analyzer always ended up set the same as without Turbo. Only averages and measurements that go on from sweep to sweep had seen more sweeps.
-- **EasyATE itself ran on that simulation, too:** half an hour of random changes (14,273 pictures, 134 comparisons of the page with the analyzer), 90 rounds of changes made only with the analyzer's keys (9,499 pictures, 90 comparisons), and 450 single key presses at the pace of a person. There was no error, no difference, and no key got lost. With the front panel open on the page, 5 of 64 steps of the knob did.
-- **Not tried yet on the real one:** hours at a time. If you try it, tell us how it went.
+- **On the development unit,** the version in EasyATE 1.10 to 1.14 was switched on and off more than 20 times, with nearly 4,000 pictures and no error. Later, it ran through a night: seven hours, about 290,000 pictures, no error. Levels, noise and frequencies agree with the normal way, except for the [two small differences](#whats-different-in-the-picture). The analyzer's knob, CENTER FREQ, FREQ SPAN, START, PEAK, the number keys and the step keys were tried by hand while the picture ran. Afterwards, its calibration and its saved settings were byte for byte the same as before.
+- **In a simulation** of that analyzer, which runs its real firmware, the present version has been through much more: 781 commands in ten situations each, 903 keys, 2,506 steps of the knob, all calibrations, and 10,857 steps in random order. The analyzer always ended up set the same as without Turbo. Only averages and measurements that go on from sweep to sweep had seen more sweeps. PRESET was pressed 2,000 times while a picture was due. Two times, the analyzer had to be switched off and on afterwards.
+- **EasyATE itself ran on that simulation, too:** 25 minutes of random changes (13,299 pictures, 111 comparisons of the page with the analyzer), and 90 rounds of changes made only with the analyzer's keys (9,697 pictures, 90 comparisons). There was no error and no difference. Of 450 single key presses at the pace of a person, 3 got lost. So did 20 of 192 steps of the knob with the front panel open on the page, and none without it. And a [data log](DATA-LOG.md) that ran for more than two hours didn't miss one of its 55,754 sweeps.
+- **Not tried yet on the real one:** the present version, which sends its pictures [in another way](#for-programmers). If you try it, tell us how it went.
 
 ## How we found it
 
@@ -108,7 +108,7 @@ It began with a simple question: can the connection between the analyzer and the
 
 **Two surprises** were left, because the simulation didn't know about them:
 
-- The sweep hardware waits 25 ms before each sweep. The firmware is too slow for that to ever show. Without that pause, it would be 16 sweeps a second in full span instead of 12.
+- After each sweep, the sweep hardware takes a break of 32 ms. The firmware is too slow for that to ever show. Without that break, it would be 18 sweeps a second in full span instead of 12.
 - With Turbo on, the analyzer's own keys and its knob were dead. Every answer locks them, and now there was one answer after the other. So EasyATE gives them back right behind each picture. You can see that on the REMOTE lamp: it glimmers.
 
 The simulation knows both by now.
@@ -131,6 +131,8 @@ The program is in [`helper/turbo.s`](https://github.com/ShadowStacker/Advantest-
 
 **What Turbo does.** It takes the place of that loop. A finished sweep is corrected in one go, and the next one starts right away. While that runs, the trace is drawn, and the PC gets the finished one in 24 ms. For everything else, such as keys, commands, markers, trace B and calibration, it calls the firmware's own routines, in the same order as the loop did.
 
+**The PRESET key** starts the firmware's own loop anew, and that's the end of the program. It is still in the memory, but nothing calls it, and its place is no longer reserved. So EasyATE loads it again. There was a trap, too. While the firmware owes the PC an answer, it keeps the interrupts of its GPIB chip off, and PRESET doesn't switch them on again. Pressed in that moment, it leaves an analyzer that doesn't hear the PC any more until it's switched off and on. With Turbo, an answer is nearly always due. So since EasyATE 1.15, the interrupts stay on while the program waits for a sweep. When there's a picture, its loop only writes the first byte. The chip then asks for the next one with an interrupt, and all the others go out from there.
+
 **Loading.** `$WMLH<address>,<8 digits>` writes four bytes to the analyzer's memory. The firmware keeps the end of its free memory at `10D678`. EasyATE lowers that from `137000` to `136000`, and the program goes to `136000`. A routine address at `1045A2` says what answers when the analyzer is read next:
 
 | Address | A read then gets |
@@ -138,7 +140,7 @@ The program is in [`helper/turbo.s`](https://github.com/ShadowStacker/Advantest-
 | `136000` | `1` when the program has taken over, `0` if the firmware is busy (try again), `2` if it's already running |
 | `136004` | the next picture, or `N` if there are none now, or `X` if the program isn't running |
 
-After that, `++read eoi` alone brings one picture after the other. Each one locks the analyzer's keys when it's there. So send `++loc` right behind the `++read eoi`, without waiting for the picture: then they're free again at once. If you wait, someone who turns the knob loses most of its steps. Any question in between sets `1045A2` back to the firmware's own answers, so write `136004` there again. PRESET sets `10D678` back, and the program puts that right by itself. To end it, write 1 to the word at `136008`, wait until it's 0, and set `10D678` back to `137000`.
+After that, `++read eoi` alone brings one picture after the other. Each one locks the analyzer's keys when it's there. So send `++loc` right behind the `++read eoi`, without waiting for the picture: then they're free again at once. If you wait, someone who turns the knob loses most of its steps. Any question in between sets `1045A2` back to the firmware's own answers, so write `136004` there again. The command `IP` sets `10D678` back, and the program puts that right by itself. After the PRESET key, it has to be loaded again, see above. To end it, write 1 to the word at `136008`, wait until it's 0, and set `10D678` back to `137000`.
 
 **A picture** is 1,474 bytes, big-endian:
 
