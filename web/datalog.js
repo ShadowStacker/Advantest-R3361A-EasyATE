@@ -30,7 +30,9 @@ async function startLog() {
   try {
     await goWherePlotIs(); LG.ended = "";
     const { name } = await api("/api/logs", { do: "start", name: F.name, signals: F.signals, only_events: F.only, follow: F.follow, check: +F.check, hours: +F.hours, add: addNow() });
-    F.name = ""; keepLogForm(); clearMarks(); openLog(name); if (!running) setRunning(true);
+    F.name = ""; keepLogForm(); clearMarks();
+    // it may begin with a look at the test signal, and until that's over, nothing else tells the page that it's running
+    const { log: run } = await api("/api/logging"); if (run?.name === name) LG.run = run; openLog(name); if (!running) setRunning(true);
     log("The log goes on when you close this page, until you stop it or quit EasyATE. Make sure that the computer doesn't go to sleep.");
   } catch (e) { log(e.message, true); }
   fillForm();

@@ -58,8 +58,14 @@ pub struct Prologix {
     /// its version, and until the last one, everything it sends is old.
     behind: usize,
     delay: Duration,
+    /// Have the adapter's version follow every short answer, see `receive_line`.
+    push: bool,
     /// While it's unplugged: when it was looked for last.
     looked: Option<Instant>,
+    /// How often it was there by then, but didn't answer. It takes a few seconds to start.
+    starts: u8,
+    /// Why it isn't back yet.
+    why: String,
     back: bool,
 }
 
@@ -128,7 +134,8 @@ fn before_version(buf: &[u8], version: &[u8]) -> Option<usize> {
 
 /// The adapter's USB chip holds a short reply back for 16 ms in case more follows. On Windows, that time can only be changed with an
 /// administrator's rights. But the chip sends at once what ends with a certain character, and here, that's the line feed. The driver
-/// passes that on to the chip when a program wants to know about the character, too. If it doesn't work, things are only slower.
+/// passes that on to the chip when a program wants to know about the character, too. That leaves out answers of a single digit, see
+/// `receive_line`. If it doesn't work, things are only slower.
 #[cfg(windows)]
 fn low_latency(port: &Port) {
     use std::os::windows::io::AsRawHandle;
@@ -169,6 +176,7 @@ const GIVE_UP: Duration = if cfg!(test) { Duration::from_secs(1) } else { Durati
 /// While the adapter is unplugged, look for it so often.
 const LOOK_AGAIN: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_millis(900) };
 const GONE: &str = "the adapter is gone. Plug it into this computer's USB again, and EasyATE carries on by itself. If that doesn't help, leave it unplugged for half a minute";
+const STARTS: &str = "the adapter is plugged in again and starts. That takes a few seconds";
 const STUCK: &str = "the analyzer takes no commands. Check that it's on and the cable is plugged in. If a list or a window is open on its screen, press LCL on the analyzer, then CENTER FREQ. If nothing helps, restart it: pull the adapter off the analyzer (its USB side can stay), switch the analyzer off and on, and put the adapter back when it shows a trace again";
 
 impl Prologix {
@@ -201,7 +209,7 @@ impl Prologix {
     }
 
     fn on(port: Port, name: String) -> Self {
-        Self { port: Some(port), name, version: String::new(), addr: None, behind: 0, delay: Duration::ZERO, looked: None, back: false }
+        Self { port: Some(port), name, version: String::new(), addr: None, behind: 0, delay: Duration::ZERO, push: cfg!(windows), looked: None, starts: 0, why: GONE.into(), back: false }
     }
 
     fn port(&mut self) -> Res<&mut Port> {
@@ -210,18 +218,30 @@ impl Prologix {
 
     /// The port doesn't work any more, so it's unplugged. Close it: only then it can be opened again.
     fn gone(&mut self, e: &dyn std::fmt::Display) -> String {
-        (self.port, self.looked) = (None, Some(Instant::now()));
+        (self.port, self.looked, self.why) = (None, Some(Instant::now()), GONE.into());
         format!("{GONE} ({}: {e})", self.name)
     }
 
     /// Look if it's plugged in again. Under the same name only: other devices with the same USB chip aren't to be disturbed.
     fn come_back(&mut self) -> Res<()> {
         if self.looked.is_some_and(|at| at.elapsed() < LOOK_AGAIN) {
-            return Err(GONE.into());
+            return Err(self.why.clone());
         }
-        let found = Self::open_port(&self.name).map_err(|_| GONE.to_string()).and_then(Self::setup);
+        let found = Self::open_port(&self.name).map_err(|_| {
+            self.starts = 0;
+            GONE.to_string()
+        }).and_then(|p| {
+            self.starts = self.starts.saturating_add(1);
+            p.setup().map_err(|e| if self.starts < 4 { STARTS.into() } else { e })
+        });
         self.looked = Some(Instant::now());
-        *self = Self { back: true, ..found? };
+        match found {
+            Ok(p) => *self = Self { back: true, ..p },
+            Err(e) => {
+                self.why.clone_from(&e);
+                return Err(e);
+            }
+        }
         Ok(())
     }
 
@@ -307,6 +327,21 @@ impl Prologix {
             return Ok(buf);
         }
         self.send(b"++ver")?;
+        self.up_to_version(buf)
+    }
+
+    /// Receive a line. On Windows, its version is asked for right away: a line feed makes the chip send at once what it has, but not
+    /// if that's only two bytes (measured). So an answer of a single digit would wait for 16 ms, but the version takes it along.
+    fn receive_line(&mut self) -> Res<Vec<u8>> {
+        if !self.push {
+            return self.receive(|b| b.ends_with(b"\n"));
+        }
+        self.send(b"++ver")?;
+        self.up_to_version(vec![])
+    }
+
+    /// The version was asked for. Everything that comes before it is the reply.
+    fn up_to_version(&mut self, buf: Vec<u8>) -> Res<Vec<u8>> {
         let ver = self.version.clone().into_bytes();
         let buf = self.read_until(buf, GIVE_UP, |b| before_version(b, &ver).is_some())?;
         match before_version(&buf, &ver) {
@@ -335,7 +370,7 @@ impl Prologix {
     }
 
     fn read_line(&mut self) -> Res<String> {
-        Ok(latin1(&self.receive(|b| b.ends_with(b"\n"))?).trim().to_string())
+        Ok(latin1(&self.receive_line()?).trim().to_string())
     }
 
     fn ask_adapter(&mut self, s: &str) -> Res<String> {
@@ -368,7 +403,7 @@ impl Bus for Prologix {
         self.drain()?;
         self.write(s)?;
         self.send(b"++read eoi")?;
-        Ok(latin1(&self.receive(|b| b.ends_with(b"\n"))?).trim_end_matches('\n').to_string())
+        Ok(latin1(&self.receive_line()?).trim_end_matches('\n').to_string())
     }
 
     fn query_and_release(&mut self, s: &str) -> Res<String> {
@@ -520,12 +555,25 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn carries_on_after_a_standstill() {
+        standstill(false);
+    }
+
+    /// The way it is on Windows.
+    #[cfg(unix)]
+    #[test]
+    fn carries_on_after_a_standstill_with_versions() {
+        standstill(true);
+    }
+
+    #[cfg(unix)]
+    fn standstill(push: bool) {
         use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-        static STUCK_NOW: AtomicBool = AtomicBool::new(false);
+        static NOW: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+        let stuck_now = &NOW[usize::from(push)];
         // with an analyzer that repeats every question. While that takes nothing, the adapter does nothing either
         let mut asked = String::new();
         let mut p = adapter(move |line, far| {
-            while STUCK_NOW.load(SeqCst) {
+            while stuck_now.load(SeqCst) {
                 sleep(Duration::from_millis(5));
             }
             match line {
@@ -535,14 +583,15 @@ mod tests {
                 l => asked = l.into(),
             }
         });
+        p.push = push;
         let mut ask = |q: &str| p.addr(8).and_then(|()| p.query(q));
         assert_eq!(ask("CF?").unwrap(), "CF?");
-        STUCK_NOW.store(true, SeqCst);
+        stuck_now.store(true, SeqCst);
         assert_eq!(ask("SP?").unwrap_err(), STUCK);
         let t = Instant::now();
         assert_eq!(ask("FA?").unwrap_err(), STUCK);
         assert!(t.elapsed() < GIVE_UP); // from now on, it says so at once
-        STUCK_NOW.store(false, SeqCst);
+        stuck_now.store(false, SeqCst);
         // the late answers don't pass for new ones
         for q in ["FB?", "RL?"] {
             assert_eq!(ask(q).unwrap(), q);

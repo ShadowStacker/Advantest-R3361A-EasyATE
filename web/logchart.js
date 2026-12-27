@@ -10,7 +10,7 @@ try { Object.assign(LOG_SHOWN, JSON.parse(localStorage.getItem("easyate_logshow"
 // ---------- what's in view ----------
 // the log in the chart, if it's the one that's running
 const growing = () => LG.run?.name === LG.open ? LG.run : null;
-function logEnds() { const all = LC.data?.total, run = growing(), first = all?.first ?? run?.began ?? 0; return { first, last: Math.max(all?.last ?? 0, run?.last ?? 0, first + 1000) }; }
+function logEnds() { const all = LC.data?.total, run = growing(), first = all?.first || run?.began || LC.data?.began || 0; return { first, last: Math.max(all?.last ?? 0, run?.last ?? 0, first + 1000) }; }
 function logView() { const { from, to, last: long } = LC.view, { first, last } = logEnds(); return from != null ? { from, to } : { from: long ? Math.max(first, last - long) : first, to: last }; }
 // Look at this part of it. At the end of a log that's still running, the chart goes along
 function lookAtLog(from, to) {

@@ -117,10 +117,11 @@ function tooFast() {
   return S.sweep < .99 * 2 * S.span / (S.rbw * Math.min(S.rbw, S.vbw));
 }
 // things that are easily forgotten: one click puts them right. And a backup, which takes long
+$("uncal").onclick = async () => { for (const k of ["rbw", "vbw", "sweep"]) await set(k, "auto"); };
 function showFlags() {
+  const fast = tooFast(); $("uncal").hidden = !fast; $("sweep").classList.toggle("toofast", fast);
   const { running, chips, done, size } = BK.job;
   const flags = [S.cal && ["30 MHz test signal is on ×", "Switch it off", () => act("cal_off")],
-    tooFast() && ["UNCAL ×", "The sweep is too fast for this RBW and VBW, so signals look weaker than they are. Click to let the analyzer choose all three", async () => { for (const k of ["rbw", "vbw", "sweep"]) await set(k, "auto"); }],
     S.span === 0 && ["Zero span ×", "Back to a normal span", back], S.span_mode === "log" && ["Log span ×", "Back to a normal span", () => act("linear")],
     S.auto_local === false && ["Keys locked ×", "Release the analyzer's own keys after every request", () => act("auto_local", true)],
     HR.now?.state === "none" && ["Not calibrated", "The analyzer has no calibration results, so levels can be off by a few dB. Click to see more", () => openHealth()],

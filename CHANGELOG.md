@@ -19,9 +19,10 @@ Fixed:
 - After the input protection had raised the attenuator, the page showed the old one for up to 4 seconds, and for up to 20 during a band watch
 - If you had moved a panel into its own window, what you were typing there could be overwritten
 - **An unplugged adapter comes back by itself** when you plug it in again. Before, EasyATE had to be started anew. Meanwhile, the page says so, and the last picture is dimmed. Before, it looked as if the picture and the input protection were still running
-- On Windows, the live picture without Turbo came only two thirds as often as on Linux, because the adapter's driver holds answers back. EasyATE now asks it not to, and tells you if that doesn't help
-- If the analyzer shows UNCAL, the page now does so, too: the sweep is too fast for the filters, and signals look weaker than they are. One click puts that right
+- On Windows, the live picture without Turbo came only two thirds as often as on Linux, because the adapter holds short answers back. Now it's as fast, without any setting in Windows. And a backup of the calibration takes half a minute instead of two and a half
+- If the analyzer shows UNCAL, the plot now does so, too: the sweep is too fast for the filters, and signals look weaker than they are. One click puts that right
 - The menu *Help* was cut off in narrow windows
+- If something goes wrong again and again, the program's window tells it once, with the time, and not a hundred times
 
 This is the first version that was tried with a real analyzer on Windows.
 

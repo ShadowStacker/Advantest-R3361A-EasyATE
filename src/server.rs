@@ -167,6 +167,8 @@ pub struct App {
     logs: Mutex<Logs>,
     /// The data log is looking at the analyzer's test signal.
     testing: AtomicBool,
+    /// What went wrong last, and whether something did more than once in a row.
+    trouble: Mutex<Option<(String, bool)>>,
     /// What was on the air, for the recordings that were asked for last. The name is empty for the waterfall's memory.
     activities: Mutex<Vec<(String, Activity)>>,
     /// The settings that the band watch or the data log began with, and whether Turbo was on.
@@ -218,6 +220,7 @@ impl App {
             history: Mutex::new(History::new(folders.recordings, model.clone())),
             logs: Mutex::new(Logs::new(folders.logs, model.clone())),
             testing: AtomicBool::new(false),
+            trouble: Mutex::default(),
             activities: Mutex::default(),
             watching: Mutex::default(),
             saved: Mutex::new(Saved::new(folders.settings)),
@@ -836,11 +839,33 @@ impl App {
         });
         drop(sa);
         match out {
-            Ok(v) => (v, 200),
+            Ok(v) => {
+                self.all_right();
+                (v, 200)
+            }
             Err(e) => {
-                eprintln!("error: {e}");
+                self.complain(&e);
                 (json!({"error": e}), 500)
             }
+        }
+    }
+
+    /// Tell in the program's window what's wrong, but only once if it stays the same, and tell when that's over.
+    fn complain(&self, e: &str) {
+        let short = e.split(" (").next().unwrap_or(e); // the first time, it may have the reason in brackets
+        let mut now = lock(&self.trouble);
+        match &mut *now {
+            Some((what, often)) if what == short => *often = true,
+            _ => {
+                eprintln!("{} error: {e}", chrono::Local::now().format("%H:%M:%S"));
+                *now = Some((short.into(), now.as_ref().is_some_and(|t| t.1)));
+            }
+        }
+    }
+
+    fn all_right(&self) {
+        if lock(&self.trouble).take().is_some_and(|(_, often)| often) {
+            eprintln!("{} It works again.", chrono::Local::now().format("%H:%M:%S"));
         }
     }
 
