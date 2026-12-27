@@ -117,4 +117,4 @@ And the numbers below, with their names in data sheets:
 | 25–300 MHz | 30 kHz | every 390 kHz |
 | 260 MHz–2.6 GHz | 100 kHz | every 3.3 MHz |
 
-*Generator at −10 dBm, reference level at −10 dBm, attenuator at 10 dB. Every range is swept for the highest and for the lowest level between two points, and once more without the generator to see the noise. The very first sweep of a range doesn't count, because now and then it comes before the analyzer has settled. Then EasyATE looks closer, up to six times, with slower sweeps wherever the level changes too fast for that.*
+*Generator at −10 dBm, reference level at −10 dBm, attenuator at 10 dB. Every range is swept for the highest and for the lowest level between two points, and once more without the generator to see the noise. Before each range, EasyATE stops at a narrow view in the middle of it, because [the analyzer can lose its way](GPIB.md#traps) on big jumps. Then it looks closer, up to six times, with slower sweeps wherever the level changes too fast for that.*

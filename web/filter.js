@@ -13,14 +13,7 @@ async function readFilter(name) {
   for (const row of rows) { const [f, db, least] = row.split(",").map(Number); if (f > 0 && !isNaN(db)) { v.f.push(f); v.db.push(db); v.least.push(least); } }
   return v;
 }
-// the first one that isn't lower
-function placeIn(f, x) { let a = 0, b = f.length; while (a < b) { const m = a + b >> 1; if (f[m] < x) a = m + 1; else b = m; } return a; }
 const nearestIn = (f, x) => { const i = clamp(placeIn(f, x), 1, f.length - 1); return x - f[i - 1] < f[i] - x ? i - 1 : i; };
-// the level between two points. Nothing is known outside of them
-function levelIn(f, levels, x) {
-  if (!(x >= f[0] && x <= f.at(-1))) return NaN;
-  const i = clamp(placeIn(f, x), 1, f.length - 1); return levels[i - 1] + (levels[i] - levels[i - 1]) * (x - f[i - 1]) / (f[i] - f[i - 1]);
-}
 const throughAt = (v, f) => levelIn(v.f, v.db, f), leastAt = (v, f) => levelIn(v.f, v.least, f);
 // what gets through most and least between two frequencies: {db, f, sure}. It's not sure where there's only noise: then it can be any less
 function extremes(v, lo, hi) {

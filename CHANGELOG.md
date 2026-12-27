@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.14.0
+
+- **Transmitter check:** what does your handheld, your LoRa node or your SDR really send? Connect it through an attenuator, and send when the page says so. Half a minute later, you know how strong it is, whether it's on frequency, how wide it is, and what it sends at multiples of its frequency and elsewhere. Every point passes or fails, in plain words. More in the [guide](docs/TRANSMITTER-CHECK.md)
+- **It knows some rules:** those for ham radio, for LoRa nodes without a license, for GMRS and business radio in the US, and for radios without a license in Europe. Or set a limit of your own
+- **A LoRa node on USB goes through a whole series by itself:** every setting of its power, eleven frequencies across the band, and a minute without a break. After three minutes, you see from which setting on more doesn't help. It starts with the lowest power, and stops there if that's stronger than it should be. And with a 2 W node, it never goes above the setting that its amplifier can take. It works with MeshCore's companion firmware for USB, and the node gets its own settings back. More in the [guide](docs/TRANSMITTER-CHECK.md#a-whole-series)
+- **The same for radios with a key:** type in what it can be set to, for example *low, mid, high* or the gains of an SDR, and the page tells you when to send
+- **A report as a PDF,** made by itself after every check and every series, and kept next to the measurement. You can also look at it, print it, or save it as a web page
+- **How wide does it get while you talk?** Too loud, and a radio disturbs the channels next to it. Hold the key, talk for 20 seconds, and see
+- **Compare two:** with and without a filter, or this year and next year. Or up to eight on a page of their own, with all their numbers and curves
+- **Not sure yet?** *Try it* checks the analyzer's own test signal, without a radio. And through the air, from antenna to antenna, you can at least learn the frequency and the width
+- *Set up the analyzer* in transmitter mode now also puts filters, detector, trigger and offsets back to normal. Before, odd ones from earlier stayed
+- The exact look before a signal goes to the SDR takes half a second less
+
+Fixed:
+
+- **Surveys could show parts of the range 1 to 7 MHz too far to the right.** Here and there, that happened with every detail, and most often with *Fine*. The reason: when the analyzer goes to another frequency, its oscillator [can lock in the wrong place](docs/GPIB.md#traps), and it doesn't notice. Now EasyATE stops at a narrow view on the way to each part. So a survey takes longer: 3 minutes instead of 1½ for a quick one. Repeat the ones that matter to you, above all before you compare them. The page of an older survey reminds you of that
+- For the same reason, the filter check could take a filter for an amplifier after a close look at a signal far away, or show its curve at the wrong frequencies. The noise finder and the test for mains noise now take the same precaution
+- Once in a while, the analyzer's sweep can stand still after a change of the view, and that would have ended a whole survey or check. Now EasyATE [gets it going again](docs/GPIB.md#traps)
+- The input protection says that you should stop transmitting, if a signal runs off the top of the screen while the top is at +20 dBm or higher. Before, it did nothing if the attenuator was already at 30 dB
+- The waterfall stayed black if you opened it in a narrow view next to 0 Hz, with a wide RBW
+- When a check was done, "A measurement is running" stayed on top of the result for another 2 or 3 seconds
+
 ## 1.13.1
 
 Fixed:

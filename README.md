@@ -27,7 +27,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.13.0:** click a signal, and [your SDR](docs/SDR.md) tunes to it, to play or decode it. And the [strip above the plot](docs/EXPLORE.md#the-strip-above-the-plot) now tells who's there, and takes you to any of 68 bands with a click. See [all changes](CHANGELOG.md).
+> **New in 1.14.0:** the [transmitter check](docs/TRANSMITTER-CHECK.md). Connect your handheld, LoRa node or SDR through an attenuator, and half a minute later you know how strong it really is, whether it's on frequency, and what it sends that it shouldn't. A [LoRa node on USB](docs/TRANSMITTER-CHECK.md#a-lora-node-on-usb-does-it-by-itself) even goes through all of its power settings by itself. With a report as a PDF. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 
@@ -42,7 +42,7 @@ By itself, the R3361A sends a computer about four sweeps a second, and whatever 
 ### How we found it
 
 1. **It wasn't the cable.** From 9,600 to 3,000,000 baud, nothing changed. The adapter can pass on 450 kB a second, and the analyzer sent 24 kB.
-2. **So we looked inside.** With memory commands that aren't in the manual, [found by macafeeje](https://www.eevblog.com/forum/testgear/previously-undocumented-gpib-readwrite-commands-for-advantest-r3361-r3261/), EasyATE copied all 512 KB of the firmware over the GPIB cable. Then we took it apart, 3,010 routines.
+2. **So we looked inside.** With memory commands that aren't in the manual, [found by macafeeje](https://www.eevblog.com/forum/testgear/previously-undocumented-gpib-readwrite-commands-for-advantest-r3361-r3261/), EasyATE copied all 512 KB of the firmware over the GPIB cable. Then we took it apart, about 2,850 routines.
 3. **There it was.** For each trace, the firmware does 701 slow divisions and sends every byte the long way round. That takes 122 ms, and the analyzer doesn't sweep meanwhile.
 4. **There was a way in, too.** The same commands can write to working memory, and that's where the firmware looks up which routine answers next. So it can be sent to a program of ours.
 5. **We didn't dare to try that on the real one.** A program that goes astray could damage the factory's calibration. So we built a second R3361A first: a simulation that runs the real firmware, instruction by instruction.
@@ -79,7 +79,8 @@ It's brand new. So far, it has run in one real analyzer, and not for hours at a 
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
 | 🩺 See a part getting worse | **[Health record](docs/HEALTH.md):** keeps what each self-calibration had to correct, and says if a part has moved too far, or if the backup battery has lost it all |
 | 💾 Have a copy before a chip dies | **[Backups](docs/BACKUPS.md):** saves the factory's calibration and the firmware over the GPIB cable, without opening the case. It only reads: commands that would change the calibration are refused |
-| 🔒 Check a transmitter without killing the input | **[Input protection](docs/INPUT-PROTECTION.md):** tells you which attenuator you need *before* you connect the radio, and watches the level afterwards |
+| 📶 Know what your radio really sends | **[Transmitter check](docs/TRANSMITTER-CHECK.md):** how strong it is, whether it's on frequency, how wide it gets while you talk, and what else it puts on the air. Every point passes or fails. A LoRa node on USB also shows what each of its power settings really gives. With a report as a PDF, and up to eight radios side by side |
+| 🔒 Connect a transmitter without killing the input | **[Input protection](docs/INPUT-PROTECTION.md):** tells you which attenuator you need *before* you connect the radio, and watches the level afterwards |
 | 🎛️ Work the analyzer from your chair | **[Front panel](docs/FRONT-PANEL.md):** its screen, live, and its keys to click. Rest the mouse on a key to see what it does |
 | 📸 Show others what you see | **[Screenshots](docs/SCREENSHOT.md):** the analyzer's own screen as a picture, dot by dot. No camera, and no reflections |
 | ⭐ Come back to a setup | **[Saved settings](docs/SAVED-SETTINGS.md):** everything that's set, under a name, back with one click. Or [in the analyzer's own memory](docs/FRONT-PANEL.md#save-and-recall), to take along without the computer |
@@ -112,7 +113,7 @@ The analyzer sees the whole band, but it can't decode what's sent there. An SDR 
 
 ![Top: a single sweep from 0 to 2.6 GHz. Bottom: a survey of the same, with narrow, clearly separated signals and much less noise](docs/images/survey-before-after.jpg)
 
-At the top is what a single sweep shows, below it a survey of the same signals. EasyATE goes through the range in small pieces and joins them. A quick survey takes 1½ minutes, the finest 16, with 350,000 points to zoom into.
+At the top is what a single sweep shows, below it a survey of the same signals. EasyATE goes through the range in small pieces and joins them. A quick survey takes 3 minutes, the finest 23, with 350,000 points to zoom into.
 
 ![Two surveys compared. The list says what's new, weaker and gone](docs/images/survey-compare.jpg)
 
@@ -135,6 +136,12 @@ Two strong FM stations overload the analyzer, and it shows five more signals tha
 ![The filter check of a low-pass filter for 30 MHz: it holds back 20 dB or more from 43 to 856 MHz, and lets signals through again from there on](docs/images/filter-check.jpg)
 
 Connect the cables and click. Put the filter in between and click again. Half a minute later, you know what it is, where it begins and ends, and what its label didn't say: this one lets signals through again above 856 MHz.
+
+### What does this radio really send?
+
+![The transmitter check of a handheld. It doesn't pass: its 2nd harmonic is 11 dB above the limit](docs/images/transmitter-check.jpg)
+
+This handheld is on frequency and puts out nearly the 5 W on its label. But at twice its frequency, it's 11 dB louder than the rules allow. Hold the key when the page says so, and half a minute later you know that about yours, too.
 
 ### See when signals come and go
 
@@ -187,6 +194,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 - A **Prologix GPIB-USB** adapter.
 - A computer with **Windows 10/11 or Linux**, and a browser.
 - An antenna. A piece of wire does for a start, and the first three lessons don't need any.
+- If you want to test radios, an [attenuator](docs/TRANSMITTER-CHECK.md#what-goes-in-between) that takes off enough and stands the power.
 - If you like, an SDR with a program such as OnAir, SDR++ or Gqrx, to [play and decode](docs/SDR.md) what the analyzer finds.
 
 ![An antenna, a cable, or a radio with an attenuator goes to INPUT of the R3361A. GPIB connects the analyzer to the Prologix adapter, and USB the adapter to your computer. EasyATE runs there, in your browser](docs/images/setup.svg)
@@ -207,7 +215,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 Tested on hardware so far: **a Linux PC only**. The other versions pass the automated tests but haven't been used with an analyzer yet. [Reports are welcome](#you-can-help).
 
 > [!WARNING]
-> **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Choose **Measure → Connect a transmitter…** first, and see [Input protection](docs/INPUT-PROTECTION.md).
+> **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Open the tab **Transmitter check** first: it tells you what has to go in between. See also [Input protection](docs/INPUT-PROTECTION.md).
 
 ### Your first ten minutes
 
@@ -286,6 +294,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The noise finder](docs/NOISE-FINDER.md) | How to test a gadget, and how to track down noise from the mains |
 | [The ghost test](docs/GHOST-TEST.md) | How it tells real signals from made-up ones, and what helps against those |
 | [The filter check](docs/FILTER-CHECK.md) | What to connect, what the words and numbers mean, and what it can't measure |
+| [The transmitter check](docs/TRANSMITTER-CHECK.md) | Which attenuator you need, how to test handhelds, LoRa nodes and SDRs, what the points mean, and which rules they're compared with |
 | [The waterfall and recordings](docs/WATERFALL.md) | How to read it, look back and record |
 | [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
 | [Turbo](docs/TURBO.md) | What you gain, when it waits, whether it's safe for the analyzer, and how it works |
@@ -317,7 +326,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Only the Prologix GPIB-USB has been tried. One that takes the same `++` commands may work.
 
 **Where are my files?**<br>
-Next to the program, in the folders `recordings`, `surveys`, `filters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
+Next to the program, in the folders `recordings`, `surveys`, `filters`, `transmitters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
 
 **Are the band names right where I live?**<br>
 They follow the band plan of the US. Elsewhere the frequencies are still right, but some names won't be.
@@ -340,11 +349,11 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Screenshots of the analyzer's own screen (1.11)
 - [x] Filter check: what filters, cables and attenuators do to a signal, in plain words (1.12)
 - [x] SDR partner: click a signal, and your SDR program tunes to it. With a scanner that watches the whole band (1.13)
+- [x] Transmitter check: power, frequency, width and harmonics of handhelds, LoRa nodes and SDRs, with limits and a report as a PDF. LoRa nodes on USB go through all of their power settings by themselves (1.14)
 - [ ] The filter check for amplifiers
 - [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
-- [ ] Meshtastic / LoRa transmitter tests: step a USB-connected node through its power settings and chart what it really puts out
-- [ ] Guided handheld and ham radio checks: power, harmonics, bandwidth and frequency error, with limits and a one-page report
+- [ ] Transmitter check: operate Meshtastic nodes on USB, too
 - [ ] A door for Python, LabVIEW and MATLAB: the analyzer understands SCPI over the network, like a modern one
 - [ ] Limit lines, and corrections for cables, attenuators and antennas
 - [ ] Logging for hours: how a level or a frequency drifts, for example while a radio warms up
@@ -385,6 +394,9 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `src/ghosts.rs` | The ghost test |
 | `src/noise.rs`, `src/mains.rs` | The noise finder and its test for mains noise |
 | `src/filter.rs` | The filter check: measures a part, and tells what it is |
+| `src/transmitter.rs` | The transmitter check: measures a radio, from its power to its harmonics |
+| `src/transmitter/series.rs` | More about a radio: every power setting, other frequencies, a minute without a break |
+| `src/node.rs` | Operates a LoRa node on USB for that |
 | `src/measure.rs` | What these measurements share, such as putting your settings back |
 | `src/screenshot.rs` | Screenshots: turns what the analyzer would send to a printer or a plotter into a picture |
 | `src/saved.rs` | Saved settings |

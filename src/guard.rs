@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 pub const MAX_INPUT_DBM: f64 = 25.0;
 const MAX_AFTER_ATT_DBM: f64 = MAX_INPUT_DBM - 30.0;
 /// Warn and act this far below a limit.
-const MARGIN_DB: f64 = 5.0;
+pub const MARGIN_DB: f64 = 5.0;
 /// Lowest attenuator setting the guard allows normally, and while a transmitter is connected.
 pub const FLOOR: f64 = 10.0;
 pub const TX_FLOOR: f64 = 30.0;
@@ -78,29 +78,29 @@ pub struct Reaction {
 }
 
 pub fn react(seen: Seen, att: f64) -> Option<Reaction> {
-    match seen {
-        Seen::Peak(p) if p >= limit_dbm(att) - MARGIN_DB => {
-            let danger = p >= MAX_INPUT_DBM - MARGIN_DB;
-            Some(Reaction {
-                danger,
-                att: MAX_ATT,
-                text: if danger {
-                    format!("Input is at {p:+.1} dBm. The absolute limit is +25 dBm. Stop transmitting now, then add attenuation in front of INPUT.")
-                } else {
-                    format!("Strong signal: {p:+.1} dBm at INPUT, too close to what the analyzer should get at {att:.0} dB attenuation. The attenuator was raised to 50 dB.")
-                },
-            })
-        }
-        Seen::OffScreen(r) if att < TX_FLOOR => {
-            let top = if r.round() == 0.0 { "0".into() } else { format!("{r:+.0}") };
-            Some(Reaction {
-                danger: false,
-                att: TX_FLOOR,
-                text: format!("A signal runs off the top of the screen, so its real level is unknown (more than {top} dBm). The attenuator was raised to 30 dB as a precaution."),
-            })
-        }
-        _ => None,
+    let (p, off) = match seen {
+        Seen::Peak(p) => (p, false),
+        Seen::OffScreen(p) => (p, true),
+        Seen::Unknown => return None,
+    };
+    let danger = p >= MAX_INPUT_DBM - MARGIN_DB;
+    if off && !danger {
+        let least = if p.round() == 0.0 { "0".into() } else { format!("{p:+.0}") };
+        return (att < TX_FLOOR).then(|| Reaction {
+            danger,
+            att: TX_FLOOR,
+            text: format!("A signal runs off the top of the screen, so its real level is unknown (more than {least} dBm). The attenuator was raised to 30 dB as a precaution."),
+        });
     }
+    (p >= limit_dbm(att) - MARGIN_DB).then(|| Reaction {
+        danger,
+        att: MAX_ATT,
+        text: if danger {
+            format!("Input is at {p:+.1} dBm{}. The absolute limit is +25 dBm. Stop transmitting now, then add attenuation in front of INPUT.", if off { " or more" } else { "" })
+        } else {
+            format!("Strong signal: {p:+.1} dBm at INPUT, too close to what the analyzer should get at {att:.0} dB attenuation. The attenuator was raised to 50 dB.")
+        },
+    })
 }
 
 /// Refuse a command that would obviously take the attenuator below `floor`. Other routes are caught
@@ -168,6 +168,8 @@ pub fn plan(tx_dbm: f64, ext_db: f64, rating_w: f64) -> Res<Plan> {
         problems.push(format!("INPUT would get {level:+.1} dBm. The absolute limit is +25 dBm, and this program stops at +20 dBm. Use at least {need:.0} dB of external attenuation."));
     } else if level > 10.0 {
         cautions.push(format!("INPUT would get {level:+.1} dBm. That's allowed, but {need:.0} dB of external attenuation would leave a comfortable margin."));
+    } else if level < -20.0 && ext_db >= need + 10.0 {
+        cautions.push(format!("INPUT would get only {level:.0} dBm. That's safe, but weak harmonics drown in the noise then. {need:.0} dB of external attenuation are enough."));
     }
     if ext_db > 0.0 && rating_w < watts {
         problems.push(format!("The attenuator is rated for {} W but the transmitter makes {} W. It could burn out and let full power through.", sig(rating_w), sig(watts)));
@@ -206,6 +208,10 @@ mod tests {
         assert_eq!((hand.att, hand.reference), (40.0, 20.0));
         assert_eq!(hand.json["needed_db"], 30.0);
         assert!(p(0.001, 0.0, 0.0).ok, "1 mW needs nothing");
+        // too much of it hides things, if less would do
+        let caution = |tx, ext| plan(tx, ext, 100.0).unwrap().json["cautions"][0].as_str().unwrap_or("").to_string();
+        assert!(caution(22.0, 60.0).contains("only -38 dBm") && caution(22.0, 60.0).contains("20 dB of external attenuation are enough"));
+        assert!(caution(22.0, 40.0).is_empty() && caution(-30.0, 0.0).is_empty());
         assert!(plan(f64::NAN, 0.0, 0.0).is_err() && plan(30.0, -3.0, 1.0).is_err() && plan(30.0, 30.0, f64::NAN).is_err());
         // whatever the inputs, an approved plan never exceeds the limit at the attenuation it sets
         for tx in -20..=60 {
@@ -268,7 +274,10 @@ mod tests {
         assert_eq!(react(Seen::Peak(8.0), 40.0), None);
         assert_eq!(react(Seen::Peak(21.0), 50.0).map(|r| r.danger), Some(true));
         assert_eq!(react(Seen::OffScreen(0.0), 10.0).map(|r| r.att), Some(30.0));
-        assert_eq!(react(Seen::OffScreen(0.0), 30.0), None);
+        assert_eq!(react(Seen::OffScreen(10.0), 40.0), None);
+        // however strong it is, that's too much
+        assert_eq!(react(Seen::OffScreen(20.0), 40.0).map(|r| (r.danger, r.att)), Some((true, 50.0)));
+        assert!(react(Seen::OffScreen(20.0), 30.0).unwrap().text.contains("+20.0 dBm or more"));
     }
 
     #[test]

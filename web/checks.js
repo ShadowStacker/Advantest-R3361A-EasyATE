@@ -1,6 +1,6 @@
 // Short measurements that the program makes by itself: the ghost test (here, and in src/ghosts.rs), the noise finder with
-// the mains test (noise.js), and the filter check (filter.js). The plot shows what they bring like a moment of the past, see waterfall.js: `past.pair` has two
-// traces of the same range, {title, at, start, stop, rbw, vbw, sweep, ref, att, one, two, names, tags, changes}.
+// the mains test (noise.js), the filter check (filter.js), and the transmitter check (transmitter.js). The plot shows what they bring like a moment of the past, see waterfall.js: `past.pair` has two
+// traces of the same range, {title, at, start, stop, rbw, vbw, sweep, ref, att, one, two, names, tags, changes, marks, limit}, or only one.
 // A picture of the analyzer's screen (screenshot.js) keeps it busy in the same way, and is followed from here as well.
 const CK = { job: { state: "idle" }, following: false, trouble: "", about: "", ghosts: null };
 const CHECK_RUNS = "Wait until the measurement is done or stop it first.";
@@ -34,11 +34,11 @@ async function checkDone(j) {
   if (!nowS().model) await refreshSettings();   // a page that was loaded meanwhile knows nothing yet
   CK.about = j.what; if (j.state === "error") { CK.trouble = sentence(j.trouble); log(CK.trouble, true); } else if (j.state === "stopped") log("Stopped.");
   try {
-    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what === "ghosts") { if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); } } else if (j.what === "cable" || j.what === "filter") await filterDone(j); else if (j.what !== "screen") await noiseDone(j);
+    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what === "ghosts") { if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); } } else if (j.what === "cable" || j.what === "filter") await filterDone(j); else if (["transmitter", "series", "talk"].includes(j.what)) await transmitterDone(j); else if (j.what !== "screen") await noiseDone(j);
   } catch (e) { log(e.message, true); }
   renderCheck();
 }
-const renderCheck = () => { renderGhosts(); renderNoise(); renderFilters(); renderBandWatch(); renderShot(); };
+const renderCheck = () => { renderGhosts(); renderNoise(); renderFilters(); renderTx(); renderBandWatch(); renderShot(); };
 // what went wrong, in the panel that it's about
 const troubleBox = (...of) => { const d = el("div", "box warn", CK.trouble.replace(/\w$/, "$&.")); d.hidden = !CK.trouble || !of.includes(CK.about); return d; };
 function progressBox(what) {
@@ -49,25 +49,25 @@ function progressBox(what) {
 function showCheck() {
   showShot();
   const j = CK.job, bar = $("ck-bar"); if (!bar) return;
-  bar.style.width = 100 * j.share + "%"; $("ck-state").textContent = j.share === 1 ? "Putting your settings back…" : j.left == null ? "Getting ready…" : `About ${Math.max(1, j.left)} s left`;
+  bar.style.width = 100 * j.share + "%"; $("ck-state").textContent = j.share === 1 ? "Putting your settings back…" : j.left == null ? "Getting ready…" : `About ${Math.max(1, j.left)} s left`; showSaying(j);
 }
 
 // ---------- showing two traces ----------
 function showPair(pair, view = null) {
-  if (!past?.pair) { leavePast(); holdLive(); }
-  const scale = { ref: pair.ref, dbdiv: 10, ndiv: 8, unit: "dBm" }; past.pair = pair; past.at = pair.at;
+  if (!past?.pair) { leavePast(); holdLive(); } if (pair.marks) { past.own ??= { marks, cur }; marks = pair.marks; cur = 0; }
+  const scale = { ref: pair.ref, dbdiv: 10, ndiv: pair.ndiv || 8, unit: "dBm" }; past.pair = pair; past.at = pair.at;
   T = { start: pair.start, stop: pair.stop, levels: pair.one, ...scale, fresh: true, at: performance.now() }; S = thenS({ ...pair, ...scale, detector: "posi" });
   wish = view && { start: Math.max(pair.start, view.start), stop: Math.min(pair.stop, view.stop) };
-  fill(); showMarks(); draw(); showWhen();
+  fill(); showMarks(); showWhen(); draw();
 }
 // zoom in on something in it, with at least 30 points of the trace
 function lookAround(lo, hi) { const more = Math.max(15 * (T.stop - T.start) / last(), .7 * (hi - lo)); goTo(lo - more, hi + more); log(""); }
 function savePairCsv() {
-  const p = past.pair, rows = [`# ${nowS().model}  ${p.title}, ${new Date(p.at).toLocaleString()}  RBW ${p.rbw} VBW ${p.vbw} sweep ${p.sweep} ref ${p.ref} dBm positive peak`, ["freq_hz", ...p.names.map(n => n.replace(/\W+/g, "_") + "_dbm")].join()];
-  p.one.forEach((v, i) => rows.push([Math.round(freqAt(i)), v.toFixed(2), p.two ? p.two[i].toFixed(2) : ""].join()));
+  const p = past.pair, rows = [`# ${nowS().model}  ${p.title}, ${new Date(p.at).toLocaleString()}  RBW ${p.rbw} VBW ${p.vbw}${p.sweep ? ` sweep ${p.sweep}` : ""} ref ${p.ref} dBm positive peak`, ["freq_hz", ...p.names.map(n => n.replace(/\W+/g, "_") + "_dbm")].join()];
+  p.one.forEach((v, i) => rows.push([Math.round(freqAt(i)), v.toFixed(2), ...p.two ? [isNaN(p.two[i]) ? "" : p.two[i].toFixed(2)] : []].join()));
   download(new Blob([rows.join("\n") + "\n"], { type: "text/csv" }), "csv");
 }
-const pairNote = () => `   yellow: ${past.pair.names[0]}   blue: ${past.pair.names[1]}`;
+const pairNote = () => { const [a, b] = past.pair.names; return b ? `   yellow: ${a}   blue: ${b}` : "   " + a; };
 const pairKeys = names => { const p = el("p", "hint keyline"); p.append(el("i", "key now"), names[0], el("i", "key hold"), names[1]); return p; };
 
 // ---------- ghost test ----------
@@ -79,7 +79,7 @@ const KINDS = {
   real: ["✓", "#5ccb97", "Real", "Their level stayed the same, so they come in through INPUT."],
   weak: ["?", DIM, "Too weak to tell", "With more attenuation, noise covers them. Click one to test it again from closer up, where there's less noise."],
 };
-const ghostAt = s => tidy(s.f, (CK.ghosts.stop - CK.ghosts.start) / 1400), ghostsShown = () => !!past?.pair?.tags;
+const ghostAt = s => tidy(s.f, (CK.ghosts.stop - CK.ghosts.start) / 1400), ghostsShown = () => !!past?.pair?.signals;
 async function openGhosts() {
   if (!CK.ghosts) try { const g = await api("/api/ghosts"); if (g.signals) CK.ghosts = g; } catch (e) { log(e.message, true); }
   renderGhosts(); followCheck();

@@ -835,8 +835,8 @@ impl R3361 {
         if self.settling.is_some() {
             ms(300); // started right after a change of span, part of the sweep can have wrong frequencies
         }
+        self.ensure("TM?", 5.0, "SI")?; // that takes half a second, even if nothing changes
         self.last_status = 0;
-        self.cmd("SI")?;
         self.cmd("S2")?;
         self.status()?; // clears stale bits, and returns once all earlier commands are done
         self.cmd("SR")?;
@@ -864,14 +864,30 @@ impl R3361 {
     /// single sweep already. Measured: with the start of the sweep in the same line, every point is right from the first
     /// sweep on. None if the sweep didn't end, or when `cancelled()`.
     pub fn sweep_with(&mut self, code: &str, cancelled: impl Fn() -> bool) -> Res<Option<Vec<u16>>> {
-        self.last_status = 0;
-        self.cmd("S2")?;
-        self.status()?;
-        self.cmd(format!("{code} SR").trim_start())?;
-        if !self.sweep_ends(self.sweep, 10, cancelled)? {
-            return Ok(None);
+        if self.sweep_only(code, cancelled)? { self.trace_counts("A").map(Some) } else { Ok(None) }
+    }
+
+    /// The same without reading the trace. False if the sweep didn't end. If the view changes right after the end of a sweep, the
+    /// analyzer sometimes stands still (once in 130 times on an R3361A, and never in 400 with the 40 ms of `sweep_ends`). Neither
+    /// another `SR` nor free run gets it going again then, but setting the span does, even to what it is. So the second try begins
+    /// with that.
+    pub fn sweep_only(&mut self, code: &str, cancelled: impl Fn() -> bool) -> Res<bool> {
+        let mut code = code.to_string();
+        for last in [false, true] {
+            self.last_status = 0;
+            self.cmd("S2")?;
+            self.status()?;
+            self.cmd(format!("{code} SR").trim_start())?;
+            if self.sweep_ends(self.sweep, 10, &cancelled)? {
+                return Ok(true);
+            }
+            if last || cancelled() {
+                break;
+            }
+            let span = self.num("SP?")?;
+            code = if span > 0.0 { format!("SP{}", freq_code(span)) } else { String::new() };
         }
-        self.trace_counts("A").map(Some)
+        Ok(false)
     }
 
     // --- trace / markers ---

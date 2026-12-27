@@ -29,7 +29,7 @@ const indexAt = f => T.f ? nearestIn(T.f, f) : Math.round((f - T.start) / (T.sto
 const share = (f, R = range()) => past?.filter ? Math.log(f / R.start) / Math.log(R.stop / R.start) : (f - R.start) / (R.stop - R.start);
 const freqOf = (x, R = range()) => past?.filter ? R.start * (R.stop / R.start) ** x : R.start + x * (R.stop - R.start);
 // no more digits than the trace can tell apart
-const tidy = (f, step = (T.stop - T.start) / last() / 2) => { const p = 10 ** Math.floor(Math.log10(step)); return +(Math.round(f / p) * p).toPrecision(12); };
+const tidy = (f, step = (T.stop - T.start) / last() / 2) => roundTo(f, step);
 const exactly = i => past?.survey ? surveyFreq(i) : T.f ? tidy(T.f[i], Math.min(T.f[i] / 2e3, Math.abs(T.f[i] - (T.f[i + 1] ?? T.f[i - 1])) / 2)) : tidy(freqAt(i));
 const where = i => isZero() ? fmtT((S.sweep || 0) * i / LAST) : fmtF(exactly(i));
 const noise = () => !T ? NaN : past?.survey ? past.survey.noise : [...T.levels].sort((a, b) => a - b)[last() >> 1];
@@ -94,7 +94,7 @@ function paint(c, W, H, print) {
   if (limits) for (const [, lo, hi, up, down] of overlay.bands) { dashed(xf(lo), xf(hi), overlay.ref30 + up); dashed(xf(lo), xf(hi), overlay.ref30 - down); }
   c.stroke(); c.setLineDash([]); if (!relative() && !zero) paintLimit(c, g, xf, Y); if (!print && !zero) paintSdr(c, g, xf);
   if (limits) { c.fillStyle = DIM; c.textAlign = "left"; c.textBaseline = "bottom"; c.fillText("Spec limits, relative to 30 MHz", g.x + 6, Y(overlay.ref30 + overlay.bands[0][3]) - 3); }
-  if (!print && (busyMsg || waitingForTrace())) c.globalAlpha = .45;
+  if (!print && (busyMsg && !picture() || waitingForTrace())) c.globalAlpha = .45;
   const d = tf(shown());
   if (past?.filter) paintUnknown(c, g, xf, Y);
   if (blue()) line(highs(tf(blue())), HOLD, 1.25);
@@ -120,7 +120,9 @@ function paint(c, W, H, print) {
     c.fillStyle = LIVE; c.beginPath(); c.arc(x, Y(d[hover]), 3, 0, 7); c.fill();
   }
   c.restore();
-  if (names) drawNames(c, g, R, xf, Y, print);
+  const said = names ? drawNames(c, g, R, xf, Y, print) : [];
+  // the title of a picture from the past covers no names
+  if (!print && past) { const { classList, offsetWidth } = $("when"); classList.toggle("right", said.some(([x, half, y]) => x - half < 72 + offsetWidth && y < 64)); }
   if (print) caption(c, g, W);
   return g;
 }
@@ -129,7 +131,7 @@ function caption(c, g, W) {
   c.font = "12px system-ui, sans-serif"; c.fillStyle = DIM; c.textAlign = "right"; c.fillText((past ? new Date(past.at) : new Date()).toLocaleString(), W - 12, 10);
   c.textAlign = "left";
   let y = g.y + g.h + 23; const R = range(), part = isZero() ? "Zero span at " + fmtF(T.start) : past?.survey ? `Survey, ${fmtF(tidy(R.start))} to ${fmtF(tidy(R.stop))}` : past?.filter ? `Filter check, ${rangeText(R.start, R.stop, R.start / 300)}${filterNote()}   0 dB: the cables alone` : `Center ${fmtF((T.start + T.stop) / 2)}   Span ${fmtF(T.stop - T.start)}`;
-  c.fillText(past?.filter ? part : `${part}   Ref ${fmtL(T.ref, T.unit)}   ${T.dbdiv || 10} dB/div   Atten ${S.att} dB   RBW ${fmtF(S.rbw)}   VBW ${fmtF(S.vbw)}   Sweep ${fmtT(S.sweep || 0)}${relative() ? "   relative to a stored reference" : ""}${avgOn && avg ? "   average of " + avgN : ""}${past?.survey ? surveyNote() : past?.pair ? pairNote() : holdOn ? "   blue: max hold" : ""}`, g.x, y);
+  c.fillText(past?.filter ? part : `${part}   Ref ${fmtL(T.ref, T.unit)}   ${T.dbdiv || 10} dB/div   Atten ${S.att} dB   RBW ${fmtF(S.rbw)}   VBW ${fmtF(S.vbw)}${past?.pair && !S.sweep ? "" : `   Sweep ${fmtT(S.sweep || 0)}`}${relative() ? "   relative to a stored reference" : ""}${avgOn && avg ? "   average of " + avgN : ""}${past?.survey ? surveyNote() : past?.pair ? pairNote() : holdOn ? "   blue: max hold" : ""}`, g.x, y);
   c.fillStyle = INK;
   markRows().forEach(r => { y += 16; c.fillText([r.n, r.at, r.level, r.df, r.dl, r.name].filter(Boolean).join("   "), g.x, y); });
 }
@@ -344,7 +346,7 @@ let frames = [];
 // returns true if there's nothing to read now
 async function grab() {
   const j = await api("/api/trace?which=" + $("which").value);
-  if (j.busy) { if (j.survey) followSurvey(); if (j.check) followCheck(); showBusy(j.survey && past?.survey ? null : j.busy); return true; }
+  if (j.busy) { if (j.survey) followSurvey(); if (j.check) followCheck(); showBusy(j.busy); return true; }
   if (busyMsg) showBusy(null);
   skew = j.t - Date.now(); showGuard(j.guard); showTurbo(j.turbo); showRec(j.rec); j.at = performance.now();
   frames = [...frames.filter(t => j.at - t < 3000), j.at]; if (running) $("fps").textContent = (frames.length / 3).toFixed(1) + " traces/s";

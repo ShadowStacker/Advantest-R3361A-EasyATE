@@ -1,6 +1,6 @@
 //! The noise finder: which gadget makes the radio noise? It measures with the gadget on, with it off, and once more with
 //! it on. What's clearly different, and comes back, is from the gadget.
-use crate::measure::{clear_from, screen, settle, Limits, Task, ATT, REF};
+use crate::measure::{clear_from, go_near, screen, settle, Limits, Task, ATT, REF};
 use crate::prologix::Res;
 use crate::r3361::{freq_code, max_hz, Val, R3361};
 use crate::saved::Setup;
@@ -273,11 +273,11 @@ pub fn measure(sa: &mut R3361, limits: &Limits, task: &Task, left: &mut Option<S
         task.done(0.0);
         let mut parts = vec![];
         for (n, (a, b)) in ranges.iter().enumerate() {
-            let (rbw, center) = (rbw_for(b - a), format!("CF{}", freq_code((a + b) / 2.0)));
-            if n > 0 {
-                sa.set("center", Val::Num((a + b) / 2.0))?;
-                sa.set("span", Val::Num(b - a))?;
-                sa.set("rbw", Val::Num(rbw))?;
+            let (rbw, middle) = (rbw_for(b - a), (a + b) / 2.0);
+            let center = format!("CF{}", freq_code(middle));
+            go_near(sa, middle, b - a)?;
+            for (name, v) in [("center", Val::Num(middle)), ("span", Val::Num(b - a)), ("rbw", Val::Num(rbw)), ("vbw", Val::Auto)] {
+                sa.set(name, v)?;
             }
             settle(sa)?;
             let mut sweeps = vec![];
@@ -371,7 +371,7 @@ mod tests {
     /// A gadget with noise around 60 MHz, a radio station, and the analyzer's own spike, which isn't quite at 0 Hz.
     fn see(a: &Air, on: bool, spike: f64) -> Vec<f64> {
         (0..POINTS).map(|i| {
-            let f = a.of("CF") + Air::share(i) * a.of("SP");
+            let f = a.at(i);
             let hill = if on && (50e6..75e6).contains(&f) { -75.0 } else { -120.0 };
             (-30.0 - a.filter(f, 98e6)).max(3.0 + a.of("AT") - a.filter(f, spike)).max(a.noise(i)).max(hill)
         }).collect()

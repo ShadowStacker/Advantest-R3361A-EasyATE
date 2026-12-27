@@ -3,6 +3,7 @@
 //! Sound (manual 4.1.6 and 9.3): the analyzer demodulates AM or FM to its PHONE jack. It only plays
 //! while the sweep stands still; zero span keeps it still, so the sound is continuous.
 use crate::guard::{strongest, Seen};
+use crate::measure::LOCKS;
 use crate::prologix::Res;
 use crate::r3361::{Settings, Val, R3361};
 use serde_json::{json, Value};
@@ -228,7 +229,7 @@ fn zoom_in(sa: &mut R3361, mut f: f64, mut off: f64, near: f64) -> Res<Option<(f
 
 /// Zoom in on `f` and return the middle of the strongest signal within `d` of it, if there is one now.
 fn find_center(sa: &mut R3361, f: f64, d: f64) -> Res<Option<f64>> {
-    let span = 4.0 * d;
+    let span = (4.0 * d).min(LOCKS.0); // with that, the oscillator can't lock in the wrong place
     sa.linear()?;
     sa.set("center", Val::Num(f))?;
     sa.set("span", Val::Num(span))?;

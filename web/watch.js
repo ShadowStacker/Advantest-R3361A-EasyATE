@@ -168,8 +168,9 @@ busyMap.addEventListener("pointermove", e => {
 busyMap.addEventListener("pointerleave", () => { BW.over = hover = null; draw(); });
 busyMap.addEventListener("click", e => { const p = barAt(e.clientX - busyMap.getBoundingClientRect().left); if (p) showPanel("bw").then(() => choosePlace(p)); });
 new ResizeObserver(draw).observe(busyMap);
-// in the plot: from where on signals count, by the noise in the last sweep
+// in the plot: from where on signals count, by the noise in the last sweep. Or what a transmitter may send
 function paintLimit(c, g, xf, Y) {
+  if (past?.pair?.limit) return paintRule(c, g, xf, Y);
   const d = BW.data; if (!d || past || T.unit !== "dBm" || d.start !== T.start || d.stop !== T.stop || !d.line.length) return;
   const at = [[T.start, d.line[0][1]], ...d.line, [T.stop, d.line.at(-1)[1]]];
   c.strokeStyle = DIM; c.lineWidth = 1; c.setLineDash([3, 4]); c.beginPath(); at.forEach(([f, l]) => c.lineTo(xf(f), Y(l))); c.stroke(); c.setLineDash([]);

@@ -12,32 +12,17 @@ let past = null;            // set while the plot shows a moment of the past, a 
 const polling = () => running && !keysOut, live = () => polling() && !past;
 const nowS = () => past?.S ?? S;   // the settings now, even while the plot shows the past
 const maxHz = () => /D$/.test(nowS().model || "") ? 3.6e9 : 2.6e9;
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 let busyMsg = null;
 function showBusy(msg) {
   busyMsg = msg || (keysOut ? "Paused, so that the analyzer's own keys work. Watch its screen for now." : null);
-  const b = $("banner"); b.style.display = busyMsg ? "block" : "none";
-  if (busyMsg) { b.replaceChildren(...(msg ? [el("span", "spin"), " "] : []), busyMsg); $("fps").textContent = ""; }
-  if (T) draw(); paintFront();
+  if (busyMsg) { $("banner").replaceChildren(...(msg ? [el("span", "spin"), " "] : []), busyMsg); $("fps").textContent = ""; }
+  showBanner(); if (T) draw(); paintFront();
 }
+// not over a result: there's no live picture to wait for
+const showBanner = () => { $("banner").style.display = busyMsg && !picture() ? "block" : "none"; };
 
-// ---------- formatting / parsing ----------
-function fmtF(hz) {
-  if (hz == null || isNaN(hz)) return "";
-  const a = Math.abs(hz);
-  if (a >= 1e9) return +(hz / 1e9).toFixed(6) + " GHz";
-  if (a >= 1e6) return +(hz / 1e6).toFixed(6) + " MHz";
-  if (a >= 1e3) return +(hz / 1e3).toFixed(3) + " kHz";
-  return +hz.toFixed(1) + " Hz";
-}
-function fmtT(s) { return s >= 1 || !s ? +s.toFixed(3) + " s" : s >= 1e-3 ? +(s * 1e3).toFixed(3) + " ms" : +(s * 1e6).toFixed(1) + " µs"; }
-function fmtL(v, unit = "dBm", digits = 1) { const t = v.toFixed(digits); return (+t === 0 ? t.replace("-", "") : t.replace("-", "−")) + " " + unit; }
-// a real minus sign instead of a hyphen, and none for −0.00
-const minus = s => String(s).replace(/(^|[\s(])-(?=0+(\.0+)?(?![\d.]))/g, "$1").replace(/(^|[\s(])-(?=\d)/g, "$1−");
-const plus = v => (v > 0 ? "+" : "") + minus(v);
-const sentence = s => s[0].toUpperCase() + minus(s).slice(1);
+// ---------- parsing ----------
 // "2.4G", "50 ms", "−10". 98,5 is 98.5, and 1,300 is 1300. `name`: the setting it's for.
 function parseNum(str, kind, name) {
   const m = String(str).trim().replace("−", "-").replace(/^(-?\d+),(\d\d?)(?!\d)/, "$1.$2").replace(/,/g, "").match(/^(-?[\d.]+)\s*([a-zµ ]*)$/i);
@@ -295,7 +280,7 @@ function download(blob, ext) {
 // ---------- input protection ----------
 function showGuard(g) {
   if (!g) return;
-  const { att } = nowS(), limit = Math.min(25, (att ?? 10) - 5);
+  const { att } = nowS(), limit = Math.min(25, (att ?? 10) - 5); if (g.tx !== TC.mode) { TC.mode = g.tx; renderTx(); }
   $("prot").className = g.tx ? "tx" : g.on ? "" : "off";
   $("prot").textContent = g.tx ? "Transmitter mode" : g.on ? "Input protected" : "Protection off";
   $("gstat").textContent = g.tx ? `Transmitter mode: the attenuator stays at ${g.floor} dB or more. Connect the external attenuator to INPUT first, then the radio.`
@@ -316,7 +301,8 @@ $("guardbtn").onclick = async () => {
 $("ackalarm").onclick = () => act("guard_ack");
 $("findlvl").onclick = async () => { log("Measuring with full attenuation…"); const r = await act("find_level"); if (r) log(`Strongest signal: ${fmtL(r.level)}`); };
 
-const TXCHIPS = [["Meshtastic node", 22, "dbm"], ["Node with 1 W amplifier", 30, "dbm"], ["Handheld 5 W", 5, "w"], ["Handheld 10 W", 10, "w"], ["Mobile 50 W", 50, "w"], ["HF rig 100 W", 100, "w"]];
+// name, its highest power, and whether it sends short packets
+const TXCHIPS = [["LoRa node, 22 dBm", 22, "dbm", true], ["LoRa node, 28 dBm", 28, "dbm", true], ["LoRa node, 1 W", 1, "w", true], ["LoRa node, 2 W", 2, "w", true], ["SDR that can send", 15, "dbm"], ["Handheld, 5 W", 5, "w"], ["Handheld, 10 W", 10, "w"], ["Mobile radio, 50 W", 50, "w"], ["HF radio, 100 W", 100, "w"]];
 $("txchips").append(...TXCHIPS.map(([name, v, u]) => {
   const b = el("button", "", name); b.onclick = () => { $("txp").value = v; $("txu").value = u; planTx(); }; return b;
 }));
@@ -324,31 +310,34 @@ function txArgs() {
   const p = parseFloat($("txp").value), f = $("txf").value.trim();
   return { tx_dbm: $("txu").value === "w" ? (p > 0 ? 10 * Math.log10(p * 1000) : NaN) : p, ext_db: parseFloat($("txa").value), rating_w: parseFloat($("txr").value), freq: f ? parseNum(f, "freq") : null };
 }
-const watts = w => w >= 1 ? +w.toFixed(1) + " W" : +(w * 1000).toPrecision(2) + " mW";
+// `cls`: good, care or bad
+function showPlan(box, cls, title, items = [], chain = "") {
+  box.className = "plan " + cls; box.replaceChildren();
+  if (chain) box.append(el("div", "chain", chain));
+  box.append(el("b", "", title));
+  if (items.length) { const ul = el("ul"); ul.append(...items.map(x => el("li", "", minus(x)))); box.append(ul); }
+}
+const chainOf = (p, ext) => `radio ${watts(p.tx_watts)} (${plus(+p.tx_dbm.toFixed(1))}\u00a0dBm)${ext ? `  →  −${ext}\u00a0dB` : ""}  →  INPUT\u00a0${plus(+p.input_dbm.toFixed(1))}\u00a0dBm`;
+// Whether it's safe to connect a transmitter like this, and why. Nothing if there's a newer question already.
 let planSeq = 0;
+async function planFor(box, a) {
+  const seq = ++planSeq; let p;
+  try { p = await api("/api/action", { name: "tx_prepare", arg: a }); } catch (e) { if (seq !== planSeq) return; showPlan(box, "bad", e.message); return false; }
+  if (seq !== planSeq) return;
+  if (p.busy) { showPlan(box, "care", p.busy); return false; }
+  if (!p.ok) showPlan(box, "bad", "Don't connect it like this.", [...p.problems, `What you need: ${p.needed_db} dB or more, rated for ${watts(p.needed_w)} or more.`], chainOf(p, a.ext_db));
+  else showPlan(box, p.cautions.length ? "care" : "good", p.cautions.length ? "OK, with care" : "Safe to connect", [...p.cautions, `The analyzer will be set to ${p.att} dB attenuation, reference level ${fmtL(p.ref, "dBm", 0)}.`], chainOf(p, a.ext_db));
+  return p.ok;
+}
 async function planTx() {
-  const box = $("txplan"), a = txArgs(), seq = ++planSeq;
-  $("txgo").disabled = true;
-  const show = (cls, title, items, chain) => {
-    box.className = "plan " + cls; box.replaceChildren();
-    if (chain) box.append(el("div", "chain", chain));
-    box.append(el("b", "", title));
-    if (items.length) { const ul = el("ul"); ul.append(...items.map(x => el("li", "", minus(x)))); box.append(ul); }
-  };
-  if (Number.isNaN(a.freq)) return show("bad", "Can't read that frequency. Try 906.875M.", []);
-  let p;
-  try { p = await api("/api/action", { name: "tx_prepare", arg: a }); } catch (e) { if (seq === planSeq) show("bad", e.message, []); return; }
-  if (seq !== planSeq) return;   // a newer edit is on its way
-  if (p.busy) return show("care", p.busy, []);
-  const chain = `radio ${watts(p.tx_watts)} (${plus(+p.tx_dbm.toFixed(1))} dBm)${a.ext_db ? `  →  −${a.ext_db} dB` : ""}  →  INPUT ${plus(+p.input_dbm.toFixed(1))} dBm`;
-  if (!p.ok) show("bad", "Don't connect it like this.", [...p.problems, `What you need: ${p.needed_db} dB or more, rated for ${watts(p.needed_w)} or more.`], chain);
-  else show(p.cautions.length ? "care" : "good", p.cautions.length ? "OK, with care" : "Safe to connect", [...p.cautions, `The analyzer will be set to ${p.att} dB attenuation, reference level ${fmtL(p.ref, "dBm", 0)}.`], chain);
-  $("txgo").disabled = !p.ok;
+  const a = txArgs(); $("txgo").disabled = true;
+  if (Number.isNaN(a.freq)) return showPlan($("txplan"), "bad", "Can't read that frequency. Try 906.875M.");
+  const ok = await planFor($("txplan"), a); if (ok != null) $("txgo").disabled = !ok;
 }
 ["txp", "txu", "txa", "txr", "txf"].forEach(id => $(id).addEventListener("input", planTx));
 async function transmitter() {
   if ($("txbtn").dataset.tx) {
-    if (await askYes("Is the transmitter disconnected from the analyzer?\n\nEnding transmitter mode lets the attenuator go back down.", "Yes, it's disconnected")) act("tx_end");
+    if (await askYes("Is the transmitter disconnected from the analyzer?\n\nEnding transmitter mode lets the attenuator go back down.", "Yes, it's disconnected")) await act("tx_end");
     return;
   }
   $("txdlg").showModal(); planTx();
@@ -361,5 +350,5 @@ $("txgo").onclick = async () => {
     $("txdlg").close(); resetHold(); await refreshSettings();
     log(`Ready: connect the attenuator first, then the radio. Expect about ${fmtL(p.input_dbm, "dBm", 0)}.`);
     if (!running) toggleRun();   // the guard watches the live trace
-  } catch (e) { $("txplan").className = "plan bad"; $("txplan").textContent = e.message; $("txgo").disabled = true; }
+  } catch (e) { showPlan($("txplan"), "bad", e.message); $("txgo").disabled = true; }
 };

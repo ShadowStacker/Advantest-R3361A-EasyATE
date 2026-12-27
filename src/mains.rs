@@ -5,7 +5,7 @@
 //! analyzer can start its sweeps in step with the mains. With a span of zero, a sweep shows how the level at one frequency
 //! goes up and down. If it does so in step with the mains, the mains is behind it.
 use crate::guard::strongest;
-use crate::measure::{level, screen, settle, Limits, Stop, Task, ATT, REF};
+use crate::measure::{go_near, level, screen, settle, Limits, Stop, Task, ATT, REF};
 use crate::prologix::Res;
 use crate::r3361::{freq_code, Settings, Val, POINTS, R3361};
 use crate::saved::Setup;
@@ -115,11 +115,10 @@ pub fn test(sa: &mut R3361, limits: &Limits, task: &Task, left: &mut Option<Setu
         task.done(0.0);
         let mut quiet = vec![];
         for (n, (a, b)) in LOOKS.into_iter().enumerate() {
-            let center = format!("CF{}", freq_code((a + b) / 2.0));
-            if n > 0 {
-                sa.set("center", Val::Num((a + b) / 2.0))?;
-                sa.set("span", Val::Num(b - a))?;
-            }
+            let (middle, span) = ((a + b) / 2.0, b - a);
+            let center = format!("CF{}", freq_code(middle));
+            go_near(sa, middle, span)?;
+            sa.cmd(&format!("{center} SP{} RB{} VB{}", freq_code(span), freq_code(RBW), freq_code(VBW)))?;
             settle(sa)?;
             let mut top = vec![f64::MIN; POINTS];
             for i in 0..LOOK_SWEEPS {
@@ -176,7 +175,7 @@ mod tests {
             *dice = dice.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let r = (*dice >> 40) as f64 / (1u64 << 24) as f64 * 5.0 - 2.5;
             if a.of("SPM") != 3.0 {
-                let f = a.of("CF") + Air::share(i) * a.of("SP");
+                let f = a.at(i);
                 return (-75.0 + r).max(-30.0 - a.filter(f, 10e6));
             }
             let t = i as f64 / (POINTS - 1) as f64 * SWEEP * LONGER;

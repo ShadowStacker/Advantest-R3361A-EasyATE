@@ -5,7 +5,7 @@
 //! Three sweeps show everything from 0.3 MHz to the end. Then it looks closer wherever the level changes so fast that they
 //! can't tell exactly where, for example at the edges of a band-pass filter.
 use crate::guard::{strongest, Seen};
-use crate::measure::{clear_from, level, part_of, screen, settle, Limits, Stop, Task, ATT};
+use crate::measure::{clear_from, go_near, level, part_of, screen, settle, Limits, Stop, Task, ATT};
 use crate::prologix::Res;
 use crate::r3361::{freq_code, max_hz, Settings, Val, POINTS, R3361, TOP};
 use crate::saved::Setup;
@@ -104,8 +104,8 @@ impl Look {
     }
 }
 
-/// After a jump to another range. Now and then, the first sweep there begins before the oscillator has arrived. Then everything is
-/// too far to the right: once by 4 MHz, which looked like an amplifier (seen on an R3361A). So that sweep doesn't count.
+/// After a jump to another range. The frequencies of the first sweep there can be off by 0.3% of it more than those of the others
+/// (measured on an R3361A), so that one doesn't count.
 fn arrive(sa: &mut R3361, limits: &Limits) -> Result<(), Stop> {
     settle(sa)?;
     limits.sweep(sa, "").map(drop)
@@ -121,6 +121,7 @@ fn look(sa: &mut R3361, limits: &Limits, part: usize, center: f64, span: f64, cl
     let (_, _, rbw, vbw) = PARTS[part];
     // four times as long as the analyzer would take
     let sweep = if close { format!("SW{:.0}MS", (8.0 * span / rbw / rbw.min(vbw)).clamp(0.2, 1.0) * 1e3) } else { "AS".into() };
+    go_near(sa, center, span)?;
     sa.cmd(&format!("TG CF{} SP{} RB{} VB{} {sweep}", freq_code(center), freq_code(span), freq_code(rbw), freq_code(vbw)))?;
     arrive(sa, limits)?;
     let sc = sa.scale()?;
@@ -504,7 +505,8 @@ pub fn measure(sa: &mut R3361, limits: &Limits, task: &Task, left: &mut Option<S
         // left end of a sweep, so the second one looks there
         for (n, (stop, rbw)) in [(max, "BA"), (100e6, "RB100KZ")].into_iter().enumerate() {
             task.done(0.08 * n as f64);
-            sa.cmd(&format!("TG CF{} SP{} {rbw}", freq_code(stop / 2.0), freq_code(stop)))?;
+            go_near(sa, stop / 2.0, stop)?;
+            sa.cmd(&format!("TG CF{} SP{} {rbw} VA AS", freq_code(stop / 2.0), freq_code(stop)))?;
             arrive(sa, limits)?;
             let mut most = f64::INFINITY; // an amplifier has to look like one twice
             for _ in 0..2 {
@@ -722,18 +724,7 @@ impl Bench {
         for p in points {
             text += &format!("{:.0},{:.2},{:.2}\n", p.f, p.db, p.least);
         }
-        let file = if name.trim().is_empty() {
-            let (file, _) = self.store.create()?;
-            self.store.write(&file, text.as_bytes(), true)?;
-            file
-        } else {
-            // the next one of the same name gets a number
-            let file = (1..).map(|n| self.store.file_name(&if n == 1 { name.to_string() } else { format!("{} {n}", name.trim()) }))
-                .find(|f| f.as_ref().map_or(true, |f| !self.store.folder.join(f).exists())).expect("one of them is free")?;
-            self.store.write(&file, text.as_bytes(), false)?;
-            file
-        };
-        self.last = Some(file);
+        self.last = Some(self.store.keep(name, text.as_bytes())?);
         Ok(())
     }
 
@@ -809,15 +800,15 @@ mod tests {
     }
 
     /// What the analyzer sees with `part` between the cables: its frequencies are off as far as the real one's can be. With an
-    /// antenna (`ANT`), the generator's signal doesn't get there. `late`: by how much everything is too far to the right.
-    fn trace(a: &Air, part: &dyn Fn(f64) -> f64, late: f64) -> Vec<f64> {
+    /// antenna (`ANT`), the generator's signal doesn't get there.
+    fn trace(a: &Air, part: &dyn Fn(f64) -> f64) -> Vec<f64> {
         let ruler = if a.of("SW") >= 0.2 { Ruler { stretch: 1.006, shift: 0.0015 } } else { Ruler { stretch: 1.022, shift: 0.003 } };
         let is = |k: &str, v: f64| a.set.get(k) == Some(&v);
         let (antenna, lowest, rbw) = (is("ANT", 1.0), is("DM", 2.0), a.of("RB"));
         (0..POINTS).map(|i| {
             let noise = a.noise(i) + 10.0 * (rbw / 30e3).log10() - if lowest { 9.0 } else { 0.0 };
             let all: Vec<f64> = (0..9).map(|k| {
-                let f = (a.of("CF") - late + ruler.offset(i as f64 + (f64::from(k) - 4.0) / 9.0, a.of("SP"))).abs();
+                let f = (a.of("CF") - a.tuned.1 + ruler.offset(i as f64 + (f64::from(k) - 4.0) / 9.0, a.of("SP"))).abs();
                 let spike = 3.0 + a.of("AT") - (3.0 * (2.0 * f / rbw).powi(2)).min(150.0);
                 let sent = if is("TG", 1.0) && !antenna { a.of("TGL") + cable(f) + part(f) + ripples(a, f) } else { -200.0 };
                 power(&[noise, spike, sent, if antenna { -45.0 - a.filter(f, 98e6).min(150.0) } else { -200.0 }])
@@ -841,17 +832,11 @@ mod tests {
         fn new() -> Self {
             let part: Part = Arc::new(Mutex::new(Box::new(|_| 0.0)));
             let there = part.clone();
-            let mut last = ((0.0, 0.0), 0.0);
-            let (sa, air) = analyzer(10.0, move |a| {
-                // after every jump, the first sweeps are off: so many (`LATE`)
-                let now = (a.of("CF"), a.of("SP"));
-                last = (now, if last.0 == now { last.1 + 1.0 } else { 1.0 });
-                trace(a, &**lock(&there), if last.1 > a.of("LATE") { 0.0 } else { 0.04 * now.1 })
-            });
+            let (sa, air) = analyzer(10.0, move |a| trace(a, &**lock(&there)));
             {
                 let mut a = lock(&air);
                 a.model = "R3361A";
-                a.set.extend([("TGL".to_string(), -20.0), ("SW".to_string(), 0.05), ("LATE".to_string(), 1.0)]);
+                a.set.extend([("TGL".to_string(), -20.0), ("SW".to_string(), 0.05)]);
             }
             Self { sa, air, part, task: Arc::default() }
         }
@@ -881,10 +866,10 @@ mod tests {
     fn see(part: &dyn Fn(f64) -> f64) -> (Vec<Point>, Vec<f64>) {
         let look = |n: usize, center: f64, span: f64, close: bool, part: Option<&dyn Fn(f64) -> f64>| {
             let set = [("CF", center), ("SP", span), ("RB", PARTS[n].2), ("AT", ATT), ("SW", if close { 0.2 } else { 0.05 }), ("TGL", SENT), ("TG", f64::from(u8::from(part.is_some())))];
-            let mut a = Air { set: set.map(|(k, v)| (k.to_string(), v)).into(), trace: Box::new(|_| vec![]), sweeps: 0, on_sweep: Box::new(|_| {}), sent: vec![], model: "" };
+            let mut a = Air { set: set.map(|(k, v)| (k.to_string(), v)).into(), trace: Box::new(|_| vec![]), sweeps: 0, stuck: None, stands: 0, tuned: ((0.0, 0.0), 0.0), on_sweep: Box::new(|_| {}), sent: vec![], model: "" };
             let [high, low] = [1.0, 2.0].map(|detector| {
                 a.set.insert("DM".into(), detector);
-                trace(&a, part.unwrap_or(&|_| 0.0), 0.0).into_iter().map(|l| ((l * 5.0).round() / 5.0).clamp(BOTTOM, SENT + 10.0)).collect::<Vec<f64>>()
+                trace(&a, part.unwrap_or(&|_| 0.0)).into_iter().map(|l| ((l * 5.0).round() / 5.0).clamp(BOTTOM, SENT + 10.0)).collect::<Vec<f64>>()
             });
             Look { start: center - span / 2.0, stop: center + span / 2.0, high, low, close, stretch: 1.0 }
         };
@@ -1051,7 +1036,7 @@ mod tests {
         {
             let a = lock(&s.air);
             assert_eq!(["TG", "TGL", "AT", "RE", "CF", "SP"].map(|k| a.of(k)), [0.0, -20.0, 10.0, 0.0, 1e9, 5e6], "everything is back");
-            assert!((17..=21).contains(&a.sweeps), "{}", a.sweeps);
+            assert!((18..=24).contains(&a.sweeps), "{}", a.sweeps);
         }
         assert_eq!(s.task.json()["state"], "done");
 
@@ -1078,19 +1063,15 @@ mod tests {
     }
 
     #[test]
-    fn a_sweep_that_comes_too_early() {
+    fn views_with_the_oscillator_far_away() {
         let mut s = Setting::new();
         let cable = s.cable().unwrap().unwrap();
         let v = verdict(&s.check(&cable, |f| low(f, 31e6, 3)).unwrap().unwrap());
         near(&v["bands"][0]["hi"], 31e6, 0.01);
-        // the first one doesn't count anyway, but the second one does
-        for late in [1.0, 2.0] {
-            lock(&s.air).set.insert("LATE".into(), late);
-            let v = verdict(&s.check(&cable, |f| band(f, 915e6, 27e6, 2.2, 52.0)).unwrap().unwrap());
-            assert_eq!(v["kind"], "bandpass", "{late}: {v}");
-            near(&v["bands"][0]["lo"], 901.5e6, 0.001);
-            near(&v["bands"][0]["hi"], 928.5e6, 0.001);
-        }
+        let v = verdict(&s.check(&cable, |f| band(f, 915e6, 27e6, 2.2, 52.0)).unwrap().unwrap());
+        assert_eq!(v["kind"], "bandpass", "{v}");
+        near(&v["bands"][0]["lo"], 901.5e6, 0.001);
+        near(&v["bands"][0]["hi"], 928.5e6, 0.001);
     }
 
     #[test]
@@ -1146,7 +1127,7 @@ mod tests {
         off(&s);
         let refused = |s: &mut Setting, floor: f64| s.limits(floor, |sa, limits, task, left| measure(sa, limits, task, left, &cable)).unwrap_err();
         assert!(refused(&mut s, 30.0).contains("transmitter"));
-        let (sa, air) = analyzer(10.0, |a| trace(a, &|_| 0.0, 0.0));
+        let (sa, air) = analyzer(10.0, |a| trace(a, &|_| 0.0));
         (s.sa, s.air) = (sa, air);
         assert!(refused(&mut s, 10.0).contains("tracking generator"));
     }

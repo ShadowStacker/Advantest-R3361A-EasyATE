@@ -16,9 +16,9 @@ A sweep has 701 points. Over the full 2.6 GHz they are almost 4 MHz apart, so a 
 
 | Detail | Points | Noise | Time for everything |
 |---|---|---|---|
-| **Quick** | every 30 kHz | −90 dBm | 1½ minutes |
-| **Normal** | every 15 kHz | −92 dBm | 4 minutes |
-| **Fine** | every 7.5 kHz | −95 dBm | 16 minutes |
+| **Quick** | every 30 kHz | −90 dBm | 3 minutes |
+| **Normal** | every 15 kHz | −92 dBm | 7 minutes |
+| **Fine** | every 7.5 kHz | −95 dBm | 23 minutes |
 
 *Measured on an R3361A. The noise is the middle of it, with the positive peak detector.*
 
@@ -62,6 +62,7 @@ Also good to know:
 
 - **Levels:** the filter is 3 to 30 kHz wide. Wide signals, such as TV and cell towers, have their power spread over megahertz, so they read much lower than their total power. FM stations vary by a few dB from one survey to the next.
 - **Frequencies:** at the start, EasyATE measures its own 30 MHz test signal at several places on the screen, and corrects the frequencies with that. In *Normal*, they're then right to about 20 kHz. In bands with fixed channels, such as FM radio, the labels show the nearest channel.
+- **Surveys from before version 1.14** can have parts in them that are 1 to 7 MHz too far to the right ([why](GPIB.md#traps)). So don't compare them with newer ones. Their page says which version made them.
 - **The spike at 0 Hz** is the analyzer's own.
 - **Ghosts:** strong signals can make the analyzer show others that nobody sends. Zoom in on them and press **G**: the [ghost test](GHOST-TEST.md) tells.
 - **Strong signals:** a survey needs the attenuator at 10 dB. What runs off the top is measured again with more attenuation. If something comes close to what the input can take, the survey stops and the attenuator goes to 50 dB. In [transmitter mode](INPUT-PROTECTION.md), there's no survey at all.

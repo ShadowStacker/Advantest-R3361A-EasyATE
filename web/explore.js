@@ -209,8 +209,9 @@ function drawNames(c, g, R, xf, Y, print) {
   for (const s of [...peaks].sort((a, b) => b.level - a.level)) {
     if (s.f < R.start || s.f > R.stop) continue;
     const t = s.text ?? String(+((exactAt(s.f) ?? s.f) / 1e6).toFixed(3)), w = c.measureText(t).width / 2 + 3, x = clamp(xf(s.f), g.x + w, g.x + g.w - w); let y = clamp(Y(s.level) - 4, g.y + 14, g.y + g.h);
-    for (const [at, tip] of tips) if (Math.abs(at - x) < w + 5 && y > tip - 23 && y - 12 < tip) y = Math.max(tip - 23, g.y + 14);   // over the marker's number
+    for (const [at, tip] of [...tips].sort((a, b) => b[1] - a[1])) if (Math.abs(at - x) < w + 5 && y > tip - 23 && y - 12 < tip) y = Math.max(tip - 23, g.y + 14);   // over the markers' numbers
     if (boxes.some(b => Math.abs(b[0] - x) < b[1] + w && Math.abs(b[2] - y) < 13)) continue;
     boxes.push([x, w, y]); c.fillStyle = s.color ?? INK; c.fillText(t, x, y);
   }
+  return boxes;
 }

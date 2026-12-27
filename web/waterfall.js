@@ -71,13 +71,15 @@ let tintFor = "";
 function autoTint(v, R) {
   const key = [v.n, v.top, version, R.start, R.stop].join(); if (key === tintFor && tint) return; tintFor = key;
   const n = new Uint32Array(400); let all = 0;
-  for (let k = v.top - v.n + 1; k <= v.top; k++) {
-    const r = rows.get(k); if (!usable(r, R)) continue;
-    // what's in view, without the analyzer's own spike at 0 Hz
-    const df = (r.stop - r.start) / LAST, from = Math.max(0, Math.ceil((Math.max(R.start, 20 * r.rbw, 6 * df) - r.start) / df)), to = Math.min(LAST, Math.floor((R.stop - r.start) / df));
-    for (let i = from; i <= to; i++, all++) n[clamp(Math.round(r.v[i] / 100) + 250, 0, 399)]++;
-  }
-  if (!all) return;
+  // what's in view, without the analyzer's own spike at 0 Hz, unless there's nothing else
+  const count = spike => {
+    for (let k = v.top - v.n + 1; k <= v.top; k++) {
+      const r = rows.get(k); if (!usable(r, R)) continue;
+      const df = (r.stop - r.start) / LAST, least = spike ? 0 : Math.max(20 * r.rbw, 6 * df), from = Math.max(0, Math.ceil((Math.max(R.start, least) - r.start) / df)), to = Math.min(LAST, Math.floor((R.stop - r.start) / df));
+      for (let i = from; i <= to; i++, all++) n[clamp(Math.round(r.v[i] / 100) + 250, 0, 399)]++;
+    }
+  };
+  count(false); if (!all) count(true); if (!all) return;
   const at = share => { let i = 0; for (let sum = n[0]; sum < share * all && i < 399; sum += n[++i]); return i - 250; };
   const lo = at(.5) - 6, hi = Math.max(lo + 35, at(.998));
   if (!tint || Math.abs(lo - tint.lo) > 3 || Math.abs(hi - tint.hi) > 4) tint = { lo, hi };
@@ -205,7 +207,7 @@ function leavePast() {
 }
 function backToLive() { leavePast(); if (running) refreshSettings(); else toggleRun(); }
 function showWhen() {
-  const back = past || topAt != null; showRun();
+  const back = past || topAt != null; showRun(); showBanner();
   $("strip").classList.toggle("past", !!past); $("when").hidden = !past; $("playbar").hidden = !past || !!picture(); $("golive").hidden = !back;
   $("avg").disabled = $("clr").disabled = !!past; $("which").disabled = $("hold").disabled = $("setref").disabled = !!picture(); $("relref").disabled = !!picture() || !fits(); $("ghostbtn").disabled = !!past?.filter;
   if (!past) return;

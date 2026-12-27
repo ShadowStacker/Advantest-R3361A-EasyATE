@@ -9,6 +9,7 @@
 /recordings/
 /settings/
 /surveys/
+/transmitters/
 *.easyate
 *.survey
 *.bin

@@ -58,6 +58,17 @@ impl Store {
         fs::create_dir_all(&self.folder).and_then(|()| fs::write(self.folder.join(name), data)).map_err(|e| self.cannot_save(&e))
     }
 
+    /// Write a new file with the name that someone has typed. The next one of the same name gets a number, and one without a name the time.
+    pub fn keep(&self, typed: &str, data: &[u8]) -> Res<String> {
+        if typed.trim().is_empty() {
+            let (name, _) = self.create()?;
+            return self.write(&name, data, true).map(|()| name);
+        }
+        let name = (1..).map(|n| self.file_name(&if n == 1 { typed.to_string() } else { format!("{} {n}", typed.trim()) }))
+            .find(|f| f.as_ref().map_or(true, |f| !self.folder.join(f).exists())).expect("one of them is free")?;
+        self.write(&name, data, false).map(|()| name)
+    }
+
     fn cannot_save(&self, e: &std::io::Error) -> String {
         format!("could not save to {}: {e}", self.folder.display())
     }
@@ -132,6 +143,9 @@ pub mod tests {
         let new = s.rename(&name, " ../Night: 915 MHz? ").unwrap();
         assert_eq!(new, "Night 915 MHz.txt");
         assert!(s.path(&new).is_ok() && s.path(&name).is_err());
+        assert_eq!([" Day ", "Day", "Day"].map(|n| s.keep(n, n.as_bytes()).unwrap()), ["Day.txt", "Day 2.txt", "Day 3.txt"]);
+        assert_eq!(fs::read(s.path(&s.keep("", b"x").unwrap()).unwrap()).unwrap(), b"x");
+        s.delete("Day.txt").unwrap();
         s.write("Day.txt", b"1", false).unwrap();
         assert!(s.rename("Day.txt", "Night 915 MHz").unwrap_err().contains("already"), "must not replace another one");
         assert!(s.write("Day.txt", b"2", false).unwrap_err().contains("\"Day\""));

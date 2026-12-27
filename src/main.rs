@@ -11,6 +11,7 @@ mod health;
 mod history;
 mod mains;
 mod measure;
+mod node;
 mod noise;
 mod prologix;
 mod r3361;
@@ -21,6 +22,7 @@ mod sdr;
 mod server;
 mod store;
 mod survey;
+mod transmitter;
 mod watch;
 
 use backup::Chips;
@@ -57,8 +59,8 @@ Options:
       --http N       web page port (default 8361)
       --bind ADDR    address to listen on (default 127.0.0.1, this computer only)
       --data DIR     folder for your files (default: next to this program). In it are
-                     the folders backups, filters, health, recordings, settings and
-                     surveys
+                     the folders backups, filters, health, recordings, settings,
+                     surveys and transmitters
       --backups DIR, --recordings DIR
                      other places for these two
       --no-browser   don't open the browser
@@ -206,6 +208,7 @@ fn serve(o: Opts) -> Res<()> {
         recordings: o.recordings.clone().unwrap_or_else(|| data.join("recordings")),
         settings: data.join("settings"),
         surveys: data.join("surveys"),
+        transmitters: data.join("transmitters"),
     };
     let mut sa = connect(&o)?;
     let model = sa.model()?;

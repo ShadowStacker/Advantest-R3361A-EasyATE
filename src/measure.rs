@@ -3,7 +3,7 @@
 use crate::calwizard::lock;
 use crate::guard::{past_spike, strongest, Seen, MAX_ATT, SPIKE_DBM};
 use crate::prologix::Res;
-use crate::r3361::{max_hz, Scale, Val, POINTS, R3361, TOP};
+use crate::r3361::{freq_code, max_hz, Scale, Val, POINTS, R3361, TOP};
 use crate::saved::Setup;
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -16,6 +16,14 @@ pub const REF: f64 = -20.0;
 pub const ATT: f64 = 10.0;
 /// For signals that run off the top: more attenuation, and room for them on the screen.
 const STRONG: [(f64, f64); 2] = [(30.0, 0.0), (50.0, 30.0)];
+
+/// Over a span between these two, the analyzer's oscillator has only a moment to lock before a sweep. If the center has moved, even
+/// by a few MHz, that's often not enough. Then everything is 1 to 25 MHz too far to the right, for up to 10 sweeps, and the analyzer
+/// doesn't notice. A narrow view is always right, and so is the first sweep after it in the same place. Over more than that it never
+/// locks, and the frequencies are off by the same every time. (Measured on an R3361A. It's only about single sweeps: while it sweeps
+/// by itself, it finds its way within a second.)
+pub const LOCKS: (f64, f64) = (2e6, 500e6);
+const NO_END: &str = "the analyzer didn't report the end of a sweep";
 
 /// Why a measurement ended early.
 pub enum Stop {
@@ -91,7 +99,7 @@ impl Limits<'_> {
     }
 
     pub fn no_sweep(&self) -> Stop {
-        if (self.cancelled)() { Stop::Asked } else { Stop::Failed("the analyzer didn't report the end of a sweep".into()) }
+        if (self.cancelled)() { Stop::Asked } else { Stop::Failed(NO_END.into()) }
     }
 
     /// Send a command, and make one sweep with it. The analyzer has to be in single sweep.
@@ -120,10 +128,10 @@ impl Limits<'_> {
     }
 
     /// One sweep with the reference level and the attenuator at `REF` and `ATT`, in dBm. If something runs off the top, that
-    /// part is measured again. `center`: a command that sets it.
-    pub fn careful_sweep(&self, sa: &mut R3361, center: &str, range: (f64, f64), rbw: f64) -> Result<Vec<f64>, Stop> {
+    /// part is measured again. `code`: a command that goes there.
+    pub fn careful_sweep(&self, sa: &mut R3361, code: &str, range: (f64, f64), rbw: f64) -> Result<Vec<f64>, Stop> {
         let look = |counts: &[u16], reference: f64| strongest(&screen(range, reference), counts, rbw);
-        let first = self.sweep(sa, center)?;
+        let first = self.sweep(sa, code)?;
         let mut levels: Vec<f64> = first.iter().map(|c| level(*c, REF)).collect();
         let mut seen = look(&first, REF);
         if !matches!(seen, Seen::OffScreen(_)) {
@@ -133,7 +141,7 @@ impl Limits<'_> {
         for (att, reference) in STRONG {
             sa.set("att", Val::Num(att))?;
             sa.set("ref", Val::Num(reference))?;
-            let again = self.sweep(sa, center)?;
+            let again = self.sweep(sa, code)?;
             for ((l, h), c) in levels.iter_mut().zip(&mut high).zip(&again) {
                 if *h {
                     *l = l.max(level(*c, reference));
@@ -157,6 +165,20 @@ pub fn settle(sa: &mut R3361) -> Res<()> {
     sa.sweep = sa.num("SW?")?;
     std::thread::sleep(Duration::from_millis(300));
     Ok(())
+}
+
+/// Before a jump to another view for single sweeps. If the oscillator could lock in the wrong place there, see `LOCKS`, this stops in
+/// a narrow view first. After that, the bandwidths and the sweep time have to be set again.
+pub fn go_near(sa: &mut R3361, center: f64, span: f64) -> Res<()> {
+    if span <= LOCKS.0 || span > LOCKS.1 {
+        return Ok(());
+    }
+    stop_in(sa, &format!("CF{} SP1MZ RB30KZ VB30KZ AS", freq_code(center.round())))
+}
+
+/// A sweep over a narrow view, only for the oscillator. `code` sets that view. This takes 0.7 to 1 s.
+pub fn stop_in(sa: &mut R3361, code: &str) -> Res<()> {
+    if sa.sweep_only(code, || false)? { Ok(()) } else { Err(NO_END.into()) }
 }
 
 /// The middle of a signal: halfway between the points where it's this many dB lower than at its top. The filter's response isn't
@@ -255,6 +277,8 @@ pub fn hills(levels: &[f64], first: usize, floor: &[f64], least: f64, dip: f64, 
 pub struct Task {
     now: Mutex<Progress>,
     cancel: AtomicBool,
+    /// Someone has done what they were asked to.
+    go: AtomicBool,
 }
 
 struct Progress {
@@ -262,7 +286,13 @@ struct Progress {
     what: &'static str,
     /// For the noise finder: which one, and whether it's on (0), off (1) or on again (2).
     gadget: (u64, usize),
+    /// For the transmitter check: what someone should do now.
+    note: &'static str,
     share: f64,
+    /// If it consists of several parts: which share of all the work this one is, from where to where.
+    part: (f64, f64),
+    /// What it has brought so far, for the page.
+    seen: Value,
     /// When the part began that `share` tells about.
     began: Instant,
     trouble: Option<String>,
@@ -270,7 +300,7 @@ struct Progress {
 
 impl Default for Task {
     fn default() -> Self {
-        Self { now: Mutex::new(Progress { state: "idle", what: "", gadget: (0, 0), share: 0.0, began: Instant::now(), trouble: None }), cancel: AtomicBool::new(false) }
+        Self { now: Mutex::new(Progress { state: "idle", what: "", gadget: (0, 0), note: "", share: 0.0, part: (0.0, 1.0), seen: Value::Null, began: Instant::now(), trouble: None }), cancel: AtomicBool::new(false), go: AtomicBool::new(false) }
     }
 }
 
@@ -295,12 +325,36 @@ impl Task {
     /// From now on it counts as running. `end` has to follow.
     pub fn begin(&self, what: &'static str, gadget: (u64, usize)) {
         self.cancel.store(false, Ordering::Relaxed);
-        *lock(&self.now) = Progress { state: "running", what, gadget, share: 0.0, began: Instant::now(), trouble: None };
+        *lock(&self.now) = Progress { state: "running", what, gadget, note: "", share: 0.0, part: (0.0, 1.0), seen: Value::Null, began: Instant::now(), trouble: None };
+    }
+
+    pub fn say(&self, note: &'static str) {
+        lock(&self.now).note = note;
+    }
+
+    pub fn show(&self, seen: Value) {
+        lock(&self.now).seen = seen;
+    }
+
+    /// Someone says that they are ready.
+    pub fn go(&self) {
+        self.go.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether someone has said that since the last time.
+    pub fn went(&self) -> bool {
+        self.go.swap(false, Ordering::Relaxed)
+    }
+
+    /// What `done` tells about from now on.
+    pub fn part(&self, from: f64, to: f64) {
+        lock(&self.now).part = (from, to);
     }
 
     /// How much of the work is done, from 0 to 1. The time that's left is reckoned from the first call on.
     pub fn done(&self, share: f64) {
         let mut p = lock(&self.now);
+        let share = p.part.0 + (p.part.1 - p.part.0) * share;
         if p.share == 0.0 && share == 0.0 {
             p.began = Instant::now();
         }
@@ -320,7 +374,7 @@ impl Task {
     pub fn json(&self) -> Value {
         let p = lock(&self.now);
         let left = (p.state == "running" && p.share > 0.0).then(|| (p.began.elapsed().as_secs_f64() / p.share * (1.0 - p.share)).ceil());
-        json!({"state": p.state, "what": p.what, "id": p.gadget.0, "step": p.gadget.1, "share": p.share, "left": left, "trouble": p.trouble})
+        json!({"state": p.state, "what": p.what, "id": p.gadget.0, "step": p.gadget.1, "note": p.note, "share": p.share, "left": left, "trouble": p.trouble, "seen": p.seen})
     }
 }
 
@@ -343,9 +397,18 @@ pub mod tests {
         pub on_sweep: Box<dyn Fn(usize) + Send>,
         pub sent: Vec<String>,
         pub model: &'static str,
+        /// The attenuator stays there, whatever it's told.
+        pub stuck: Option<f64>,
+        /// Its sweep stands still, until so many more times the span is set.
+        pub stands: usize,
+        /// Center and span of the last sweep, and by how much everything in it was too far to the right.
+        pub tuned: ((f64, f64), f64),
     }
 
     pub struct Sim(pub Arc<Mutex<Air>>);
+
+    /// How many dB each of the 8 parts of its screen can have, in the order of its numbers for them.
+    const SCALES: [f64; 4] = [10.0, 5.0, 2.0, 1.0];
 
     impl Air {
         pub fn of(&self, k: &str) -> f64 {
@@ -355,6 +418,19 @@ pub mod tests {
         /// How far a point is from the center, as a share of the span.
         pub fn share(i: usize) -> f64 {
             i as f64 / (POINTS - 1) as f64 - 0.5
+        }
+
+        /// What a point really shows.
+        pub fn at(&self, i: usize) -> f64 {
+            self.of("CF") - self.tuned.1 + Self::share(i) * self.of("SP")
+        }
+
+        /// The oscillator, for another sweep. It takes a while if it wasn't right there. The real one is right more often than this.
+        fn tune(&mut self) {
+            let (now, (last, off)) = ((self.of("CF"), self.of("SP")), self.tuned);
+            let there = (last.0 - now.0).abs() < 1.0 && last.1 <= 500e6;
+            let off = if now.1 <= 2e6 || now.1 > 500e6 || there && off == 0.0 { 0.0 } else if last == now { (off - 0.7e6).max(0.0) } else { 5.8e6 };
+            self.tuned = (now, off);
         }
 
         /// The analyzer's own noise, a little of it up and down.
@@ -371,8 +447,8 @@ pub mod tests {
 
     /// An analyzer with everything at 1 GHz, and what it sees.
     pub fn analyzer(att: f64, trace: impl FnMut(&Air) -> Vec<f64> + Send + 'static) -> (R3361, Arc<Mutex<Air>>) {
-        let set = [("CF", 1e9), ("SP", 5e6), ("RE", 0.0), ("AT", att), ("RB", 30e3), ("VB", 30e3), ("SW", 0.0), ("CL", 0.0), ("TM", 0.0), ("SPM", 0.0)].map(|(k, v)| (k.to_string(), v));
-        let air = Arc::new(Mutex::new(Air { set: HashMap::from(set), trace: Box::new(trace), sweeps: 0, on_sweep: Box::new(|_| {}), sent: vec![], model: "R3261A" }));
+        let set = [("CF", 1e9), ("SP", 5e6), ("RE", 0.0), ("AT", att), ("RB", 30e3), ("VB", 30e3), ("SW", 0.05), ("CL", 0.0), ("TM", 0.0), ("SPM", 0.0), ("DD", 0.0), ("idle", 0.0)].map(|(k, v)| (k.to_string(), v));
+        let air = Arc::new(Mutex::new(Air { set: HashMap::from(set), trace: Box::new(trace), sweeps: 0, on_sweep: Box::new(|_| {}), sent: vec![], model: "R3261A", stuck: None, stands: 0, tuned: ((1e9, 5e6), 0.0) }));
         (R3361::new(Box::new(Sim(air.clone())), 8).unwrap(), air)
     }
 
@@ -380,7 +456,7 @@ pub mod tests {
         fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
         fn local(&mut self) -> Res<()> { Ok(()) }
         fn name(&self) -> String { "sim".into() }
-        fn spoll(&mut self) -> Res<Option<u8>> { Ok(Some(status::SWEEP_DONE)) }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(Some(if lock(&self.0).of("idle") == 1.0 { 0 } else { status::SWEEP_DONE })) }
         fn write(&mut self, line: &str) -> Res<()> {
             let mut a = lock(&self.0);
             a.sent.push(line.into());
@@ -390,6 +466,9 @@ pub mod tests {
                 if let Ok(v) = digits.parse::<f64>() {
                     a.set.insert(name.into(), v * match &number[digits.len()..] { "GZ" => 1e9, "MZ" => 1e6, "KZ" => 1e3, "MS" => 1e-3, _ => 1.0 });
                     if name == "TGL" { a.set.insert("TG".into(), 1.0); }
+                    if name == "DD" { a.set.insert(name.into(), SCALES.iter().position(|d| *d == v).expect("it has that scale") as f64); }
+                    if name == "SP" { a.stands = a.stands.saturating_sub(1); }
+                    if let Some(att) = a.stuck { a.set.insert("AT".into(), att); }
                     // while the attenuator is set by hand, the reference level can't be higher than 10 dB below it
                     let most = a.of("AT") - 10.0;
                     if a.of("RE") > most { a.set.insert("RE".into(), most); }
@@ -402,12 +481,18 @@ pub mod tests {
                     "FR" => ("TM", 0.0),
                     "ZS" => ("SPM", 3.0),
                     "LS" => ("SPM", 0.0),
+                    "AS" => ("SW", (6.2 * a.of("SP") / a.of("RB") / a.of("VB")).max(0.05)),
                     "DTN" => ("DM", 0.0),
                     "DTP" => ("DM", 1.0),
                     "DTG" => ("DM", 2.0),
+                    "DTS" => ("DM", 3.0),
                     "TG" => ("TG", 1.0),
                     "TGF" => ("TG", 0.0),
                     "SR" => {
+                        let idle = a.stands > 0;
+                        a.set.insert("idle".into(), f64::from(u8::from(idle)));
+                        if idle { continue; }
+                        a.tune();
                         a.sweeps += 1;
                         (a.on_sweep)(a.sweeps);
                         continue;
@@ -437,7 +522,45 @@ pub mod tests {
             let mut trace = std::mem::replace(&mut a.trace, Box::new(|_| vec![]));
             let levels = trace(&a);
             a.trace = trace;
-            Ok(levels.iter().flat_map(|l| ((((l - a.of("RE")) * 5.0 + TOP).round().clamp(0.0, 450.0)) as u16).to_be_bytes()).collect())
+            // like the real one: 8 divisions at 10 dB each, but 10 of every finer kind
+            let by = match SCALES[a.of("DD") as usize] { 10.0 => 5.0, fine => TOP / (10.0 * fine) };
+            Ok(levels.iter().flat_map(|l| ((((l - a.of("RE")) * by + TOP).round().clamp(0.0, 450.0)) as u16).to_be_bytes()).collect())
+        }
+    }
+
+    #[test]
+    fn sweeps_that_do_not_begin() {
+        let limits = Limits { floor: 10.0, judge: &|_, _| None, cancelled: &|| false };
+        let sweep = |stands: usize| {
+            let (mut sa, air) = analyzer(10.0, |a| vec![-50.0 - a.of("CF") / 1e9; POINTS]);
+            lock(&air).stands = stands;
+            let counts = limits.sweep(&mut sa, "CF2GZ").map(|c| c[0]);
+            let a = lock(&air);
+            (counts, a.sweeps, a.of("SP"))
+        };
+        // the second try gets it going again, with everything that was sent for the first one, and in the same view
+        assert!(matches!(sweep(1), (Ok(140), 1, 5e6)));
+        assert!(matches!(sweep(2), (Err(Stop::Failed(why)), 0, 5e6) if why.contains("didn't report the end")));
+    }
+
+    #[test]
+    fn jumps_to_another_view() {
+        let (mut sa, air) = analyzer(10.0, |_| vec![-50.0; POINTS]);
+        sa.cmd("SI").unwrap();
+        // how far off the first sweep there is, and how many it took
+        let mut jump = |center: f64, span: f64, careful: bool| {
+            let before = lock(&air).sweeps;
+            if careful { go_near(&mut sa, center, span).unwrap(); }
+            sa.cmd(&format!("CF{} SP{} RB100KZ VB100KZ AS", freq_code(center), freq_code(span))).unwrap();
+            assert!(sa.single_sweep().unwrap() && (sa.num("CF?").unwrap(), sa.num("SP?").unwrap()) == (center, span));
+            let a = lock(&air);
+            (a.tuned.1, a.sweeps - before)
+        };
+        assert_eq!(jump(1.3e9, 2.6e9, false), (0.0, 1));
+        assert_eq!(jump(50e6, 100e6, false), (5.8e6, 1), "that's what it's for");
+        // from anywhere, to the next place, far away, with everything on the screen, back, and to a narrow one
+        for (center, span, sweeps) in [(50e6, 100e6, 2), (55e6, 100e6, 2), (915e6, 5e6, 2), (1.3e9, 2.6e9, 1), (1.3e9, 400e6, 2), (433e6, 2e6, 1), (440e6, 20e6, 2)] {
+            assert_eq!(jump(center, span, true), (0.0, sweeps), "{center} {span}");
         }
     }
 

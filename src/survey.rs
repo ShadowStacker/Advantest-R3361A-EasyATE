@@ -5,10 +5,10 @@
 use crate::calwizard::lock;
 use crate::console::Source;
 use crate::guard::Seen;
-use crate::measure::{Limits, Stop, ATT, REF};
+use crate::measure::{settle, stop_in, Limits, Stop, ATT, REF};
 use crate::prologix::Res;
-use crate::r3361::{status, R3361};
-use crate::ruler::{center_code, Ruler};
+use crate::r3361::{freq_code, status, R3361};
+use crate::ruler::{center_code, Ruler, TEST_HZ};
 use crate::saved::Setup;
 use crate::store::Store;
 use serde_json::{json, Map, Value};
@@ -199,14 +199,21 @@ impl Survey {
         let span = d.span();
         before.changed(|s| {
             (s.unit, s.dbdiv, s.ndiv, s.reference) = ("dBm", Some(10.0), 8.0, REF);
-            (s.center, s.span, s.span_mode) = (start + d.piece / 2.0, span, "linear");
+            (s.center, s.span, s.span_mode) = (TEST_HZ, span, "linear");
             (s.att, s.att_auto) = (ATT, false);
             (s.rbw, s.rbw_auto, s.vbw, s.vbw_auto, s.sweep_auto) = (d.rbw, false, VBW, false, true);
             (s.detector, s.trigger, s.cal) = ("posi", "single", true);
         }).apply(sa, ATT, false)?;
-        sa.sweep = sa.num("SW?")?;
+        settle(sa)?;
         limits.sweep(sa, "")?; // this one may still be from before the signal was there
-        let ruler = Ruler::measure(span, 20.0, |code| Ok(vec![limits.sweep(sa, code)?, limits.sweep(sa, code)?]))?;
+        // on the way to every piece, stop in a narrow view, see `LOCKS`. With the same bandwidths, that's quicker
+        let (narrow, wide) = (format!("SP{}", freq_code((100.0 * d.rbw).min(1e6))), format!("SP{}", freq_code(span)));
+        let ruler = Ruler::measure(span, 20.0, |code| {
+            (0..2).map(|_| {
+                stop_in(sa, &format!("{code} {narrow}"))?;
+                limits.sweep(sa, &wide)
+            }).collect()
+        })?;
         sa.cal_signal(false)?;
         self.with_job(|j| {
             j.sweeping = Some(Instant::now());
@@ -215,7 +222,8 @@ impl Survey {
         let ruler = ruler.unwrap_or(Ruler::NONE);
         for n in 0..pieces {
             let center = start + (n as f64 + 0.5) * d.piece;
-            let levels = limits.careful_sweep(sa, &center_code(center), (center - span / 2.0, center + span / 2.0), d.rbw)?;
+            stop_in(sa, &format!("{} {narrow}", center_code(center)))?;
+            let levels = limits.careful_sweep(sa, &wide, (center - span / 2.0, center + span / 2.0), d.rbw)?;
             if sa.last_status & status::UNCAL != 0 {
                 self.with_job(|j| j.more.insert("uncal".into(), json!(true)));
             }
@@ -270,7 +278,7 @@ mod tests {
     use crate::guard;
     use crate::measure::tests::{analyzer, Air};
     use crate::r3361::POINTS;
-    use crate::ruler::{TEST_DBM, TEST_HZ};
+    use crate::ruler::TEST_DBM;
     use crate::store::tests::Folder;
     use std::sync::Arc;
 
@@ -281,7 +289,7 @@ mod tests {
     fn trace(a: &Air, signals: &[(f64, f64)]) -> Vec<f64> {
         let signals = if a.of("CL") == 1.0 { &[(TEST_HZ, TEST_DBM)] } else { signals };
         (0..POINTS).map(|i| {
-            let f = a.of("CF") + REAL.offset(i as f64, a.of("SP"));
+            let f = a.of("CF") - a.tuned.1 + REAL.offset(i as f64, a.of("SP"));
             signals.iter().map(|(at, l)| l - a.filter(f, *at)).fold(a.noise(i), f64::max)
         }).collect()
     }
@@ -359,8 +367,8 @@ mod tests {
     #[test]
     fn a_stopped_one_keeps_what_it_has() {
         let folder = Folder::new("survey-stopped");
-        // 7 sweeps for the test signal, and the 3rd piece is under way
-        let (survey, head, levels, air) = run(&folder, (0.0, 100e6), &[(12e6, -40.0)], 10.0, 10);
+        // 13 sweeps for the test signal, and the 3rd piece is under way
+        let (survey, head, levels, air) = run(&folder, (0.0, 100e6), &[(12e6, -40.0)], 10.0, 19);
         assert_eq!((survey.progress(None)["state"].as_str(), head["whole"].as_bool(), levels.len()), (Some("stopped"), Some(false), 1333));
         assert_eq!(at(&head, &levels, 12e6).0, 12e6);
         assert_eq!(lock(&air).set["CF"], 1e9);

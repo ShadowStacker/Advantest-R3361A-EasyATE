@@ -91,7 +91,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 #bandtip button { display: grid; grid-template-columns: 112px 118px minmax(0, 1fr); gap: 10px; width: 100%; border: 0; border-radius: 2px; background: none; padding: 1px 6px; text-align: left; } #bandtip b { font-weight: 600; } #bandtip em { font-style: normal; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
 #bandtip:not(.held) button.here, #bandtip.held button:hover { background: var(--raise); } #bandtip.held { pointer-events: auto; border-color: var(--accent); }
 .kind { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 6px; }
-#when { position: absolute; left: 66px; top: 28px; background: #2a2418ee; border-color: var(--accent); color: var(--accent); font-variant-numeric: tabular-nums; }
+#when { position: absolute; left: 66px; top: 28px; background: #2a2418ee; border-color: var(--accent); color: var(--accent); font-variant-numeric: tabular-nums; } #when.right { left: auto; right: 14px; }
 #strip.past input, #strip.past select { color: var(--accent); } #strip.past .cell button, #strip.past #tgcell { visibility: hidden; }
 
 /* how busy each channel was */
@@ -212,6 +212,17 @@ body.fronted #plotbox, body.fronted > .away { display: none !important; }
 .over { display: flex; justify-content: space-between; align-items: baseline; padding-right: 6px; } .over span { color: var(--dim); }
 .files .sv.part { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; } .sv.part b { overflow: hidden; text-overflow: ellipsis; } .sv.part small { grid-column: 1 / -1; font-size: inherit; color: var(--dim); } .sv.part .bad { color: var(--err); }
 .two { display: flex; gap: 6px; } .two select { flex: 1; min-width: 0; } .two input { flex: 0 0 150px; }
+
+/* Transmitter check */
+#tccard .row { grid-template-columns: 58px 1fr; } #tccard .two { align-items: center; } #tccard .two input { flex: 1 1 0; min-width: 0; } #tccard .two select { flex: 0 0 152px; } #tccard .two span { color: var(--dim); white-space: nowrap; } #tccard .plan { margin: 8px 0 6px; padding: 6px 9px; } #tccard ol { margin: 0; padding-left: 16px; } #tccard .btns { margin-top: 6px; }
+#tccard .hint { margin: 6px 0; } #tccard .verdict { margin: 10px 0 6px; } #tccard .box .chain, #tccard .box .wiring { margin: 5px 0; } .sv.part .ok { color: var(--ok); } #tc-plan[class="plan "] b { font-weight: 400; color: var(--dim); }
+.say { font-size: 19px; font-weight: 650; line-height: 1.25; margin: 4px 0 4px !important; } #tccard > .say { color: var(--ok); } #tc-now { border: 1px solid var(--line2); border-radius: 4px; background: var(--bg); padding: 9px 12px 11px; } #tc-now.waits { border-color: var(--accent); } #tc-now.waits .say { color: var(--accent); } #ck-state { margin: 4px 0 0 !important; }
+.pts { border: 1px solid var(--line); border-radius: 3px; overflow: hidden; margin: 6px 0; }
+.pt { display: grid; grid-template-columns: 13px minmax(0, 1fr) auto; gap: 0 7px; width: 100%; padding: 3px 8px 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--bg); text-align: left; white-space: normal; font-variant-numeric: tabular-nums; } .pt:first-child { border-top: 0; } .pt:hover, .pt:focus { background: var(--raise); }
+.pt i { font-style: normal; font-weight: 700; color: var(--dim); text-align: center; } .pt.pass i { color: var(--ok); } .pt.fail i { color: var(--err); } .pt.open i { color: var(--accent); } .pt b { font-weight: 600; } .pt em { font-style: normal; min-width: 62px; text-align: right; } .pt small { grid-column: 2 / -1; font-size: 11px; line-height: 1.35; color: var(--dim); } .pt small:empty { display: none; }
+.both .pt { grid-template-columns: 13px minmax(0, 1fr) auto auto; gap: 0 10px; }
+#tccard { --ink: var(--text); --axis: var(--line2); --trace: var(--accent); --paper: var(--bg); } #tccard > svg, #tc-seen svg { display: block; width: 100%; height: auto; margin: 2px 0 6px; overflow: visible; } #tccard > svg text, #tc-seen text { font-size: 9.5px; fill: var(--dim); } #tccard > svg .name, #tccard > svg .end, #tc-seen .end { fill: var(--text); } #tccard > svg .halo, #tc-seen .halo { stroke: var(--bg); stroke-width: 3; paint-order: stroke; stroke-linejoin: round; }
+#tccard .two #tc-port { flex: 1 1 0; min-width: 0; } #tccard .hint.bad { color: var(--err); } #tccard .two select + button { flex: none; } #tccard > div > .two select { flex: 1 1 0; min-width: 0; } #tccard .over { margin-top: 12px; } #tccard .over .lbl2 { margin: 0; } iframe.unseen { position: fixed; left: -3000px; top: 0; width: 900px; height: 1200px; border: 0; visibility: hidden; }
 
 /* Calibration wizard */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 0 0 12px; } .steps button { padding: 2px 0; font-size: 11px; background: var(--bg); }

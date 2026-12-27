@@ -2,13 +2,15 @@
 // moment of the past, see waterfall.js: `past.survey` has all of its points, and S and T are made from them for the part in view.
 const SV = { job: { state: "idle" }, list: [], folder: "", detail: "normal", range: "all", following: false };
 // what the list says, the width of a piece, and how many seconds it takes (measured on an R3361A)
-const DETAILS = { quick: ["Quick", 20e6, 7, .69], normal: ["Normal", 10e6, 8, .83], fine: ["Fine", 5e6, 15, 1.87] };
+const DETAILS = { quick: ["Quick", 20e6, 12, 1.4], normal: ["Normal", 10e6, 12, 1.55], fine: ["Fine", 5e6, 20, 2.65] };
 const EMPTY = -32768;   // not measured
 const CLEAR = 8;        // dB. 99% of the noise is less than half of that above its middle
 
 const SURVEY_RUNS = "A survey is running. Stop it first, or wait until it's done.";
 const surveying = () => SV.job.state === "running" && (log(SURVEY_RUNS, true), true);
 const plainName = s => /^survey-[\d-]+\.survey$/.test(s.name) ? "" : s.name.replace(/\.survey$/, "");
+// Before 1.14, the analyzer's oscillator could be in the wrong place for a piece, see LOCKS in src/measure.rs
+const unsure = s => { const [a, b] = (s.program ?? "0.0").split(".").map(Number); return a < 1 || a === 1 && b < 14; };
 const titleOf = s => plainName(s) || (s.began ? dayAndTime(s.began) : "New survey");
 const rangeOf = s => s.start < 1e6 && s.stop > maxHz() - 1e6 ? "everything" : `${fmtF(tidy(s.start, 5e4))} to ${fmtF(tidy(s.stop, 5e4))}`;
 // all of it, in round numbers
@@ -240,7 +242,8 @@ function renderSurvey(v) {
     <p class="hint">Click a band to zoom in, Backspace leads back. The bar shows how much of the band is in use. The names follow the band plan of the US and the Americas.</p>`);
   const took = v.ended - v.began, about = [dayAndTime(v.began), rangeOf(v), `${v.detail} detail, ${fmtF(v.rbw)} RBW`, lasted(took)].slice(plainName(v) ? 0 : 1).join(" · ");
   const row = fileRow({ name: v.name, title: titleOf(v), cells: [], tip: "Show all of it", folder: "surveys", open: () => goTo(v.start, v.stop), change: changeSurvey });
-  box.querySelector(".files").append(row, el("p", "hint", about + (v.whole ? "" : " · stopped early") + (v.uncal ? " · UNCAL: levels may be off" : "") + (v.ruler ? "" : " · frequencies not corrected, up to 1% of a piece off")));
+  box.querySelector(".files").append(row, el("p", "hint", about + (v.whole ? "" : " · stopped early") + (v.uncal ? " · UNCAL: levels may be off" : "") + (v.ruler ? "" : " · frequencies not corrected, up to 1% of a piece off")
+    + (unsure(v) ? ` · made with EasyATE ${v.program}, so parts of it can be 1 to 7 MHz too far to the right` : "")));
   box.querySelector("select").append(...SV.list.filter(s => s.name !== v.name && Math.min(s.stop, v.stop) - Math.max(s.start, v.start) > 1e6).map(s => new Option(`with ${titleOf(s)}, ${s.detail}`, s.name, false, s.name === v.other?.name)));
   for (const b of bandsOf(v)) {
     const e = el("button"), bar = el("i"), part = el("u"), at = `${mega(b.lo)}–${mega(b.hi)}`;
@@ -267,5 +270,7 @@ function renderChanges(v) {
       b.onclick = () => { const more = Math.max(1e6, 2 * (c.hi - c.lo)); goTo(c.lo - more, c.hi + more); if (c.f) setMark({ f: c.f }); }; return b;
     }));
   }
+  const old = [v, v.other].find(unsure);
+  if (old) box.append(el("p", "hint", `“${titleOf(old)}” was made with EasyATE ${old.program}. Parts of it can be 1 to 7 MHz too far to the right, and then the same signals are both new and gone.`));
   box.append(el("p", "hint", "Short transmissions are often missed, because a survey sees each frequency for a moment only. So one that's new may only have been silent before."));
 }

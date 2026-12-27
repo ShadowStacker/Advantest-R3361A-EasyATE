@@ -17,7 +17,9 @@ use crate::saved::{Saved, Setup};
 use crate::screenshot::{self, Picture};
 use crate::sdr;
 use crate::survey::{Plan, Survey};
+use crate::transmitter::{self, Known, Part, Radio, Reports};
 use crate::watch::Watch;
+use crate::node::{self, Node};
 use crate::{ghosts, mains, noise};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -32,10 +34,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 25] = [
+const PAGE: [(&str, &str, &str); 36] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
+    ("/report", "text/html", include_str!("../web/report.html")),
     ("/style.css", "text/css", include_str!("../web/style.css")),
+    ("/common.js", "text/javascript", include_str!("../web/common.js")),
     ("/core.js", "text/javascript", include_str!("../web/core.js")),
     ("/plot.js", "text/javascript", include_str!("../web/plot.js")),
     ("/waterfall.js", "text/javascript", include_str!("../web/waterfall.js")),
@@ -49,6 +53,15 @@ const PAGE: [(&str, &str, &str); 25] = [
     ("/checks.js", "text/javascript", include_str!("../web/checks.js")),
     ("/noise.js", "text/javascript", include_str!("../web/noise.js")),
     ("/filter.js", "text/javascript", include_str!("../web/filter.js")),
+    ("/limits.js", "text/javascript", include_str!("../web/limits.js")),
+    ("/transmitter.js", "text/javascript", include_str!("../web/transmitter.js")),
+    ("/txseries.js", "text/javascript", include_str!("../web/txseries.js")),
+    ("/report.js", "text/javascript", include_str!("../web/report.js")),
+    ("/charts.js", "text/javascript", include_str!("../web/charts.js")),
+    ("/series.js", "text/javascript", include_str!("../web/series.js")),
+    ("/sheets.js", "text/javascript", include_str!("../web/sheets.js")),
+    ("/compare.js", "text/javascript", include_str!("../web/compare.js")),
+    ("/pdf.js", "text/javascript", include_str!("../web/pdf.js")),
     ("/watch.js", "text/javascript", include_str!("../web/watch.js")),
     ("/saved.js", "text/javascript", include_str!("../web/saved.js")),
     ("/channels.js", "text/javascript", include_str!("../web/channels.js")),
@@ -81,10 +94,27 @@ enum Job {
     /// The filter check: first the cables alone, then a part between them, which gets this name.
     Cable,
     Filter(String),
+    /// The transmitter check, with what someone has told about the radio, and what to measure after that.
+    Transmitter(Radio, Value, Series),
+    /// Only that, or how wide its signal is while someone talks. Both belong to the file of a check, which knows the frequency and the level.
+    More(Radio, String, Known, Series),
+    Talk(Radio, String, (f64, f64)),
     /// Get ready for a band watch, and start it.
     Watch(Value),
     /// A picture of its screen, as lines or as dots.
     Screen(bool),
+}
+
+/// What the transmitter check does besides the check itself, and the node if that's a radio that sends by itself.
+struct Series {
+    node: Option<Node>,
+    parts: Vec<Part>,
+}
+
+impl Job {
+    fn node(&mut self) -> Option<&mut Node> {
+        if let Self::Transmitter(.., s) | Self::More(.., s) = self { s.node.as_mut() } else { None }
+    }
 }
 
 /// Where files go.
@@ -95,18 +125,22 @@ pub struct Folders {
     pub recordings: PathBuf,
     pub settings: PathBuf,
     pub surveys: PathBuf,
+    pub transmitters: PathBuf,
 }
 
 pub struct App {
     pub sa: Arc<Mutex<R3361>>,
     pub cal: Arc<CalJob>,
     health: Arc<Health>,
+    /// The adapter's port. A node is on another one.
+    port: String,
     pub survey: Survey,
     /// The ghost test, the noise finder, the mains test, the filter check, the start of a band watch and a picture of the
     /// analyzer's screen: one of them at a time. And what they found.
     pub check: Task,
     finder: Mutex<Finder>,
     bench: Mutex<Bench>,
+    reports: Mutex<Reports>,
     ghosts: Mutex<Value>,
     mains: Mutex<Value>,
     /// Whether that picture consists of lines, and what the analyzer has sent of it so far.
@@ -160,11 +194,12 @@ impl GuardState {
 
 impl App {
     pub fn new(sa: R3361, model: String, folders: Folders) -> Arc<Self> {
-        let console = sa.console.clone();
+        let (console, port) = (sa.console.clone(), sa.port_name());
         let sa = Arc::new(Mutex::new(sa));
         let health = Arc::new(Health::new(folders.health));
         Arc::new(Self {
             console,
+            port,
             guard: Mutex::new(GuardState { on: true, tx: false, alarm: None, strong_since: None }),
             explorer: Mutex::default(),
             history: Mutex::new(History::new(folders.recordings, model.clone())),
@@ -175,6 +210,7 @@ impl App {
             check: Task::default(),
             finder: Mutex::default(),
             bench: Mutex::new(Bench::new(folders.filters)),
+            reports: Mutex::new(Reports::new(folders.transmitters)),
             ghosts: Mutex::default(),
             mains: Mutex::default(),
             screenshot: Mutex::default(),
@@ -304,6 +340,9 @@ impl App {
             // the analyzer's screen is, and what they found
             "/api/check" => json_reply((self.check.json(), 200)),
             "/api/filters" => json_reply((lock(&self.bench).json(), 200)),
+            "/api/transmitters" => json_reply((lock(&self.reports).json(), 200)),
+            // the USB ports that a LoRa node could be on
+            "/api/nodes" => json_reply((json!({"list": node::ports(&self.port).into_iter().map(|(port, what)| json!({"port": port, "what": what})).collect::<Vec<_>>()}), 200)),
             // which SDR program is running on this computer, and what it's tuned to
             "/api/sdr" => json_reply((sdr::look(&sdr::PORTS), 200)),
             "/screenshot.svg" => {
@@ -356,7 +395,8 @@ impl App {
                     let named = |folder: &str| path.strip_prefix(folder).map(decode);
                     let file = backup.or_else(|| lock(&self.history).path(&named("/recordings/")?).ok())
                         .or_else(|| lock(&self.saved).path(&named("/settings/")?).ok()).or_else(|| self.survey.store.path(&named("/surveys/")?).ok())
-                        .or_else(|| lock(&self.bench).store.path(&named("/filters/")?).ok());
+                        .or_else(|| lock(&self.bench).store.path(&named("/filters/")?).ok())
+                        .or_else(|| { let (n, r) = (named("/transmitters/")?, lock(&self.reports)); r.store.path(&n).ok().or_else(|| r.pdf(&n)) });
                     file.and_then(|f| send(&f)).unwrap_or_else(not_found)
                 }
             },
@@ -525,6 +565,8 @@ impl App {
             "/api/surveys" => return files(self.surveys(data)),
             "/api/check" => return files(self.checks(data)),
             "/api/filters" => return files(self.filters(data)),
+            "/api/transmitters" => return files(self.transmitters(data)),
+            "/api/nodes" => return files(self.look_at_node(data)),
             "/api/backup" => return files(self.back_up(data)),
             "/api/sdr" => return files(sdr::tune(&sdr::PORTS, data["freq"].as_f64().unwrap_or(0.0), data["mode"].as_str())),
             "/api/health" => return files(text(data, "name").and_then(|name| match text(data, "do")? {
@@ -893,7 +935,59 @@ impl App {
         })
     }
 
-    // --- ghost test, noise finder, mains test, filter check, band watch and pictures of the screen ---
+    /// The files of the transmitter check.
+    fn transmitters(&self, data: &Value) -> Res<Value> {
+        let (name, mut reports) = (text(data, "name")?, lock(&self.reports));
+        Ok(match text(data, "do")? {
+            "rename" => json!({"name": reports.rename(name, text(data, "to")?)?}),
+            "pdf" => json!({"pdf": reports.keep_pdf(name, text(data, "data")?)?}),
+            "delete" => {
+                reports.delete(name)?;
+                json!({})
+            }
+            "note" => {
+                reports.note(name, data["notes"].as_object().ok_or("missing \"notes\"")?)?;
+                json!({})
+            }
+            other => return Err(format!("unknown request {other}")),
+        })
+    }
+
+    /// The node on a USB port. That has to be one that we have found, so that a request can't open anything else.
+    fn node(&self, port: &str) -> Res<Node> {
+        if !node::ports(&self.port).iter().any(|(p, _)| p == port) {
+            return Err("the node's USB port isn't there any more. Is it plugged in?".into());
+        }
+        Node::open(port, lock(&self.reports).store.folder.join("node.before"))
+    }
+
+    /// What's connected there, and what it's set to?
+    fn look_at_node(&self, data: &Value) -> Res<Value> {
+        let _backup = lock(&self.backup);
+        if self.check.running() {
+            return Err("wait for the measurement to finish, or stop it, first".into());
+        }
+        let mut node = self.node(text(data, "port")?)?;
+        node.put_back()?;
+        Ok(node.json())
+    }
+
+    /// A radio and what to measure, as a request tells it. A node gets ready for that: without rests, and with its lowest power, until the
+    /// check has seen what comes out of it. `up_to`: it never gets more than this setting.
+    fn series(&self, data: &Value) -> Res<Series> {
+        let mut node = data["port"].as_str().map(|p| self.node(p)).transpose()?;
+        let parts = Part::all(&data["series"], node.is_some(), max_hz(&self.model))?;
+        if let Some(n) = &mut node {
+            if let Some(limit) = data["up_to"].as_i64() {
+                n.up_to(limit.clamp(-9, 99) as i8);
+            }
+            n.lowest()?;
+            n.without_rests()?;
+        }
+        Ok(Series { node, parts })
+    }
+
+    // --- ghost test, noise finder, mains test, filter and transmitter check, band watch and pictures of the screen ---
     fn checks(self: &Arc<Self>, data: &Value) -> Res<Value> {
         let id = || data["id"].as_u64().ok_or("missing \"id\"");
         let name = data["name"].as_str().unwrap_or("");
@@ -903,10 +997,18 @@ impl App {
             "mains" => "mains",
             "cable" => "cable",
             "filter" => "filter",
+            "transmitter" => "transmitter",
+            "series" => "series",
+            "talk" => "talk",
             "watch" => "watch",
             "screen" => "screen",
             "stop" => {
                 self.check.stop();
+                return Ok(json!({}));
+            }
+            // someone has changed a setting, and the series can go on
+            "go" => {
+                self.check.go();
                 return Ok(json!({}));
             }
             "rename" => {
@@ -924,7 +1026,7 @@ impl App {
             return Err(format!("{work} first"));
         }
         // the ghost test works with more attenuation as well, and is of most use for what a transmitter sends
-        if !["ghosts", "screen"].contains(&what) && lock(&self.guard).tx {
+        if !["ghosts", "screen", "transmitter", "series", "talk"].contains(&what) && lock(&self.guard).tx {
             return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: weak signals need the attenuator at 10 dB".into());
         }
         let job = match what {
@@ -934,6 +1036,30 @@ impl App {
             "filter" => {
                 lock(&self.bench).cable.as_ref().ok_or("measure the cable first")?;
                 Job::Filter(name.into())
+            }
+            "transmitter" => {
+                let (series, mut notes) = (self.series(data)?, data["notes"].clone());
+                if let Some(n) = &series.node {
+                    (notes["node"], notes["set"], notes["packets"], notes["freq"]) = (n.json(), json!(n.limit), json!(true), json!(f64::from(n.own.khz) * 1e3));
+                }
+                Job::Transmitter(Radio::new(&notes)?.on_usb(series.node.is_some()), notes, series)
+            }
+            "series" => {
+                let file = lock(&self.reports).read(name).ok_or("that file can't be read")?;
+                let (series, known) = (self.series(data)?, Known::of(&file["result"]).ok_or("that file can't be read")?);
+                if series.node.as_ref().is_some_and(|n| (f64::from(n.own.khz) * 1e3 - known.f).abs() > 1e5) {
+                    return Err("this node sends on another frequency than it did in the check. Check it again first".into());
+                }
+                let radio = Radio::new(&file["notes"])?.on_usb(series.node.is_some());
+                if radio.air || radio.trial {
+                    return Err("that only works with a radio that's connected".into());
+                }
+                Job::More(radio, name.into(), known, series)
+            }
+            "talk" => {
+                let file = lock(&self.reports).read(name).ok_or("that file can't be read")?;
+                let place = file["result"]["f"].as_f64().zip(file["result"]["dbm"].as_f64()).ok_or("that file can't be read")?;
+                Job::Talk(Radio::new(&file["notes"])?, name.into(), place)
             }
             "watch" => Job::Watch(data.clone()),
             "screen" => {
@@ -951,11 +1077,11 @@ impl App {
         };
         self.check.begin(what, if let Job::Noise(id, state, _) = job { (id, state) } else { (0, 0) });
         let app = self.clone();
-        std::thread::spawn(move || app.check_job(&job));
+        std::thread::spawn(move || app.check_job(job));
         Ok(self.check.json())
     }
 
-    fn check_job(self: &Arc<Self>, job: &Job) {
+    fn check_job(self: &Arc<Self>, mut job: Job) {
         let mut sa = lock(&self.sa);
         sa.source = Source::Check;
         // a band watch measures how far the frequencies are off, and that depends on how the traces are read later
@@ -967,16 +1093,17 @@ impl App {
         let floor = lock(&self.guard).floor();
         let limits = Limits { floor, judge: &|seen, att| self.judge("measurement", seen, att), cancelled: &|| self.check.cancelled() };
         let mut left = None;
+        let about = &mut job;
         let mut measure = || -> Res<Option<()>> {
             // a picture has to show the screen as it is
-            if !matches!(job, Job::Screen(_)) {
+            if !matches!(about, Job::Screen(_)) {
                 let mut e = lock(&self.explorer);
                 if e.listening() {
                     e.listen_stop(&mut sa)?;
                 }
             }
             let (task, keep) = (&self.check, |place: &Mutex<Value>, v: Option<Value>| v.map(|v| *lock(place) = v));
-            Ok(match job {
+            Ok(match about {
                 Job::Ghosts => keep(&self.ghosts, ghosts::test(&mut sa, &limits, task, &mut left, now())?),
                 Job::Mains => keep(&self.mains, mains::test(&mut sa, &limits, task, &mut left, now())?),
                 Job::Noise(id, state, range) => noise::measure(&mut sa, &limits, task, &mut left, *range)?.map(|parts| lock(&self.finder).keep(*id, *state, parts)),
@@ -985,6 +1112,24 @@ impl App {
                     let cable = lock(&self.bench).cable.clone().ok_or("measure the cable first")?;
                     let points = filter::measure(&mut sa, &limits, task, &mut left, &cable)?;
                     points.map(|p| lock(&self.bench).save(name, &p, &self.model, now())).transpose()?
+                }
+                Job::Transmitter(radio, notes, Series { node, parts }) => {
+                    let more: f64 = parts.iter().map(|p| p.takes(node.as_ref())).sum();
+                    let share = more / (more + transmitter::CHECK);
+                    task.part(0.0, 1.0 - share);
+                    let Some(r) = transmitter::measure(&mut sa, &limits, task, &mut left, radio, node.as_mut())? else { return Ok(None) };
+                    let name = lock(&self.reports).save(notes, &r, &self.model, now())?;
+                    let known = Known::of(&r).ok_or("the check has no result")?;
+                    let keep = &mut |part: &str, v| lock(&self.reports).more(&name, part, v, now());
+                    if parts.is_empty() { Some(()) } else { transmitter::series(&mut sa, &limits, task, &mut left, radio, node.as_mut(), known, parts, share, keep)? }
+                }
+                Job::More(radio, name, known, Series { node, parts }) => {
+                    let keep = &mut |part: &str, v| lock(&self.reports).more(name, part, v, now());
+                    transmitter::series(&mut sa, &limits, task, &mut left, radio, node.as_mut(), *known, parts, 1.0, keep)?
+                }
+                Job::Talk(radio, name, (f, dbm)) => {
+                    let result = transmitter::talk(&mut sa, &limits, task, &mut left, radio, *f, *dbm)?;
+                    result.map(|r| lock(&self.reports).add(name, r)).transpose()?
                 }
                 Job::Watch(plan) => {
                     let mut e = lock(&self.explorer);
@@ -1010,7 +1155,14 @@ impl App {
                 }
             })
         };
-        let res = catch_unwind(AssertUnwindSafe(&mut measure)).unwrap_or_else(|_| Err("internal error, see the console".into()));
+        let mut res = catch_unwind(AssertUnwindSafe(&mut measure)).unwrap_or_else(|_| Err("internal error, see the console".into()));
+        if let Some(Err(e)) = job.node().map(Node::put_back) {
+            let why = match res.err() {
+                Some(first) if first != e => format!("{first}. And {e}"),
+                _ => e,
+            };
+            res = Err(format!("{why}. It still has the settings of the measurement, so plug it in again and choose it here once more. Then it gets its own ones back"));
+        }
         lock(&self.finder).forget(None);
         self.keep_left(left);
         let _ = sa.local();
@@ -1092,18 +1244,7 @@ impl App {
             return Ok(p.json);
         }
         lock(&self.explorer).abandon(sa)?;
-        sa.set("att", Val::Num(p.att))?;
-        sa.set_unit("dBm")?;
-        sa.set("ref", Val::Num(p.reference))?;
-        sa.set("dbdiv", Val::Num(10.0))?;
-        if let Some(f) = arg["freq"].as_f64() {
-            sa.set("center", Val::Num(f))?;
-            sa.set("span", Val::Num(2e6))?;
-        }
-        let att = sa.num("AT?")?;
-        if att < p.att {
-            return Err(format!("the analyzer's attenuator is at {att} dB, not {}. Don't connect the transmitter", p.att));
-        }
+        transmitter::set_up(sa, p.att, p.reference, arg["freq"].as_f64())?;
         let mut g = lock(&self.guard);
         (g.on, g.tx, g.alarm) = (true, true, None);
         Ok(p.json)
@@ -1364,7 +1505,7 @@ mod tests {
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
         let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, halts: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
-        let folders = Folders { backups: recordings.join("backups"), filters: recordings.join("filters"), health: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new() };
+        let folders = Folders { backups: recordings.join("backups"), filters: recordings.join("filters"), health: PathBuf::new(), recordings, settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() };
         (App::new(sa, "R3361A".into(), folders), screen)
     }
 
@@ -1686,7 +1827,7 @@ mod tests {
     #[test]
     fn the_analyzers_own_channels() {
         let (sa, analyzer) = channels::tests::analyzer();
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |path: &str, what: Value| serde_json::from_reader::<_, Value>(app.post(path, &what).into_reader()).unwrap();
         let ask = |what: Value| post("/api/channels", what);
         let sent = || std::mem::take(&mut lock(&analyzer).sent);
@@ -1816,7 +1957,7 @@ mod tests {
             let noise = if gadget.load(Ordering::Relaxed) { -70.0 } else { -90.0 };
             (0..crate::r3361::POINTS).map(|i| (-40.0 - a.filter(a.of("CF") + crate::measure::tests::Air::share(i) * a.of("SP"), 1e9)).max(noise + (i % 3) as f64)).collect()
         });
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |v: Value| -> Value { serde_json::from_reader(app.post("/api/check", &v).into_reader()).unwrap() };
         let finish = || {
             while app.check.running() {
@@ -1886,7 +2027,7 @@ mod tests {
             a.set.extend([("TG", 0.0), ("TGL", -10.0)].map(|(k, v)| (k.to_string(), v)));
         }
         let folder = crate::store::tests::Folder::new("bench");
-        let folders = Folders { backups: PathBuf::new(), filters: folder.0.clone(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new() };
+        let folders = Folders { backups: PathBuf::new(), filters: folder.0.clone(), health: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() };
         let app = App::new(sa, "R3361A".into(), folders);
         let post = |path: &str, v: Value| -> Value { serde_json::from_reader(app.post(path, &v).into_reader()).unwrap() };
         let run = |v: Value| {
@@ -1966,7 +2107,7 @@ mod tests {
             (0..POINTS).map(|i| (level - a.filter(a.of("CF") + REAL.offset(i as f64, a.of("SP")), at)).max(a.noise(i * n % 700))).collect()
         });
         let folder = std::env::temp_dir().join(format!("easyate-test-{}-watch", std::process::id()));
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |path: &str, v: Value| {
             let r = app.post(path, &v);
             let code = r.status_code().0;
