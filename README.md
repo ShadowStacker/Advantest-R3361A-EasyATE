@@ -25,6 +25,9 @@ No installer, no internet, no account.</p>
 <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+<p align="center"><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4"><img src="docs/images/video.jpg" width="640" alt="Watch the video on YouTube: EasyATE gives a 1990s analyzer new life, and Turbo makes it up to three times as fast"></a><br>
+<b><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4">Watch the video</a></b>: what EasyATE can do, and how Turbo works, in under 7 minutes</p>
+
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
 > **New in 1.15.0:** the [data log](docs/DATA-LOG.md). Click up to eight signals, and EasyATE notes how strong each one is, where it is and how wide, with every sweep, for minutes or for days. So you can see how far a radio drifts until it's warm, and what happened during the night, in one chart from the whole night down to a single sweep. With a report as a PDF. See [all changes](CHANGELOG.md).
