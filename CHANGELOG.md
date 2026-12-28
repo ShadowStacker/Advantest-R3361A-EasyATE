@@ -16,6 +16,7 @@ Fixed:
 - If Turbo ended by itself during a band watch, there was no way to switch it on again without stopping the watch
 - With Turbo on, someone could bump the analyzer's knob and turn it right back without EasyATE noticing. Then up to three sweeps with the signals a little beside their place counted as good ones, for example in *Max hold* or in a recording
 - Without Turbo, recordings and band watches could leave out sweeps while a steady signal was the only thing above the bottom of the screen. Two sweeps look exactly the same then, and the second one was taken for the first
+- While the computer's disk was busy, for example with a backup, a recording or a band watch could miss sweeps. Now they wait in memory until the disk has time
 - After the input protection had raised the attenuator, the page showed the old one for up to 4 seconds, and for up to 20 during a band watch
 - If you had moved a panel into its own window, what you were typing there could be overwritten
 - **An unplugged adapter comes back by itself** when you plug it in again. Before, EasyATE had to be started anew. Meanwhile, the page says so, and the last picture is dimmed. Before, it looked as if the picture and the input protection were still running

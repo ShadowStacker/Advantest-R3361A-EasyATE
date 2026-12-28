@@ -8,6 +8,7 @@
 //! closer than that is read from the file.
 use crate::calwizard::lock;
 use crate::history::highs;
+use crate::later::Later;
 use crate::measure::{clear_from, part_of, Limits, Stop, REF};
 use crate::prologix::Res;
 use crate::r3361::{above_dbm, max_hz, Details, Scale, POINTS, R3361};
@@ -761,7 +762,7 @@ struct Guard {
 
 struct Log {
     name: String,
-    file: File,
+    file: Later,
     head: Head,
     index: Index,
     /// Where the middle of every window is now.
@@ -788,22 +789,23 @@ struct Log {
 }
 
 impl Log {
-    fn write(&mut self, b: &[u8]) -> io::Result<()> {
-        self.file.write_all(b)?;
-        self.index.records += (b.len() / self.head.record()) as u64;
+    fn write(&mut self, b: Vec<u8>) -> io::Result<()> {
+        let n = b.len() / self.head.record();
+        self.file.add(b)?;
+        self.index.records += n as u64;
         Ok(())
     }
 
     fn write_text(&mut self, v: &Value, data: &[u8]) -> io::Result<()> {
         let record = self.index.records;
-        self.write(&text(self.head.record(), v, data))?;
+        self.write(text(self.head.record(), v, data))?;
         self.index.text(v, record);
         Ok(())
     }
 
     fn write_sweep(&mut self, s: &Sweep) -> io::Result<()> {
         let record = self.index.records;
-        self.write(&s.encode(self.head.began, &self.head.plan.signals))?;
+        self.write(s.encode(self.head.began, &self.head.plan.signals))?;
         self.index.add(s, record);
         Ok(())
     }
@@ -952,8 +954,8 @@ impl Log {
             self.write_sweep(&s)?;
         }
         self.head.total = Some(self.index.total());
-        self.file.seek(SeekFrom::Start(0))?;
-        self.file.write_all(&self.head.encode())
+        self.file.begin(self.head.encode())?;
+        self.file.close()
     }
 
     /// Sweeps in a second.
@@ -1031,7 +1033,7 @@ impl Logs {
         self.error = None;
         self.run = Some(Log {
             name: name.clone(),
-            file,
+            file: Later::new(file),
             index: Index::new(&head),
             middles: head.plan.signals.iter().map(|s| s.f).collect(),
             guards: head.plan.signals.iter().map(|_| Guard::default()).collect(),
@@ -1170,7 +1172,7 @@ impl Logs {
         if let Some(run) = self.run.as_mut().filter(|r| r.name == name) {
             new(&mut run.head);
             run.index.signals.clone_from(&run.head.plan.signals);
-            return write(&mut run.file, &run.head, SeekFrom::End(0)).map_err(fail);
+            return run.file.begin(run.head.encode()).map_err(fail);
         }
         let (path, mut head, mut index) = self.known_now(name)?;
         new(&mut head);
@@ -1426,7 +1428,10 @@ impl Index {
 fn with_log<T>(logs: &Mutex<Logs>, name: &str, f: impl FnOnce(&Head, &Index) -> T) -> Res<T> {
     let l = lock(logs);
     if let Some(run) = l.run.as_ref().filter(|r| r.name == name) {
-        return Ok(f(&run.head, &run.index));
+        let (found, written) = (f(&run.head, &run.index), run.file.written());
+        drop(l);
+        written(); // what the index knows may not be in the file yet
+        return Ok(found);
     }
     let known = l.known.iter().find(|k| k.0 == name).ok_or(format!("\"{name}\" isn't there any more"))?.1.clone();
     drop(l); // the one that's running goes on
@@ -2053,6 +2058,38 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_disk_holds_nothing_up() {
+        let folder = Folder::new("log-busy");
+        let (l, mut sky) = (logs(&folder), Sky(12));
+        let name = start(&l, "x", plan(vec![signal("A", 915e6, Some(-50.0))]));
+        let slow = |name: &str, busy: u64, room: usize| {
+            let mut file = File::options().write(true).open(folder.0.join(name)).unwrap();
+            file.seek(SeekFrom::End(0)).unwrap();
+            lock(&l).run.as_mut().unwrap().file = Later::new(crate::later::tests::Slow { file, busy: Duration::from_millis(busy), room });
+        };
+        // each record takes the disk half a second, and the sweeps come without a pause
+        slow(&name, 500, usize::MAX);
+        let before = Instant::now();
+        run(&l, &mut sky, 0..5, |_| vec![(915e6, -30.0, 0.0)]);
+        assert!(before.elapsed() < Duration::from_millis(400), "{:?}", before.elapsed());
+        // someone who looks at every sweep gets them all, and so does the file
+        let v = view(&l, &name, None, None, 1000).unwrap();
+        assert_eq!((&v["in_view"]["sweeps"], &v["total"]["sweeps"], &v["breaks"]), (&json!(5), &json!(5), &json!([])));
+        assert_eq!(picture(&l, &name, T0).unwrap()["levels"].as_array().unwrap().len(), POINTS);
+        lock(&l).stop().unwrap();
+        let again = logs(&folder);
+        assert_eq!(view(&again, &name, None, None, 1000).unwrap()["in_view"]["sweeps"], 5);
+        // and a full one ends the log with a reason
+        let name = start(&l, "y", plan(vec![signal("A", 915e6, None)]));
+        slow(&name, 0, 3000);
+        run(&l, &mut sky, 0..300, |_| vec![(915e6, -30.0, 0.0)]);
+        std::thread::sleep(Duration::from_millis(100));
+        run(&l, &mut sky, 300..302, |_| vec![(915e6, -30.0, 0.0)]);
+        assert!(lock(&l).running().is_none() && lock(&l).status()["error"].as_str().unwrap().starts_with("The data log stopped: "), "{}", lock(&l).status());
+        assert!(view(&l, &name, None, None, 1000).unwrap()["in_view"]["sweeps"].as_u64().unwrap() > 10);
+    }
+
+    #[test]
     fn a_long_log_has_a_coarser_index() {
         let folder = Folder::new("log-long");
         let l = logs(&folder);
@@ -2070,7 +2107,7 @@ mod tests {
             let (record, signals) = (run.index.records, run.head.plan.signals.clone());
             let all: Vec<u8> = (0..n).flat_map(|i| sweep(i).encode(T0, &signals)).collect();
             (0..n).for_each(|i| run.index.add(&sweep(i), record + i as u64));
-            run.write(&all).unwrap();
+            run.write(all).unwrap();
         }
         lock(&l).stop().unwrap();
         for l in [&l, &logs(&folder)] {

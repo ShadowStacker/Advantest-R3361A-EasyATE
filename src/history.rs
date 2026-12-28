@@ -2,6 +2,7 @@
 //!
 //! A recording is a row of blocks of equal size. So any moment is quick to find, and a file that was cut off
 //! is good up to there. The first block is JSON text about the rest. docs/WATERFALL.md describes the format.
+use crate::later::Later;
 use crate::prologix::Res;
 use crate::r3361::{above_dbm, Details, Scale, DETECTORS, POINTS, UNITS};
 use crate::store::Store;
@@ -256,7 +257,7 @@ pub fn picture(lines: &mut dyn Lines, from: f64, step: f64, n: usize, unit: &str
 /// The recording that's being made.
 struct Recording {
     name: String,
-    file: File,
+    file: Later,
     started: f64,
     /// Time of its first line.
     first: Option<f64>,
@@ -297,7 +298,7 @@ impl History {
             }
         }
         if let Some(rec) = &mut self.rec {
-            match rec.file.write_all(&line.encode()) {
+            match rec.file.add(line.encode()) {
                 Ok(()) => {
                     rec.first.get_or_insert(line.t);
                     rec.lines += 1;
@@ -353,16 +354,19 @@ impl History {
     pub fn start(&mut self, now: f64, watch: Option<Watch>) -> Res<()> {
         if self.rec.is_none() {
             let (name, file) = self.create(watch.as_ref())?;
-            (self.rec, self.error) = (Some(Recording { name, file, started: now, first: None, lines: 0, watch }), None);
+            (self.rec, self.error) = (Some(Recording { name, file: Later::new(file), started: now, first: None, lines: 0, watch }), None);
         }
         Ok(())
     }
 
     pub fn stop(&mut self) {
         self.error = None;
-        if let Some(Recording { name, file, lines: 0, .. }) = self.rec.take() {
-            drop(file); // Windows can't delete it otherwise
+        let Some(Recording { name, file, lines, .. }) = self.rec.take() else { return };
+        let end = file.close(); // Windows can't delete it otherwise
+        if lines == 0 {
             let _ = self.store.delete(&name);
+        } else if let Err(e) = end {
+            self.error = Some(format!("The recording stopped: {e}"));
         }
     }
 
