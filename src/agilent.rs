@@ -262,7 +262,7 @@ fn pieces(text: &str) -> Option<Vec<(u16, Vec<u8>)>> {
 }
 
 fn firmware(product: u16, folders: &[PathBuf]) -> Res<Vec<(u16, Vec<u8>)>> {
-    let name = if matches!(product, A | A_EMPTY) { "82357a_fw.hex" } else { "measat_releaseX1.8.hex" };
+    let name = if product == A_EMPTY { "82357a_fw.hex" } else { "measat_releaseX1.8.hex" };
     let file = folders.iter().map(|f| f.join(name)).find(|f| f.is_file()).ok_or_else(|| {
         format!("the adapter needs its firmware first, the file {name}. Put it into the folder {}. docs/GPIB.md tells where to get it", folders.first().map_or_else(String::new, |f| f.display().to_string()))
     })?;
@@ -370,6 +370,21 @@ pub fn open(place: Option<&str>, folders: &[PathBuf]) -> Option<Res<(Agilent, bo
         None if why.is_empty() => None,
         None => Some(Err(why.join("\n  "))),
     }
+}
+
+/// The adapter that takes the place of the one that is gone: what is plugged in there now, or any other with something on its cable.
+fn back_again<T>(mut there: Vec<Found>, place: &str, mut open: impl FnMut(Found) -> Res<(bool, T)>) -> Res<T> {
+    there.sort_by_key(|f| f.place != place);
+    let mut why = GONE.to_string();
+    for f in there {
+        let same = f.place == place;
+        match open(f) {
+            Ok((hears, a)) if same || hears => return Ok(a),
+            Err(e) if same => why = if e.starts_with(GONE) { STARTS.into() } else { e },
+            _ => {}
+        }
+    }
+    Err(why)
 }
 
 impl Agilent {
@@ -481,18 +496,11 @@ impl Agilent {
 
     /// Its processor begins anew, with the firmware that it has.
     ///
-    /// Only a copy has its firmware in a safe place. The others work in the memory they were loaded into, and it isn't as it was.
-    /// Started from that, the 82357A doesn't come back until it's unplugged. So they get it again.
+    /// Only a copy can do that. The 82357A vanishes from USB then, also with its firmware loaded anew, until it's unplugged.
     fn restart(&mut self) -> Res<()> {
         if !self.found.copy {
-            self.usb = None; // it unplugs itself
-            let anew = begin_anew(&self.found, &self.folders).and_then(|f| start(f, &self.folders));
-            let (found, usb) = anew.inspect_err(|e| {
-                self.looked = Some(Instant::now());
-                self.why.clone_from(e);
-            })?;
-            (self.found, self.usb) = (found, Some(usb));
-            return self.setup();
+            (self.usb, self.looked, self.why) = (None, Some(Instant::now()), format!("{}: the adapter doesn't answer. Unplug it, and plug it in again", self.found.name()));
+            return Err(self.why.clone());
         }
         let stop = stop_register(self.found.product);
         for v in [1, 0] {
@@ -613,9 +621,7 @@ impl Agilent {
         if self.looked.is_some_and(|at| at.elapsed() < LOOK_AGAIN) {
             return Err(self.why.clone());
         }
-        let mut there = plugged_in();
-        there.sort_by_key(|f| f.place != self.found.place);
-        let found = there.into_iter().next().ok_or_else(|| GONE.to_string()).and_then(|f| Self::open(f, &self.folders).map_err(|e| if e.starts_with(GONE) { STARTS.into() } else { e }));
+        let found = back_again(plugged_in(), &self.found.place, |f| Self::open(f, &self.folders).and_then(|mut a| Ok((a.hears()?, a))));
         self.looked = Some(Instant::now());
         match found {
             Ok(a) => *self = Self { addr: self.addr, back: true, ..a },
@@ -937,6 +943,25 @@ mod tests {
             assert_eq!(a.query("CF?").unwrap(), "CF?");
             assert_eq!(lock(&w).restarts, 0);
         }
+    }
+
+    #[test]
+    fn which_one_carries_on() {
+        let there = |places: &[&str]| places.iter().map(|p| Found { place: (*p).into(), node: PathBuf::new(), product: A, copy: false }).collect::<Vec<_>>();
+        let on_the_cable = |place: &'static str| move |f: Found| Ok((f.place == place, f.place));
+        assert_eq!(back_again(there(&["1-5"]), "1-3", on_the_cable("1-3")).unwrap_err(), GONE); // another one, without a cable
+        assert_eq!(back_again(there(&["1-5", "1-3"]), "1-3", on_the_cable("-")).unwrap(), "1-3"); // the analyzer may be off
+        assert_eq!(back_again(there(&["1-5", "1-7"]), "1-3", on_the_cable("1-7")).unwrap(), "1-7"); // in another socket
+        assert_eq!(back_again(there(&["1-3"]), "1-3", |_| Err::<(bool, ()), _>("no firmware".into())).unwrap_err(), "no firmware");
+        assert_eq!(back_again(there(&["1-3"]), "1-3", |_| Err::<(bool, ()), _>(format!("{GONE} (1-3)"))).unwrap_err(), STARTS);
+    }
+
+    #[test]
+    fn an_agilent_is_never_restarted() {
+        let (mut a, w) = agilent(World::default());
+        assert!(a.restart().unwrap_err().contains("Unplug it"));
+        assert!(a.usb.is_none() && a.query("CF?").is_err());
+        assert_eq!(lock(&w).restarts, 0);
     }
 
     #[test]

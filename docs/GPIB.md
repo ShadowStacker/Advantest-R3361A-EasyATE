@@ -41,7 +41,7 @@ Agilent's USB adapters (now Keysight) work on **Linux**, without Linux-GPIB or a
    Put the file into a folder named `firmware` next to `easyate`. If you have Linux-GPIB's firmware installed, EasyATE finds it there. The BEIMING copy has its own and needs no file.
 3. **Run `./easyate`.** If several adapters are plugged in, it takes the one with a device on its cable. `--port 1-3` picks one by its USB place, which is shown behind its name.
 
-If the adapter was in the middle of something when a program was ended by force, it can stop answering. EasyATE then starts it anew. If even that doesn't help, unplug it and plug it in again.
+If the adapter was in the middle of something when a program was ended by force, EasyATE ends that and goes on. If it doesn't answer at all any more, unplug it and plug it in again.
 
 ## How fast is it?
 
