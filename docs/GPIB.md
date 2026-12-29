@@ -21,7 +21,7 @@ Agilent's USB adapters (now Keysight) work on **Linux**, without Linux-GPIB or a
 |---|---|
 | **82357A** | works, tried on the development unit: the live picture, Turbo, the data log, the screenshot and the backup |
 | **82357B** | not tried yet |
-| **BEIMING S82357**, a copy of the 82357B | works, tried in the same way, but slower: with Turbo, 8 pictures a second instead of 11. Of the two kinds of screenshot, only the drawn one works |
+| **BEIMING S82357**, a copy of the 82357B | works, tried in the same way |
 
 **Get it going, once:**
 
@@ -41,7 +41,9 @@ Agilent's USB adapters (now Keysight) work on **Linux**, without Linux-GPIB or a
    Put the file into a folder named `firmware` next to `easyate`. If you have Linux-GPIB's firmware installed, EasyATE finds it there. The BEIMING copy has its own and needs no file.
 3. **Run `./easyate`.** If several adapters are plugged in, it takes the one with a device on its cable. `--port 1-3` picks one by its USB place, which is shown behind its name.
 
-For programmers: the BEIMING copy has a firmware of its own and takes far fewer messages than Agilent's adapters. If it gets one it doesn't know, it confirms it over and over and does nothing else until it's unplugged. That's why other software may hang with it. The rules are at the top of [agilent.rs](../src/agilent.rs).
+**What EasyATE changes in the BEIMING copy.** As it is, it takes 160 ms for a trace, and the analyzer could send it in 122. Its processor runs at a quarter of its speed. So EasyATE changes a few bytes of the adapter's program: it's faster while an answer comes in, waits less between two messages, and can read on behind an end mark, which the exact copy of the screen needs. With Turbo, that makes 11.6 pictures a second instead of 8.3. The change is only in the adapter's working memory and gone when it's unplugged, and nothing is written into it for good. If the adapter has another version of that program, EasyATE leaves it alone. Then it works as well, only slower and without the exact copy.
+
+**For programmers:** the BEIMING copy takes far fewer messages than Agilent's adapters. If it gets one it doesn't know, it confirms it over and over and does nothing else until it begins anew. That's why other software may hang with it. The rules are at the top of [agilent.rs](../src/agilent.rs), and the changes in [beiming.rs](../src/agilent/beiming.rs).
 
 If the adapter was in the middle of something when a program was ended by force, EasyATE ends that and goes on. If it doesn't answer at all any more, unplug it and plug it in again.
 
@@ -57,7 +59,7 @@ Measured on the development unit, on Linux:
 | A live picture | 240 ms, so 4 a second: the trace, a few questions, and time for a new sweep |
 | A live picture with [Turbo](TURBO.md) | 86 ms, and 24 ms of that for the trace. With 30 ms sweeps, 65 ms |
 
-- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. That's why the Agilent 82357A is just as fast: 3.9 pictures a second, and 11.6 with Turbo. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers), the analyzer reaches about 60 kB/s.
+- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. That's why the Agilent 82357A and the BEIMING S82357 are just as fast: 3.9 pictures a second, and 11.6 with Turbo. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers), the analyzer reaches about 60 kB/s.
 - **The baud rate makes no difference.** The times are the same from 9,600 to 3,000,000 baud. The adapter only looks like a serial port: it's a USB device, and its chip ignores that number.
 - **What does help:** ask before you set something, because a question is 10 to 100 times faster. And leave the analyzer alone between two traces, see below.
 

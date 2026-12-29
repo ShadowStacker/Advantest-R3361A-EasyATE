@@ -80,7 +80,7 @@ jobs:
           | Linux PC | `easyate-linux-x64.tar.gz` |
           | Raspberry Pi (64-bit) and other ARM Linux | `easyate-linux-arm64.tar.gz` |
 
-          Unpack it, switch the analyzer on, plug in the Prologix adapter, then run `easyate`. Tested with a real analyzer on Linux and Windows 10 so far.
+          Unpack it, switch the analyzer on, plug in the GPIB adapter, then run `easyate`. Tested with a real analyzer on Linux and Windows 10 so far.
           NOTES
           sed -i 's/^          //' notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --title "EasyATE $v" --notes-file notes.md

@@ -13,6 +13,10 @@
 //! - It addresses the analyzer for the first part only, and goes on reading until an end mark came. If a program is ended before,
 //!   the next one's first question gets no answer, until the adapter begins anew.
 //! - While it sends, it hears nothing. Without a device on the cable, that's forever.
+//!
+//! It's also slow, and can't read on behind an end mark. That can be helped, see agilent/beiming.rs.
+mod beiming;
+
 use crate::prologix::{latin1, Bus, Res, GIVE_UP, GONE, LOOK_AGAIN, PATIENCE, STARTS, STUCK};
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -73,6 +77,10 @@ const COPY_COMMANDS: u8 = 0x1C;
 const COPY_DATA: u8 = 2;
 const COPY_POLL: u8 = 0x0A;
 const COPY_ABORT: u16 = 0xC1;
+/// Only with our changes.
+const COPY_READ_ON: u8 = 3;
+/// Looking for a device before each message would take longer than the message.
+const HEARD: Duration = Duration::from_millis(300);
 const SOON: Duration = Duration::from_secs(1);
 
 /// The four ways to talk to it. Tests have others.
@@ -361,6 +369,12 @@ pub struct Agilent {
     stuck: bool,
     /// An answer came in full, so a copy isn't at an old one any more.
     clean: bool,
+    /// When a copy last had a device on its cable.
+    heard: Option<Instant>,
+    /// A copy with our changes in its program.
+    quick: bool,
+    /// The last part was as long as asked for, so there's more. Otherwise there was an end mark, or a pause.
+    full: bool,
     delay: Duration,
     looked: Option<Instant>,
     why: String,
@@ -411,8 +425,15 @@ impl Agilent {
     }
 
     fn on(usb: Box<dyn Usb>, found: Found, folders: Vec<PathBuf>) -> Res<Self> {
-        let mut a = Self { usb: Some(usb), found, folders, addr: 0, stuck: false, clean: false, delay: Duration::MAX, looked: None, why: GONE.into(), back: false };
-        if a.setup().is_err() {
+        let mut a = Self { usb: Some(usb), found, folders, addr: 0, stuck: false, clean: false, delay: Duration::MAX, looked: None, why: GONE.into(), back: false, heard: None, quick: false, full: false };
+        let mut changed = false;
+        if a.found.copy {
+            let (program, stopped) = a.io(|u| beiming::quicken(u, stop_register(B)))?.unwrap_or((beiming::Program::Slow, true));
+            (a.quick, changed) = (program == beiming::Program::Quick, stopped);
+        }
+        if changed {
+            a.restart()?;
+        } else if a.setup().is_err() {
             // the last program was ended by force, and it's still at something
             if !a.found.copy {
                 a.abort(false)?;
@@ -561,10 +582,11 @@ impl Agilent {
 
     fn give(&mut self, b: &[u8], addr: u8, flags: u8) -> Res<()> {
         // see at the top. The cable can be pulled at any time
-        if self.found.copy && !self.hears()? {
+        if self.found.copy && self.heard.is_none_or(|at| at.elapsed() > HEARD) && !self.hears()? {
             self.stuck = true;
             return Err(STUCK.into());
         }
+        self.heard = None;
         let end = Instant::now() + if self.stuck { PATIENCE } else { GIVE_UP };
         let (second, flags) = match flags {
             f if !self.found.copy => (0, f),
@@ -581,7 +603,7 @@ impl Agilent {
                 Some(t) if t.first().is_some_and(|f| f & WRITTEN != 0) => {
                     // how it ended, and how many bytes were taken. If neither fits, that's about an earlier message
                     if t.len() < 6 || t[1] & COUNT != 0 && t[2..6] == (b.len() as u32).to_le_bytes() {
-                        self.stuck = false;
+                        (self.stuck, self.heard) = (false, Some(Instant::now()));
                         return Ok(());
                     }
                 }
@@ -615,8 +637,9 @@ impl Agilent {
             let flags = UP_TO_END | if goes_on { GO_ON_READING } else { 0 };
             return self.read(most, if goes_on { 0 } else { self.addr }, 0, flags);
         }
-        let mut res = self.read(most, self.addr, NONE, UP_TO_END)?;
-        if res.0.is_empty() {
+        let behind = goes_on && !self.full && self.quick;
+        let mut res = self.read(most, self.addr, NONE, if behind { COPY_READ_ON } else { UP_TO_END })?;
+        if res.0.is_empty() && !behind {
             // it may still be at an answer that the last program didn't read to its end
             self.restart()?;
             if !self.clean {
@@ -635,10 +658,12 @@ impl Agilent {
         match self.io(|u| u.receive(most + 1, SILENCE))? {
             Some(mut b) => {
                 let how = b.pop().unwrap_or(0);
+                self.full = how & (END | COUNT) == COUNT;
                 Ok((b, how & END != 0 || how & COUNT == 0))
             }
             None => {
                 let b = self.abort(true)?;
+                self.full = false;
                 let nothing = b.is_empty();
                 Ok((b, nothing)) // if there was something, it may only have paused
             }
@@ -740,9 +765,9 @@ impl Bus for Agilent {
         }
     }
 
-    /// A copy addresses the analyzer again after an end mark. That fails if the analyzer goes on sending.
+    /// Without our changes, a copy addresses the analyzer again after an end mark. That fails if the analyzer goes on sending.
     fn reads_through(&self) -> bool {
-        !self.found.copy
+        !self.found.copy || self.quick
     }
 
     fn spoll(&mut self) -> Res<Option<u8>> {
@@ -799,6 +824,9 @@ mod tests {
         asked_last: Vec<u8>,
         /// The program before didn't read its answer to the end.
         old_answer: bool,
+        quick: bool,
+        at_end: bool,
+        new_question: bool,
         answer: Vec<u8>,
         commands: Vec<Vec<u8>>,
         restarts: usize,
@@ -857,6 +885,7 @@ mod tests {
                             w.answer = asked[..asked.len() - 1].repeat(w.times);
                             w.answer.push(b'\n');
                             w.asked_last = asked;
+                            w.new_question = true;
                         }
                     }
                     let mut t = vec![WRITTEN, 0x20];
@@ -868,7 +897,11 @@ mod tests {
                 READ => {
                     let most = u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize;
                     if w.copy {
-                        assert_eq!((b[1], b[2], b[3]), (8, NONE, UP_TO_END));
+                        assert_eq!((b[1], b[2]), (8, NONE));
+                        // with our changes, it's told to read on behind an end mark, and only there
+                        let behind = w.quick && w.at_end && !w.new_question;
+                        assert_eq!(b[3], if behind { COPY_READ_ON } else { UP_TO_END });
+                        w.new_question = false;
                         assert!(most < 511);
                         if w.old_answer {
                             return Ok(());
@@ -884,7 +917,8 @@ mod tests {
                     }
                     let n = most.min(w.answer.len());
                     let mut part: Vec<u8> = w.answer.drain(..n).collect();
-                    part.push(if w.answer.is_empty() { END } else { COUNT });
+                    w.at_end = w.answer.is_empty();
+                    part.push(if w.at_end { END } else { COUNT });
                     w.ready.push_back(part);
                 }
                 other => panic!("message {other}"),
@@ -936,7 +970,7 @@ mod tests {
 
     fn agilent(world: World) -> (Agilent, Arc<Mutex<World>>) {
         let found = Found { place: "9-9".into(), node: PathBuf::new(), product: if world.copy { B } else { A }, copy: world.copy };
-        let world = Arc::new(Mutex::new(World { times: world.times.max(1), ..world }));
+        let world = Arc::new(Mutex::new(World { times: world.times.max(1), memory: vec![0; 0x2000], ..world }));
         let mut a = Agilent::on(Box::new(Fake(world.clone())), found, vec![]).unwrap();
         a.addr = 8;
         (a, world)
@@ -964,9 +998,10 @@ mod tests {
 
     #[test]
     fn what_goes_on_behind_the_end_mark() {
-        for copy in [false, true] {
-            let (mut a, w) = agilent(World { copy, times: 200, ..World::default() });
-            assert_ne!(a.reads_through(), copy);
+        for (copy, quick) in [(false, false), (true, false), (true, true)] {
+            let (mut a, w) = agilent(World { copy, quick, times: 200, ..World::default() });
+            a.quick = quick;
+            assert_eq!(a.reads_through(), !copy || quick);
             let more: Vec<Vec<u8>> = vec![vec![1; 700], vec![2; 3], vec![3; 256]];
             lock(&w).more = more.clone().into();
             let mut seen = vec![];

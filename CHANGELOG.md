@@ -2,7 +2,8 @@
 
 ## 1.16.0
 
-- **Two more adapters,** on Linux and without any other GPIB software: the **Agilent 82357A**, just as fast as the Prologix, and the **BEIMING S82357**, a copy of the 82357B, a bit slower. The first needs a file, and both a line in the terminal once, see the [guide](docs/GPIB.md#agilent-82357a-and-82357b). The 82357B itself is built in, but hasn't been tried yet
+- **Two more adapters,** on Linux and without any other GPIB software: the **Agilent 82357A** and the **BEIMING S82357**, a copy of the 82357B. Both are just as fast as the Prologix. The first needs a file, and both a line in the terminal once, see the [guide](docs/GPIB.md#agilent-82357a-and-82357b). The 82357B itself is built in, but hasn't been tried yet
+- **If several adapters are plugged in,** EasyATE takes the one with the analyzer. `--port` can also name an Agilent, by its USB place
 
 ## 1.15.0
 

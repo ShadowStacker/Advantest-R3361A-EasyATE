@@ -337,7 +337,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Plug it into the same computer again. The picture comes back by itself, and so does a data log that was running. If Windows says that it doesn't recognize the device, leave it unplugged for half a minute first.
 
 **Do other GPIB adapters work?**<br>
-On Linux, the **Agilent 82357A** does, as fast as the Prologix. It needs a file and a line in the terminal once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works as well, but a bit slower. The 82357B itself is built in, but hasn't been tried. On Windows, only the Prologix works. Any other adapter that takes the Prologix's `++` commands may work, too.
+On Linux, the **Agilent 82357A** does, as fast as the Prologix. It needs a file and a line in the terminal once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. The 82357B itself is built in, but hasn't been tried. On Windows, only the Prologix works. Any other adapter that takes the Prologix's `++` commands may work, too.
 
 **Where are my files?**<br>
 Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
@@ -365,6 +365,8 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] SDR partner: click a signal, and your SDR program tunes to it. With a scanner that watches the whole band (1.13)
 - [x] Transmitter check: power, frequency, width and harmonics of handhelds, LoRa nodes and SDRs, with limits and a report as a PDF. LoRa nodes on USB go through all of their power settings by themselves (1.14)
 - [x] Data log: how levels and frequencies drift, and what happens at night, with every sweep, for minutes or for days (1.15)
+- [x] Agilent 82357A and BEIMING S82357 as GPIB adapters on Linux (1.16)
+- [ ] The same two on Windows
 - [ ] The filter check for amplifiers
 - [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
