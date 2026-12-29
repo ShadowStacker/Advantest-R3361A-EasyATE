@@ -13,6 +13,36 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - After a batch of settings the analyzer can take **over 2 seconds** to answer. If you give up too early, the late reply gets mixed up with the next one. EasyATE handles this by asking the adapter for `++ver`: whatever arrives before the version is the analyzer's reply.
 - **Latency:** the adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows, only an administrator can change that time. So EasyATE has the chip send at every line feed (the *event character* of the port). That works for all replies but those of a single digit: the chip doesn't send two bytes early. Therefore every question is followed by `++ver`, whose long answer takes the short one along. With both, the live picture comes 3.8 times a second instead of 2.5, as often as on Linux. If the program still says at its start that the driver holds answers back, set *Device Manager → Ports → USB Serial Port → Port Settings → Advanced → Latency Timer* to 1 ms, then unplug the adapter and plug it in again. With [Turbo](TURBO.md), all that makes no difference: 11.6 either way.
 
+## Agilent 82357A and 82357B
+
+Agilent's USB adapters (now Keysight) work on **Linux**, without Linux-GPIB or any other GPIB software. On Windows, EasyATE can't use them yet.
+
+| | |
+|---|---|
+| **82357A** | works, tried on the development unit: the live picture, Turbo, the data log, the screenshot and the backup |
+| **82357B** | not tried yet |
+| **BEIMING S82357**, a copy of the 82357B | EasyATE finds and starts it. Not tried with an analyzer yet |
+
+**Get it going, once:**
+
+1. **Let yourself use it.** Paste this into a terminal, then unplug the adapter and plug it in again:
+
+   ```bash
+   echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0957", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-gpib-usb.rules && sudo udevadm control --reload
+   ```
+
+2. **Get its firmware.** The adapter forgets it whenever it's unplugged, and the computer has to send it again. EasyATE does that, but the file is Agilent's, so it can't come with EasyATE. The Linux-GPIB project keeps both in its [firmware collection](https://github.com/fmhess/linux_gpib_firmware), in the folder `agilent_82357a`:
+
+   | Adapter | File |
+   |---|---|
+   | 82357A | `82357a_fw.hex` |
+   | 82357B | `measat_releaseX1.8.hex` |
+
+   Put the file into a folder named `firmware` next to `easyate`. If you have Linux-GPIB's firmware installed, EasyATE finds it there. The BEIMING copy has its own and needs no file.
+3. **Run `./easyate`.** If several adapters are plugged in, it takes the one with a device on its cable. `--port 1-3` picks one by its USB place, which is shown behind its name.
+
+If the adapter was in the middle of something when a program was ended by force, it can stop answering. EasyATE then starts it anew. If even that doesn't help, unplug it and plug it in again.
+
 ## How fast is it?
 
 Measured on the development unit, on Linux:
@@ -25,7 +55,7 @@ Measured on the development unit, on Linux:
 | A live picture | 240 ms, so 4 a second: the trace, a few questions, and time for a new sweep |
 | A live picture with [Turbo](TURBO.md) | 86 ms, and 24 ms of that for the trace. With 30 ms sweeps, 65 ms |
 
-- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers), the analyzer reaches about 60 kB/s.
+- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. That's why the Agilent 82357A is just as fast: 3.9 pictures a second, and 11.6 with Turbo. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers), the analyzer reaches about 60 kB/s.
 - **The baud rate makes no difference.** The times are the same from 9,600 to 3,000,000 baud. The adapter only looks like a serial port: it's a USB device, and its chip ignores that number.
 - **What does help:** ask before you set something, because a question is 10 to 100 times faster. And leave the analyzer alone between two traces, see below.
 

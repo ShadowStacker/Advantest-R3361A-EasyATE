@@ -201,7 +201,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 ## You need
 
 - An Advantest **R3361A**. Other R3261/R3361 models use the same commands and will probably work, but haven't been tried.
-- A **Prologix GPIB-USB** adapter.
+- A **Prologix GPIB-USB** adapter, or on Linux an [**Agilent 82357A**](docs/GPIB.md#agilent-82357a-and-82357b).
 - A computer with **Windows 10/11 or Linux**, and a browser.
 - An antenna. A piece of wire does for a start, and the first three lessons don't need any.
 - If you want to test radios, an [attenuator](docs/TRANSMITTER-CHECK.md#what-goes-in-between) that takes off enough and stands the power.
@@ -337,7 +337,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Plug it into the same computer again. The picture comes back by itself, and so does a data log that was running. If Windows says that it doesn't recognize the device, leave it unplugged for half a minute first.
 
 **Do other GPIB adapters work?**<br>
-Only the Prologix GPIB-USB has been tried. One that takes the same `++` commands may work.
+On Linux, the **Agilent 82357A** does, as fast as the Prologix. It needs a file and a line in the terminal once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **82357B** and its copies are built in the same way, but haven't been tried with an analyzer yet. On Windows, only the Prologix works. Any other adapter that takes the Prologix's `++` commands may work, too.
 
 **Where are my files?**<br>
 Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
@@ -431,4 +431,4 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 
 EasyATE is free software under the [MIT license](LICENSE): use it, change it, pass it on. The packages built into it have licenses of their own, listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
-This is an independent hobby project, not affiliated with Advantest or Prologix. Use it at your own risk.
+This is an independent hobby project, not affiliated with Advantest, Prologix or Agilent. Use it at your own risk.

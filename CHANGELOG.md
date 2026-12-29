@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.0
+
+- **The Agilent 82357A works, too,** on Linux: just as fast as the Prologix, and without any other GPIB software. It needs a file and a line in the terminal once, see the [guide](docs/GPIB.md#agilent-82357a-and-82357b). The 82357B and its copies are built in, but haven't been tried with an analyzer yet
+
 ## 1.15.0
 
 - **Data log:** what drifts, and what happens while you're away? Click up to eight signals in the plot, and EasyATE notes how strong each one is, where it is and how wide, with every sweep, for minutes or for days. One chart shows it all, and you can zoom from the whole night down to a single sweep. More in the [guide](docs/DATA-LOG.md)

@@ -5,6 +5,8 @@
 # your own analyzer's data
 /backups/
 /filters/
+# the adapters' firmware is Agilent's
+/firmware/
 /health/
 /logs/
 /recordings/

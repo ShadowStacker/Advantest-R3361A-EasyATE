@@ -1,10 +1,10 @@
 [package]
 name = "easyate"
-version = "1.15.0"
+version = "1.16.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/ShadowStacker/Advantest-R3361A-EasyATE"
-description = "Advantest R3361A EasyATE: control and guided calibration for Advantest R3261/R3361 spectrum analyzers over a Prologix GPIB-USB adapter"
+description = "Advantest R3361A EasyATE: control and guided calibration for Advantest R3261/R3361 spectrum analyzers over a Prologix or Agilent GPIB-USB adapter"
 
 [dependencies]
 # default features off: no libudev needed, so the Linux binary has fewer system dependencies

@@ -1,4 +1,6 @@
 mod activity;
+#[cfg(target_os = "linux")]
+mod agilent;
 mod backup;
 mod calwizard;
 mod channels;
@@ -28,7 +30,7 @@ mod transmitter;
 mod watch;
 
 use backup::Chips;
-use prologix::{Prologix, Res};
+use prologix::{Bus, Prologix, Res};
 use r3361::R3361;
 use std::io::Write;
 use std::path::PathBuf;
@@ -38,7 +40,7 @@ use std::sync::Mutex;
 const HELP: &str = "\
 Advantest R3361A EasyATE
 Control and guided calibration for Advantest R3261/R3361 spectrum analyzers
-over a Prologix GPIB-USB adapter.
+over a Prologix GPIB-USB adapter, or on Linux an Agilent 82357A or 82357B.
 
 Usage: easyate [options] [command]
 
@@ -57,12 +59,13 @@ Commands:
 
 Options:
   -a, --addr N       analyzer GPIB address (default 8)
-  -p, --port NAME    serial port, e.g. COM3 or /dev/ttyUSB0 (default: find it)
+  -p, --port NAME    which adapter: its serial port, e.g. COM3 or /dev/ttyUSB0, or for
+                     an Agilent its USB place, e.g. 1-3 (default: find it)
       --http N       web page port (default 8361)
       --bind ADDR    address to listen on (default 127.0.0.1, this computer only)
       --data DIR     folder for your files (default: next to this program). In it are
-                     the folders backups, filters, health, logs, recordings,
-                     settings, surveys and transmitters
+                     the folders backups, filters, firmware, health, logs,
+                     recordings, settings, surveys and transmitters
       --backups DIR, --recordings DIR
                      other places for these two
       --no-browser   don't open the browser
@@ -125,8 +128,40 @@ fn parse_args(args: impl Iterator<Item = String>) -> Res<Option<Opts>> {
     Ok(Some(o))
 }
 
+/// Where your files are: next to this program, if you haven't chosen another folder.
+fn data_folder(o: &Opts) -> PathBuf {
+    o.data.clone().or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_path_buf())).unwrap_or_else(|| ".".into())
+}
+
 fn connect(o: &Opts) -> Res<R3361> {
-    R3361::new(Box::new(Prologix::open(o.port.as_deref())?), o.addr)
+    R3361::new(adapter(o)?, o.addr)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn adapter(o: &Opts) -> Res<Box<dyn Bus>> {
+    Ok(Box::new(Prologix::open(o.port.as_deref())?))
+}
+
+/// If there are several, take the one that has the analyzer. An Agilent can tell. A Prologix is a serial port, and to find it, others
+/// that look like it have to be asked, too. So that comes second.
+#[cfg(target_os = "linux")]
+fn adapter(o: &Opts) -> Res<Box<dyn Bus>> {
+    let port = o.port.as_deref();
+    let place = port.filter(|p| agilent::is_place(p));
+    if port.is_some() && place.is_none() {
+        return Ok(Box::new(Prologix::open(port)?));
+    }
+    let found = agilent::open(place, &agilent::folders(&data_folder(o)));
+    match (found, place) {
+        (Some(Ok((a, true))), _) => Ok(Box::new(a)),
+        (Some(found), Some(_)) => Ok(Box::new(found?.0)),
+        (None, Some(p)) => Err(format!("There is no Agilent 82357A or 82357B at USB {p}")),
+        (found, None) => match (Prologix::open(None), found) {
+            (Ok(p), _) => Ok(Box::new(p)),
+            (Err(_), Some(found)) => Ok(Box::new(found?.0)),
+            (Err(e), None) => Err(e),
+        },
+    }
 }
 
 fn command(o: &Opts, words: &[&str]) -> Res<()> {
@@ -202,7 +237,7 @@ fn save(file: &str, data: &[u8]) -> Res<()> {
 fn serve(o: Opts) -> Res<()> {
     let http = tiny_http::Server::http((o.bind.as_str(), o.http))
         .map_err(|e| format!("can't use web port {}: {e}\nIs this program already running?", o.http))?;
-    let data = o.data.clone().or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_path_buf())).unwrap_or_else(|| ".".into());
+    let data = data_folder(&o);
     let folders = server::Folders {
         backups: o.backups.clone().unwrap_or_else(|| data.join("backups")),
         filters: data.join("filters"),

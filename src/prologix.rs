@@ -1,4 +1,4 @@
-//! Minimal Prologix GPIB-USB controller transport (Linux, Windows, macOS).
+//! What the analyzer's driver needs from an adapter, and the Prologix GPIB-USB (Linux, Windows, macOS). Others are in `agilent`.
 use serialport::{ClearBuffer, SerialPort, SerialPortType};
 use std::io::{ErrorKind, Read, Write};
 use std::thread::sleep;
@@ -117,7 +117,7 @@ fn escape(s: &str) -> Res<Vec<u8>> {
     Ok(out)
 }
 
-fn latin1(b: &[u8]) -> String {
+pub fn latin1(b: &[u8]) -> String {
     b.iter().map(|&b| b as char).collect()
 }
 
@@ -171,13 +171,13 @@ fn low_latency(port: &Port) {
 }
 
 /// How long to wait before checking whether a reply is only late.
-const PATIENCE: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(2) };
-const GIVE_UP: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(20) };
+pub const PATIENCE: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(2) };
+pub const GIVE_UP: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(20) };
 /// While the adapter is unplugged, look for it so often.
-const LOOK_AGAIN: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_millis(900) };
-const GONE: &str = "the adapter is gone. Plug it into this computer's USB again, and EasyATE carries on by itself. If that doesn't help, leave it unplugged for half a minute";
-const STARTS: &str = "the adapter is plugged in again and starts. That takes a few seconds";
-const STUCK: &str = "the analyzer takes no commands. Check that it's on and the cable is plugged in. If a list or a window is open on its screen, press LCL on the analyzer, then CENTER FREQ. If nothing helps, restart it: pull the adapter off the analyzer (its USB side can stay), switch the analyzer off and on, and put the adapter back when it shows a trace again";
+pub const LOOK_AGAIN: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_millis(900) };
+pub const GONE: &str = "the adapter is gone. Plug it into this computer's USB again, and EasyATE carries on by itself. If that doesn't help, leave it unplugged for half a minute";
+pub const STARTS: &str = "the adapter is plugged in again and starts. That takes a few seconds";
+pub const STUCK: &str = "the analyzer takes no commands. Check that it's on and the cable is plugged in. If a list or a window is open on its screen, press LCL on the analyzer, then CENTER FREQ. If nothing helps, restart it: pull the adapter off the analyzer (its USB side can stay), switch the analyzer off and on, and put the adapter back when it shows a trace again";
 
 impl Prologix {
     /// Open the given port, or find the adapter by asking each likely port to identify itself.
@@ -193,9 +193,9 @@ impl Prologix {
             }
         }
         Err(if tried.is_empty() {
-            "No Prologix adapter found. Is it plugged in?".into()
+            "No GPIB adapter found. Is it plugged in?".into()
         } else {
-            format!("No Prologix adapter found. Tried:\n  {}", tried.join("\n  "))
+            format!("No GPIB adapter found. Tried:\n  {}", tried.join("\n  "))
         })
     }
 
