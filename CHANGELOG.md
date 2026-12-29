@@ -2,7 +2,7 @@
 
 ## 1.16.0
 
-- **The Agilent 82357A works, too,** on Linux: just as fast as the Prologix, and without any other GPIB software. It needs a file and a line in the terminal once, see the [guide](docs/GPIB.md#agilent-82357a-and-82357b). The 82357B and its copies are built in, but haven't been tried with an analyzer yet
+- **Two more adapters,** on Linux and without any other GPIB software: the **Agilent 82357A**, just as fast as the Prologix, and the **BEIMING S82357**, a copy of the 82357B, a bit slower. The first needs a file, and both a line in the terminal once, see the [guide](docs/GPIB.md#agilent-82357a-and-82357b). The 82357B itself is built in, but hasn't been tried yet
 
 ## 1.15.0
 

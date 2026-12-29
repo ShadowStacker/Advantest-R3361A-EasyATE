@@ -30,6 +30,10 @@ pub trait Bus: Send {
     fn read_all(&mut self, _through: bool, _seen: &mut dyn FnMut(&[u8])) -> Res<Vec<u8>> {
         Err("this isn't possible with this adapter".into())
     }
+    /// Whether `read_all` can read on behind end marks.
+    fn reads_through(&self) -> bool {
+        true
+    }
     fn spoll(&mut self) -> Res<Option<u8>>;
     fn local(&mut self) -> Res<()>;
     fn name(&self) -> String;

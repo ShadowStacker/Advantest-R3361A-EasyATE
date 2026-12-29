@@ -1076,6 +1076,9 @@ impl R3361 {
     /// What its screen shows, the way it would go to a printer (PCL), or as lines to a pen plotter (HP-GL). That takes 14 s or 3 s,
     /// and it doesn't sweep meanwhile. The commands aren't in the manual. `seen` gets everything that has come so far.
     pub fn print_screen(&mut self, lines: bool, seen: &mut dyn FnMut(&[u8])) -> Res<Vec<u8>> {
+        if !lines && !self.bus.reads_through() {
+            return Err("%s can't pass on an exact copy of the screen. Take the other kind: \"Drawing\"".replace("%s", &self.bus.name()));
+        }
         self.turbo_rests()?; // only its own program knows how to print
         let code = if lines { "PLT" } else { "PRT" };
         let sent = self.logged(code, |sa| {

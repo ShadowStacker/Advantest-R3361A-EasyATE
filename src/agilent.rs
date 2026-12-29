@@ -4,8 +4,15 @@
 //! Most of them forget their firmware when they're unplugged, and wait for it when they're plugged in. It's Agilent's, so it can't
 //! come with EasyATE. If the file is there, it's sent to the adapter. docs/GPIB.md tells where it goes.
 //!
-//! The BEIMING S82357 is a copy that keeps its firmware. It hangs after a message about two registers, after a control request, when
-//! its register 10 is read, and when it sends something while no device is on the cable. So it gets none of that.
+//! The BEIMING S82357 is a copy with a firmware of its own, which it keeps. It's strict:
+//! - It sets itself up. It has the address 21 on the bus, and that can't be changed.
+//! - "No secondary address" is 0xFF, not 0. Data has the flags 3 (the last byte with the end mark) or 2, commands 0x1C, and a serial
+//!   poll is reading with 0x0A. It confirms any other message, doesn't carry it out, and then does so forever.
+//! - A message is for one register. It really knows only the auxiliary command register and the bus lines.
+//! - An answer comes in packets of 511 bytes, which the computer takes for its end. So it has to be read in smaller parts.
+//! - It addresses the analyzer for the first part only, and goes on reading until an end mark came. If a program is ended before,
+//!   the next one's first question gets no answer, until the adapter begins anew.
+//! - While it sends, it hears nothing. Without a device on the cable, that's forever.
 use crate::prologix::{latin1, Bus, Res, GIVE_UP, GONE, LOOK_AGAIN, PATIENCE, STARTS, STUCK};
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -58,6 +65,14 @@ const MEMORY: u8 = 0xA0;
 const SILENCE: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_millis(1500) };
 /// So many bytes at a time. A trace with its settings fits.
 const PART: usize = 4096;
+/// For a copy.
+const SMALL_PART: usize = 500;
+/// What a copy wants instead of the flags above.
+const NONE: u8 = 0xFF;
+const COPY_COMMANDS: u8 = 0x1C;
+const COPY_DATA: u8 = 2;
+const COPY_POLL: u8 = 0x0A;
+const COPY_ABORT: u16 = 0xC1;
 const SOON: Duration = Duration::from_secs(1);
 
 /// The four ways to talk to it. Tests have others.
@@ -344,6 +359,8 @@ pub struct Agilent {
     addr: u8,
     /// The analyzer took nothing the last time.
     stuck: bool,
+    /// An answer came in full, so a copy isn't at an old one any more.
+    clean: bool,
     delay: Duration,
     looked: Option<Instant>,
     why: String,
@@ -394,7 +411,7 @@ impl Agilent {
     }
 
     fn on(usb: Box<dyn Usb>, found: Found, folders: Vec<PathBuf>) -> Res<Self> {
-        let mut a = Self { usb: Some(usb), found, folders, addr: 0, stuck: false, delay: Duration::MAX, looked: None, why: GONE.into(), back: false };
+        let mut a = Self { usb: Some(usb), found, folders, addr: 0, stuck: false, clean: false, delay: Duration::MAX, looked: None, why: GONE.into(), back: false };
         if a.setup().is_err() {
             // the last program was ended by force, and it's still at something
             if !a.found.copy {
@@ -453,6 +470,13 @@ impl Agilent {
 
     fn setup(&mut self) -> Res<()> {
         self.forget_told()?;
+        if self.found.copy {
+            self.get(BUS)?; // it wants to be asked something first
+            self.set(AUX, 0x8F)?; // clear the interface of everything on the bus
+            sleep(Duration::from_millis(1));
+            self.set(AUX, 0x0F)?;
+            return self.set(AUX, 0x90); // remote control on
+        }
         self.set(11, 0x20)?; // light
         self.set(12, 1)?; // everything as after power-on
         sleep(Duration::from_millis(5));
@@ -464,10 +488,8 @@ impl Agilent {
             self.set(register, value)?;
         }
         self.set(AUX, 0x11)?;
-        if !self.found.copy {
-            let h = self.get(HARDWARE)?;
-            self.set(HARDWARE, h | 7)?; // it's the controller
-        }
+        let h = self.get(HARDWARE)?;
+        self.set(HARDWARE, h | 7)?; // it's the controller
         self.set(AUX, 0x8F)?; // clear the interface of everything on the bus
         sleep(Duration::from_millis(1));
         self.set(AUX, 0x0F)?;
@@ -520,14 +542,15 @@ impl Agilent {
         }
     }
 
-    /// End what it's at. Returns what had come so far. A copy can't be asked to do so.
+    /// End what it's at. Returns what had come so far. A copy can only do that while it reads.
     fn abort(&mut self, reading: bool) -> Res<Vec<u8>> {
-        if self.found.copy {
+        if self.found.copy && !reading {
             self.restart()?;
             return Ok(vec![]);
         }
         let mut answer = [0; 2];
-        if self.io(|u| u.control(0xC0, 4, ABORT, reading.into(), &mut answer))?.is_none() {
+        let (value, index) = if self.found.copy { (COPY_ABORT, 0) } else { (ABORT, reading.into()) };
+        if self.io(|u| u.control(0xC0, 4, value, index, &mut answer))?.is_none() {
             self.restart()?;
             return Ok(vec![]);
         }
@@ -543,7 +566,12 @@ impl Agilent {
             return Err(STUCK.into());
         }
         let end = Instant::now() + if self.stuck { PATIENCE } else { GIVE_UP };
-        let mut m = vec![WRITE, addr, 0, flags];
+        let (second, flags) = match flags {
+            f if !self.found.copy => (0, f),
+            f if f & AS_COMMANDS != 0 => (NONE, COPY_COMMANDS),
+            f => (NONE, COPY_DATA | f & WITH_END),
+        };
+        let mut m = vec![WRITE, addr, second, flags];
         m.extend((b.len() as u32).to_le_bytes());
         m.extend(b);
         let mut taken = self.io(|u| u.send(&m, PATIENCE))?.is_some();
@@ -583,7 +611,24 @@ impl Agilent {
 
     /// What comes next, and whether that's the end of the answer. Nothing, if nothing comes.
     fn part(&mut self, most: usize, goes_on: bool) -> Res<(Vec<u8>, bool)> {
-        let mut m = vec![READ, if goes_on { 0 } else { self.addr }, 0, UP_TO_END | if goes_on { GO_ON_READING } else { 0 }];
+        if !self.found.copy {
+            let flags = UP_TO_END | if goes_on { GO_ON_READING } else { 0 };
+            return self.read(most, if goes_on { 0 } else { self.addr }, 0, flags);
+        }
+        let mut res = self.read(most, self.addr, NONE, UP_TO_END)?;
+        if res.0.is_empty() {
+            // it may still be at an answer that the last program didn't read to its end
+            self.restart()?;
+            if !self.clean {
+                res = self.read(most, self.addr, NONE, UP_TO_END)?;
+            }
+        }
+        self.clean |= !res.0.is_empty();
+        Ok(res)
+    }
+
+    fn read(&mut self, most: usize, addr: u8, second: u8, flags: u8) -> Res<(Vec<u8>, bool)> {
+        let mut m = vec![READ, addr, second, flags];
         m.extend((most as u32).to_le_bytes());
         m.push(b'\n');
         self.io(|u| u.send(&m, PATIENCE))?;
@@ -602,9 +647,10 @@ impl Agilent {
 
     /// Up to the analyzer's end mark. Empty or cut off if it didn't answer in time.
     fn receive(&mut self) -> Res<Vec<u8>> {
-        let (mut all, mut ended) = self.part(PART, false)?;
+        let most = if self.found.copy { SMALL_PART } else { PART };
+        let (mut all, mut ended) = self.part(most, false)?;
         while !ended {
-            let next = self.part(PART, true)?;
+            let next = self.part(most, true)?;
             ended = next.1;
             all.extend(next.0);
         }
@@ -646,7 +692,13 @@ impl Bus for Agilent {
 
     fn write(&mut self, s: &str) -> Res<()> {
         let b: Option<Vec<u8>> = s.chars().chain(['\n']).map(|c| u8::try_from(c as u32).ok()).collect();
-        self.give(&b.ok_or("there's a character that can't be sent over GPIB")?, self.addr, WITH_END | SLOW_START)
+        let b = b.ok_or("there's a character that can't be sent over GPIB")?;
+        // a copy takes only one packet at once
+        let mut parts = b.chunks(if self.found.copy { SMALL_PART - 100 } else { b.len() }).peekable();
+        while let Some(part) = parts.next() {
+            self.give(part, self.addr, SLOW_START | if parts.peek().is_none() { WITH_END } else { 0 })?;
+        }
+        Ok(())
     }
 
     fn query(&mut self, s: &str) -> Res<String> {
@@ -688,7 +740,15 @@ impl Bus for Agilent {
         }
     }
 
+    /// A copy addresses the analyzer again after an end mark. That fails if the analyzer goes on sending.
+    fn reads_through(&self) -> bool {
+        !self.found.copy
+    }
+
     fn spoll(&mut self) -> Res<Option<u8>> {
+        if self.found.copy {
+            return if self.hears()? { Ok(self.read(1, self.addr, NONE, COPY_POLL)?.0.first().copied()) } else { Err(STUCK.into()) };
+        }
         self.commands(&[0x3F, 0x20, 0x18, 0x40 | self.addr])?; // it listens, and the analyzer tells its status
         self.set(AUX, STANDBY)?;
         let b = self.part(1, true)?.0;
@@ -736,6 +796,9 @@ mod tests {
         ready: VecDeque<Vec<u8>>,
         told: VecDeque<Vec<u8>>,
         asked: Vec<u8>,
+        asked_last: Vec<u8>,
+        /// The program before didn't read its answer to the end.
+        old_answer: bool,
         answer: Vec<u8>,
         commands: Vec<Vec<u8>>,
         restarts: usize,
@@ -762,28 +825,39 @@ mod tests {
             match b[0] {
                 SET => {
                     assert_eq!((b[1], b.len()), (1, 4));
+                    assert!(!w.copy || b[2] == AUX);
                     w.ready.push_back(vec![!SET, 0]);
                 }
                 GET => {
                     assert_eq!((b[1], b.len()), (1, 3));
-                    assert!(!w.copy || b[2] < 10);
+                    if w.copy && ![BUS, 14].contains(&b[2]) {
+                        return Ok(()); // no answer, and goes on
+                    }
                     let lines = if w.nobody { 0x81 } else { 0xA1 };
                     w.ready.push_back(vec![!GET, 0, lines]);
                 }
                 WRITE => {
                     let (flags, data) = (b[3], &b[8..]);
                     assert_eq!(b[4..8], (data.len() as u32).to_le_bytes());
-                    assert!(!w.copy || !w.nobody);
-                    if flags & AS_COMMANDS != 0 {
+                    let commands = if w.copy { flags == COPY_COMMANDS } else { flags & AS_COMMANDS != 0 };
+                    if w.copy {
+                        assert!(!w.nobody && b[2] == NONE && b.len() <= 512);
+                        assert!([COPY_COMMANDS, COPY_DATA, COPY_DATA | WITH_END].contains(&flags));
+                    }
+                    if commands {
                         w.commands.push(data.to_vec());
                     } else if w.deaf {
                         w.hung = w.copy;
                         return Ok(());
                     } else {
-                        assert_eq!((b[1], flags & WITH_END), (8, WITH_END));
-                        w.asked = data.to_vec();
-                        w.answer = data[..data.len() - 1].repeat(w.times);
-                        w.answer.push(b'\n');
+                        assert_eq!(b[1], 8);
+                        w.asked.extend(data);
+                        if flags & WITH_END != 0 {
+                            let asked = std::mem::take(&mut w.asked);
+                            w.answer = asked[..asked.len() - 1].repeat(w.times);
+                            w.answer.push(b'\n');
+                            w.asked_last = asked;
+                        }
                     }
                     let mut t = vec![WRITTEN, 0x20];
                     t.extend(&b[4..8]);
@@ -793,14 +867,19 @@ mod tests {
                 }
                 READ => {
                     let most = u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize;
-                    if b[3] & GO_ON_READING == 0 {
+                    if w.copy {
+                        assert_eq!((b[1], b[2], b[3]), (8, NONE, UP_TO_END));
+                        assert!(most < 511);
+                        if w.old_answer {
+                            return Ok(());
+                        }
+                    } else if b[3] & GO_ON_READING == 0 {
                         assert_eq!(b[1], 8);
                     }
                     if w.answer.is_empty() {
                         w.answer = w.more.pop_front().unwrap_or_default();
                     }
                     if w.answer.is_empty() {
-                        w.hung = w.copy;
                         return Ok(());
                     }
                     let n = most.min(w.answer.len());
@@ -830,7 +909,7 @@ mod tests {
                 (0x40, MEMORY) if value >= 0x7F92 => {
                     if b == [0] {
                         w.restarts += 1;
-                        w.hung = false;
+                        (w.hung, w.old_answer) = (false, false);
                         w.ready.clear();
                     }
                 }
@@ -842,8 +921,8 @@ mod tests {
                 }
                 (0xC0, MEMORY) => b.copy_from_slice(&w.memory[usize::from(value)..usize::from(value) + b.len()]),
                 (0xC0, 4) => {
-                    assert!(!w.copy && value == ABORT);
-                    if index == 1 {
+                    assert_eq!(value, if w.copy { COPY_ABORT } else { ABORT });
+                    if index == 1 || w.copy {
                         let rest = if w.told_rest { &b"\x10"[..] } else { b"rest\x10" };
                         w.ready.push_back(rest.to_vec());
                         w.told_rest = true;
@@ -868,7 +947,7 @@ mod tests {
         for copy in [false, true] {
             let (mut a, w) = agilent(World { copy, ..World::default() });
             assert!(a.hears().unwrap());
-            assert_eq!((a.query("CF?").unwrap(), lock(&w).asked.clone()), ("CF?".into(), b"CF?\n".to_vec()));
+            assert_eq!((a.query("CF?").unwrap(), lock(&w).asked_last.clone()), ("CF?".into(), b"CF?\n".to_vec()));
             assert_eq!(a.query_and_release("µ").unwrap(), "µ");
             assert_eq!(lock(&w).commands.last().unwrap(), &[0x3F, 0x28, 1]);
             assert!(a.write("Ω").is_err());
@@ -887,6 +966,7 @@ mod tests {
     fn what_goes_on_behind_the_end_mark() {
         for copy in [false, true] {
             let (mut a, w) = agilent(World { copy, times: 200, ..World::default() });
+            assert_ne!(a.reads_through(), copy);
             let more: Vec<Vec<u8>> = vec![vec![1; 700], vec![2; 3], vec![3; 256]];
             lock(&w).more = more.clone().into();
             let mut seen = vec![];
@@ -906,7 +986,7 @@ mod tests {
         for copy in [false, true] {
             let (mut a, w) = agilent(World { copy, ..World::default() });
             let b = a.read_answer(&|_| true, true).unwrap();
-            assert_eq!(b, if copy { &b""[..] } else { b"rest" });
+            assert_eq!(b, b"rest");
             assert_eq!(a.query("CF?").unwrap(), "CF?");
             lock(&w).deaf = true;
             assert_eq!(a.query("CF?").unwrap_err(), STUCK);
@@ -921,12 +1001,13 @@ mod tests {
 
     #[test]
     fn nothing_on_the_cable_and_unplugged() {
-        let (mut a, w) = agilent(World { copy: true, nobody: true, ..World::default() });
+        let (mut a, w) = agilent(World { copy: true, nobody: true, told_rest: true, ..World::default() });
         assert!(!a.hears().unwrap());
         assert_eq!(a.receive().unwrap_err(), STUCK);
         let before = lock(&w).restarts;
         assert_eq!(a.query("CF?").unwrap_err(), STUCK); // the simulated copy would stop the test if it were sent anything
         assert_eq!(lock(&w).restarts, before);
+        assert_eq!(a.spoll().unwrap_err(), STUCK);
         lock(&w).nobody = false;
         assert!(a.query("CF?").is_ok());
         lock(&w).unplugged = true;
@@ -943,6 +1024,16 @@ mod tests {
             assert_eq!(a.query("CF?").unwrap(), "CF?");
             assert_eq!(lock(&w).restarts, 0);
         }
+    }
+
+    #[test]
+    fn a_copy_that_is_still_at_an_old_answer() {
+        let (mut a, w) = agilent(World { copy: true, old_answer: true, told_rest: true, ..World::default() });
+        assert_eq!(a.query("CF?").unwrap(), "CF?");
+        assert_eq!(lock(&w).restarts, 1);
+        let long = "x".repeat(1100); // in several messages, and one answer
+        assert_eq!(a.query(&long).unwrap(), long);
+        assert_eq!(lock(&w).asked_last.len(), 1101);
     }
 
     #[test]
