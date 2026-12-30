@@ -1,0 +1,46 @@
+// Huge numbers for peaking a filter or an antenna from across the bench
+table byte segs = 0x77, 0x24, 0x5D, 0x6D, 0x2E, 0x6B, 0x7B, 0x25, 0x7F, 0x6F, 0, 8;
+byte shownseg[8]; int tlow, tnear; long tmean, tbest, tlast;
+func seg(x1, y1, x2, y2, on) { if (on) { colour(8); } else { colour(0); } rect(x1, y1, x2, y2); }
+func digit(place, d) {
+    // seven bars: 1 top, 2 upper left, 4 upper right, 8 middle, 16 lower left, 32 lower right, 64 bottom. Only those that change
+    int x, s, c; x = 180 + place * 132 + (place > 2) * 34; s = segs[d]; c = shownseg[place] ^ s; if (c == 0) { return; } shownseg[place] = s;
+    if (c & 1) { seg(x + 14, 70, x + 96, 82, s & 1); } if (c & 2) { seg(x, 78, x + 18, 156, s & 2); } if (c & 4) { seg(x + 92, 78, x + 110, 156, s & 4); }
+    if (c & 8) { seg(x + 14, 153, x + 96, 165, s & 8); } if (c & 16) { seg(x, 162, x + 18, 240, s & 16); } if (c & 32) { seg(x + 92, 162, x + 110, 240, s & 32); }
+    if (c & 64) { seg(x + 14, 236, x + 96, 248, s & 64); }
+}
+func big(v) {
+    // tenths, -999.9 to 999.9 as minus, 2 or 3 digits, point, 1 digit
+    long a; a = v; if (a < 0) { a = -a; }
+    digit(3, a % 10); digit(2, a / 10 % 10); if (a >= 100) { digit(1, a / 100 % 10); } else { digit(1, 10); }
+    if (v < 0) { digit(0, 11); } else { if (a >= 1000) { digit(0, a / 1000); } else { digit(0, 10); } }
+}
+func tuner() {
+    int i, n, x, was, wasbest, k; long v, sum; long l;
+    title("Tuning helper", "Signal level in dBm. Best so far: the mark"); tlow = 0; tnear = 0;
+    while (!dead) {
+        for (i = 0; i < 8; i++) { shownseg[i] = 0; }
+        colour(0); rect(L, 40, 862, 440); colour(8); rect(564, 238, 580, 248); colour(2); box(L, 330, R, 390);
+        for (i = 0; i <= 8; i++) { x = L + 5 + i * 86; line(x, 391, x, 398); number(x - 40, 402, dbm10(i * 400) / 10, 4, 0); }
+        ink = 1; text(170, 272, "Best"); text(470, 272, "To the best"); ink = 2;
+        label(0, "New", "  best"); if (tlow) { label(1, "Look for", " highest"); } else { label(1, "Look for", "  lowest"); } if (tnear) { label(2, "All the", "    view"); } else { label(2, "Center", "  only"); }
+        sum = 0; n = 0; was = L + 4; wasbest = 0; k = 0; tmean = -30000; tbest = 0;
+        while (!dead && k != K1 && k != K2 && k != K3) {
+            k = key();
+            if (swept()) {
+                if (tnear) { v = peak(330, 370); } else { v = peak(0, 700); }
+                if (tlow) { if (tnear) { v = lowest(330, 370); } else { v = lowest(0, 700); } }
+                if (tmean < -20000) { tmean = v * 4; tbest = v; n = 1; }
+                l = v * 4 - tmean; if (l > 480 || l < -480) { tmean = v * 4; } else { tmean = tmean + l / 3; }     // calm, but at once when it jumps
+                v = tmean / 4; if ((tlow && v < tbest) || (!tlow && v > tbest)) { tbest = v; n = 1; }
+                l = dbm10(v); if (l != tlast || n) { big(l); tlast = l; }
+                if (n) { number(250, 272, dbm10(tbest), 7, 1); } n = 0; number(660, 272, dbm10(v) - dbm10(tbest), 7, 1);
+                x = L + 5 + lmul(v, 43) / 200; if (x > R - 3) { x = R - 3; }
+                if (x > was) { colour(8); rect(was, 332, x, 388); } if (x < was) { colour(0); rect(x + 1, 332, was, 388); } was = x;
+                x = L + 5 + lmul(tbest, 43) / 200; if (x > R - 3) { x = R - 3; }
+                if (x != wasbest) { if (wasbest) { colour(0); rect(wasbest, 318, wasbest + 1, 328); } colour(8); rect(x, 318, x + 1, 328); wasbest = x; }
+            }
+        }
+        if (k == K2) { tlow = !tlow; } if (k == K3) { tnear = !tnear; }
+    }
+}

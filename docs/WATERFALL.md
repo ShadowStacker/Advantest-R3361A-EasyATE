@@ -16,7 +16,7 @@ The plot shows one sweep. The **waterfall** (press **W**) shows all of them, one
 | a slanted line | a frequency that drifts, for example while a transmitter warms up |
 | a black line across | nothing was measured: a setting was changed, or the picture was paused |
 
-**What it can't show:** the analyzer passes every frequency three or four times a second, and only for a moment. What's on the air for less than a third of a second can slip through. With [Turbo](TURBO.md), it's two to three times as often. Slow sweeps miss even more, so keep the sweep time short when you look for short signals. A narrow span or a wide RBW helps with that.
+**What it can't show:** the analyzer passes every frequency three or four times a second, and only for a moment. What's on the air for less than a third of a second can slip through. With [Turbo](TURBO.md), it's three to four times as often. Slow sweeps miss even more, so keep the sweep time short when you look for short signals. A narrow span or a wide RBW helps with that.
 
 ## Looking back
 

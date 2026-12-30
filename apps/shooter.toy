@@ -1,0 +1,50 @@
+// Interference: a small shooter in a maze. The stronger the live signals, the tougher the monsters
+const MONS = 6;
+int mox[6], moy[6], moh[6], mos[6], mod[6], mostep[6], bite, health, shots, shlevel, left_; long shpoints;
+func shud() { colour(0); rect(0, 430, 863, 479); ink = 2; text(8, 446, "Health"); number(112, 446, health, 3, 0); text(200, 446, "Shots"); number(284, 446, shots, 3, 0); text(376, 446, "Points"); number(476, 446, shpoints, 5, 0); text(600, 446, "Left"); number(668, 446, left_, 2, 0); text(724, 446, "Level"); number(808, 446, shlevel, 2, 0); }
+func placemons() {
+    int i; long f; f = mean(); left_ = 0;
+    for (i = 0; i < MONS; i++) {
+        moh[i] = 0; if (i < 2 + shlevel) { mox[i] = (1 + rnd(7) * 2) * 256 + 128; moy[i] = (1 + rnd(7) * 2) * 256 + 128; if (mox[i] + moy[i] < 1800) { mox[i] = 13 * 256 + 128; } moh[i] = 1 + (peak(i * 116, i * 116 + 115) - f) / 800; if (moh[i] > 3) { moh[i] = 3; } mos[i] = 4 + rnd(4) + shlevel * 2; mod[i] = rnd(4); mostep[i] = 0; left_ += 1; }
+    }
+}
+func think(i) {
+    // from the middle of one cell to the next, mostly in our direction, and back only where there's no other way
+    int dx, dy, s, d, k, n, best, v, bestv; dx = mz[0] - mox[i]; dy = mz[1] - moy[i]; s = mos[i];
+    if (dx < 200 && dx > -200 && dy < 200 && dy > -200) { bite += 1; if (bite >= 5) { bite = 0; health -= 4; if (health < 0) { health = 0; } number(112, 446, health, 3, 0); } if (dx < 110 && dx > -110 && dy < 110 && dy > -110) { return; } }
+    mostep[i] = mostep[i] - s; d = mod[i]; mox[i] = mox[i] + stepx4[d] * s; moy[i] = moy[i] + stepy4[d] * s; if (mostep[i] > 0) { return; }
+    mox[i] = (mox[i] & -256) + 128; moy[i] = (moy[i] & -256) + 128; best = (d + 2) & 3; bestv = -30000;
+    for (k = 0; k < 4; k++) {
+        if (k == ((d + 2) & 3) || at_((mox[i] >> 8) + stepx4[k], (moy[i] >> 8) + stepy4[k]) != 0) { continue; }
+        v = stepx4[k] * (dx / 8) + stepy4[k] * (dy / 8) + rnd(200); if (v > bestv) { bestv = v; best = k; }
+    }
+    mod[i] = best; mostep[i] = 256; if (at_((mox[i] >> 8) + stepx4[best], (moy[i] >> 8) + stepy4[best])) { mostep[i] = 1; mox[i] = mox[i] - stepx4[best] * s; moy[i] = moy[i] - stepy4[best] * s; mod[i] = (best + 1) & 3; }
+}
+func shooter() {
+    int i, j, k, fire, best, bestd, order, last, n;
+    while (!dead) {
+        shlevel = 1; health = 100; shots = 40; shpoints = 0;
+        while (!dead && health > 0) {
+            cls(); label(0, "Fire", " "); label(1, "Fire", " "); label(2, "Left", " turn"); label(3, "Right", " turn"); while (!dead && !swept()) { }
+            newmaze(24); entermaze(); placemons(); shud(); nokeys();
+            while (!dead && health > 0 && left_ > 0) {
+                fire = 0; k = key(); while (k != NONE && !dead) { walkkey(k); if (k == K1 || k == K2) { fire = 1; } if (k == K3) { mz[3] = mz[3] - 32; } if (k == K4) { mz[3] = mz[3] + 32; } k = key(); }
+                view(); best = -1; last = 32000;
+                for (j = 0; j < MONS; j++) {
+                    // the farthest first
+                    order = -1; bestd = -1; for (i = 0; i < MONS; i++) { if (moh[i] > 0) { if (whereis(mox[i], moy[i])) { if (fdeep < last && fdeep > bestd) { bestd = fdeep; order = i; } } } }
+                    if (order < 0) { break; } last = bestd; whereis(mox[order], moy[order]); n = figure(moh[order] > 1 ? 2 : 1); if (n && fcol - fhigh / 5 - 2 < 108 && fcol + fhigh / 5 + 2 > 108) { best = order; }
+                }
+                colour(8); rect(422, 221, 428, 223); rect(436, 221, 442, 223);
+                if (fire && shots > 0) {
+                    shots -= 1; number(284, 446, shots, 3, 0); colour(8); rect(428, 380, 435, 421); rect(424, 400, 439, 421); mz[152 + 107 * 2] = 200; for (i = 106; i < 110; i++) { mz[152 + i * 2] = 200; mz[153 + i * 2] = 99; }
+                    if (best >= 0) { moh[best] = moh[best] - 1; shpoints = shpoints + 10; if (moh[best] <= 0) { left_ -= 1; shpoints = shpoints + 40; shots += 3; } shud(); }
+                }
+                for (i = 0; i < MONS; i++) { if (moh[i] > 0) { think(i); } }
+                frame();
+            }
+            if (!dead && left_ == 0) { shpoints = shpoints + 100 + health; if (shlevel < 4) { shlevel += 1; } shots += 15; health += 25; if (health > 100) { health = 100; } wide = 1; ink = 8; text(330, 150, "The band is clean!"); wide = 0; ink = 2; pause(90); }
+        }
+        if (!dead) { if (!over("Overloaded", shpoints)) { return; } }
+    }
+}

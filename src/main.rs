@@ -1,6 +1,7 @@
 mod activity;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod agilent;
+mod apps;
 mod backup;
 mod calwizard;
 mod channels;
@@ -41,7 +42,7 @@ use std::sync::Mutex;
 const HELP: &str = "\
 Advantest R3361A EasyATE
 Control and guided calibration for Advantest R3261/R3361 spectrum analyzers
-over a Prologix GPIB-USB adapter, or on Linux an Agilent 82357A or 82357B.
+over a Prologix, Agilent 82357A or 82357B GPIB-USB adapter.
 
 Usage: easyate [options] [command]
 
@@ -139,14 +140,14 @@ fn connect(o: &Opts) -> Res<R3361> {
     R3361::new(adapter(o)?, o.addr)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn adapter(o: &Opts) -> Res<Box<dyn Bus>> {
     Ok(Box::new(Prologix::open(o.port.as_deref())?))
 }
 
 /// If there are several, take the one that has the analyzer. An Agilent can tell. A Prologix is a serial port, and to find it, others
 /// that look like it have to be asked, too. So that comes second.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn adapter(o: &Opts) -> Res<Box<dyn Bus>> {
     let port = o.port.as_deref();
     let place = port.filter(|p| agilent::is_place(p));

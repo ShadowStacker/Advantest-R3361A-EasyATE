@@ -1,0 +1,118 @@
+// How often each level occurs: rare things stay visible. 350 columns of 2 points, 80 levels of 5 lines
+byte cells[28160]; int hx, hold, hfade;
+asm heatup(up) {
+; one more for the cell of each column. Draws it anew when its shade changes: 1, 4, 14 times
+        LEA $13E944,A1
+        LEA [cells],A2
+        MOVE.W #160,D4
+        MOVE.W #349,D7
+he1:    MOVE.W (A1)+,D5
+        CMP.W (A1)+,D5
+        BGE.S he2
+        MOVE.W -2(A1),D5
+he2:    SUBI.W #448,D5
+        BPL.S he3
+        MOVEQ #0,D5
+he3:    CMPI.W #3199,D5
+        BLE.S he4
+        MOVE.W #3199,D5
+he4:    EXT.L D5
+        DIVU #40,D5                 ; 0 to 79 from below
+        MOVEQ #0,D3
+        MOVE.B 0(A2,D5.W),D3
+        CMPI.B #60,D3
+        BCC.S he8
+        ADDQ.B #1,D3
+        MOVE.B D3,0(A2,D5.W)
+        MOVEQ #1,D6
+        CMPI.B #1,D3
+        BEQ.S he6
+        MOVEQ #2,D6
+        CMPI.B #4,D3
+        BEQ.S he6
+        MOVEQ #8,D6
+        CMPI.B #14,D3
+        BNE.S he8
+he6:    BSR hecell
+he8:    LEA 80(A2),A2
+        ADDQ.W #2,D4
+        DBRA D7,he1
+        RTS
+hecell: MOVE.W D6,D0                ; D4: x, D5: level, D6: colour
+        EXT.L D0
+        MOVE.L D0,v_colour_c(A4)
+        BSR f_colour
+        MOVE.W D5,D0
+        MULU #5,D0
+        NEG.W D0
+        ADDI.W #445,D0
+        MOVE.W D0,D2
+        MOVE.W #$550,D0
+        BSR f_gw
+        MOVE.W D4,D0
+        BSR f_gw
+        MOVE.W D2,D0
+        BSR f_gw
+        MOVE.W D4,D0
+        ADDQ.W #1,D0
+        BSR f_gw
+        MOVE.W D2,D0
+        ADDQ.W #4,D0
+        BRA f_gw
+}
+asm heatdown(col) {
+; one column fades: a quarter less
+        MOVE.W {col},D4
+        MOVE.W D4,D0
+        MULU #80,D0
+        LEA [cells],A2
+        ADDA.L D0,A2
+        ADD.W D4,D4
+        ADDI.W #160,D4
+        MOVEQ #0,D5
+hd1:    MOVEQ #0,D3
+        MOVE.B 0(A2,D5.W),D3
+        BEQ.S hd8
+        MOVE.W D3,D1
+        ADDQ.W #3,D1
+        LSR.W #2,D1
+        MOVE.W D3,D2
+        SUB.W D1,D2
+        MOVE.B D2,0(A2,D5.W)
+        BSR hdshade
+        MOVE.W D6,D7
+        MOVE.W D2,D3
+        BSR hdshade
+        CMP.W D6,D7
+        BEQ.S hd8
+        BSR hecell
+hd8:    ADDQ.W #1,D5
+        CMPI.W #80,D5
+        BNE.S hd1
+        RTS
+hdshade: MOVEQ #0,D6
+        TST.W D3
+        BEQ.S hd9
+        MOVEQ #1,D6
+        CMPI.W #4,D3
+        BCS.S hd9
+        MOVEQ #2,D6
+        CMPI.W #14,D3
+        BCS.S hd9
+        MOVEQ #8,D6
+hd9:    RTS
+}
+func heat() {
+    int i, k, t; long n;
+    hold = 0; hfade = 4; t = 0;
+    while (!dead) {
+        title("Heat view", "Dim: rare    Bright: most of the time"); colour(1); box(159, 45, 862, 451); for (i = 0; i < 28000; i++) { cells[i] = 0; }
+        ink = 1; for (i = 0; i <= 8; i += 2) { number(80, 440 - i * 50, dbm10(i * 400) / 10, 4, 0); } ink = 2;
+        number(560, 8, khz(0), 8, 3); text(692, 8, "to"); number(724, 8, khz(700), 8, 3);
+        label(0, "Clear", " "); if (hold) { label(1, "Fade", "  again"); } else { label(1, "Never", "  fade"); } k = 0; n = 0; hx = 0;
+        while (!dead && k != K1) {
+            k = key(); if (k == K2) { hold = !hold; if (hold) { label(1, "Fade", "  again"); } else { label(1, "Never", "  fade"); } }
+            if (swept()) { heatup(0); n = n + 1; if (!hold) { for (i = 0; i < 4; i++) { heatdown(hx); hx += 1; if (hx == 350) { hx = 0; } } } }
+        }
+    }
+}

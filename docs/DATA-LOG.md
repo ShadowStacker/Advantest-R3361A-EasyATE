@@ -19,7 +19,7 @@ What drifts, and what happens while you're away? The **data log** notes how stro
 ## Starting one
 
 1. Go where your signals are. They all have to be in the picture, and none of them should run off the top of the screen.
-2. Switch [Turbo](TURBO.md) on. It brings two to three times as many sweeps. And only with Turbo does anyone know if a sweep got lost.
+2. Switch [Turbo](TURBO.md) on. It brings three to four times as many sweeps. And only with Turbo does anyone know if a sweep got lost.
 3. Open the tab **Data log** at the top of the page, and click the signals in the plot. **Add all that stand out** takes them all at once.
 4. Click **Start the log**, and let it run. **You can close the page,** but not the program, and the computer mustn't go to sleep.
 5. Click **Stop the log**. It stays in the list **Your logs**, together with a report as a PDF.
@@ -89,15 +89,15 @@ When a log ends, its report is saved as a PDF next to it, in the folder `logs`. 
 
 | Span | Sweeps a second | [With Turbo](TURBO.md) | Then the next one comes after | One point | Its own frequency shakes by up to |
 |---|---|---|---|---|---|
-| 1 MHz | 3.5 | 8.6 | 116 ms | 1.4 kHz | 20 Hz |
-| 5 MHz | 3.1 | 6.5 | 154 ms | 7 kHz | 2 kHz |
-| 20 MHz | 3.9 | 10.8 | 93 ms | 29 kHz | 50 kHz |
-| 100 MHz | 3.9 | 9.7 | 103 ms | 143 kHz | 50 kHz |
-| 1 GHz | 4.0 | 11.7 | 85 ms | 1.4 MHz | 50 kHz |
-| 2.6 GHz | 4.1 | 11.7 | 85 ms | 3.7 MHz | 50 kHz |
-| 2.6 GHz, sweeps of 30 ms | 4.4 | 15.5 | 65 ms | 3.7 MHz | 50 kHz |
+| 1 MHz | 3.5 | 9.1 | 110 ms | 1.4 kHz | 20 Hz |
+| 5 MHz | 3.1 | 12.0 | 83 ms | 7 kHz | 2 kHz |
+| 20 MHz | 3.9 | 13.8 | 72 ms | 29 kHz | 50 kHz |
+| 100 MHz | 3.9 | 13.5 | 74 ms | 143 kHz | 50 kHz |
+| 1 GHz | 4.0 | 14.2 | 70 ms | 1.4 MHz | 50 kHz |
+| 2.6 GHz | 4.1 | 14.2 | 70 ms | 3.7 MHz | 50 kHz |
+| 2.6 GHz, sweeps of 30 ms | 4.4 | 20.5 | 49 ms | 3.7 MHz | 50 kHz |
 
-*The sweeps were measured on an R3361A, with sweeps of 50 ms where nothing else is said. The last column is from its data sheet.*
+*The sweeps were measured on an R3361A, with sweeps of 50 ms where nothing else is said. With Turbo, every eighth one comes up to 0.1 s later than the others in spans above 2 MHz. The last column is from its data sheet.*
 
 ## Good to know
 

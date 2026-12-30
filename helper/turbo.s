@@ -35,6 +35,11 @@ manual  = $180125
 trigger = $180126       ; 0 = free run
 sweept  = $1800F6       ; sweep time in µs
 measure = $182542
+key     = $1000C8       ; a key waits. The firmware then leaves out the tuning before the next sweep, and so does `service`
+code    = $1000CE       ; which one, FF = none
+spanmode = $1800BA      ; 0 = linear, 1 = full, 2 = log, 3 = zero
+span    = $1800B2
+pause   = $184006       ; how long the sweep hardware waits after a sweep, unit 1.06 ms. The firmware: 30 in free run
 slot    = $1388F6       ; where the main loop's call leaves its return address
 points  = 701
 extra   = 35            ; words of settings that go with each picture
@@ -47,12 +52,13 @@ on:     DC.W 0                  ; +A   1 = this loop runs
 passes: DC.W 0                  ; +C   how often the picture was drawn
 sweeps: DC.W 0                  ; +E
         DC.L $45415445          ; +10  "EATE", to recognize it by. Later versions keep everything up to here where it is
-        DC.W 2                  ; +14  version
+        DC.W 3                  ; +14  version
 able:   DC.W 0                  ; +16  1 = the PC can have pictures
 fresh:  DC.W 0                  ; a picture that the PC hasn't got yet
 waiting: DC.W 0                 ; the PC waits for one
 hungry: DC.W 0                  ; pictures sent since the loop last came around: after 4 the PC misses one, so that the screen and the keys live
 begun:  DC.W 0                  ; the main loop has sent the first byte of a picture
+short:  DC.W 0                  ; the pause is ours
 
 ; ---------- into the main loop: only while it draws, so that the graphics chip isn't left in the middle of a command
 install: MOVEM.L D0/A0,-(A7)
@@ -74,6 +80,7 @@ i1:     MOVE.L #turbo,slot
         CLR.W fresh
         CLR.W hungry
         CLR.W begun
+        CLR.W short
         MOVE.W #1,able          ; (the first pass finds out)
         MOVE.W #1,on
         MOVEQ #$31,D7
@@ -130,13 +137,15 @@ u4:     CMPI.W #2,holdA         ; the end of a sweep as the firmware does it, an
 u5:     CMPI.W #2,holdB
         BNE.S u6
         JSR $46516
-u6:     JSR $4BC0E
+u6:     BSR honest
+        JSR $4BC0E
         JSR $48B34
         JSR $5414
         CLR.W fresh
         ADDQ.W #1,sweeps
         BRA turbo
-leave:  CLR.W on                ; from here on the sender says "X" by itself
+leave:  BSR honest
+        CLR.W on                ; from here on the sender says "X" by itself
         TST.W waiting
         BEQ.S l1
         BSR reply
@@ -165,21 +174,40 @@ r2:     MOVEA.L D1,A1
         MOVEA.L (A7)+,A2
         BRA.S run
 r3:     RTS
-steps1: DC.L $1000C8,$8000F4E2  ; a key. (The 8: this may take long, so the PC must not wait for a picture meanwhile)
+steps1: DC.L key,keys           ; a key
         DC.L $100232,$10196
         DC.L 0
 steps2: DC.L always,$BFC4       ; markers
         DC.L $10022A,$BE68
-        DC.L $1000C8,$8000F4E2
+        DC.L key,keys
         DC.L always,orders      ; GPIB commands
         DC.L $100232,$10196
-        DC.L $1089C2,$80070C90  ; controller, printer
+        DC.L $1089C2,$80070C90  ; controller, printer (the 8: this may take long, so the PC must not wait for a picture meanwhile)
         DC.L $1089BE,$80070C54
         DC.L $1089C8,$80070CD6
         DC.L $100234,$8003789A
         DC.L $1089C0,$800703D2
         DC.L 0
 always: DC.W 1
+keys:   CMPI.B #$FF,code        ; is there really one?
+        BEQ.S k1
+        BSR.S away
+        JMP $F4E2
+k1:     RTS
+
+; Whenever the firmware's own routines may look: is there really a key? And its own pause, but only in free run: that's the only one we change
+honest: CLR.W key
+        CMPI.B #$FF,code
+        BEQ.S h1
+        MOVE.W #1,key
+h1:     TST.W short
+        BEQ.S h2
+        CLR.W short
+        TST.B trigger
+        BNE.S h2
+        MOVE.W #30,pause
+h2:     RTS
+
 
 orders: MOVE.B $104E20,D0       ; is there a command at all?
         OR.B $1024B0,D0
@@ -197,6 +225,7 @@ o2:     JMP $54306
 ; A key or a command may keep the main loop busy for minutes (a calibration). While the PC waits for a picture, it can't ask anything else.
 ; So: no pictures from here to the next pass, and whoever waits is told so.
 away:   CLR.W able
+        BSR.S honest
         TST.W waiting
         BEQ.S a1
         BSR reply
@@ -210,7 +239,8 @@ choose: BSR settings
         BNE.S c1
         MOVE.W #1,able
         RTS
-c1:     CLR.W able
+c1:     BSR honest
+        CLR.W able
         CLR.W fresh
         RTS
 
@@ -266,6 +296,61 @@ places: DC.W 8
 ; ---------- the sweep has ended: correct it (5.3 ms, that's also the pause which the oscillator needs), start the next
 service: MOVEM.L D0-D7/A0-A6,-(A7)
         CLR.W fresh
+        TST.B marker            ; markers or measurements? Then the firmware's own routine, with its tuning
+        BNE.S v3
+        TST.W measure
+        BNE.S v3
+        CMPI.W #$5555,$1A3FEC
+        BEQ.S v3
+        BSR honest
+        JSR $4BC0E              ; now and then: the firmware's own fine tuning
+        BSR pace
+        MOVE.W #1,short
+        MOVE.W D1,pause
+        TST.W D0                ; (0: leave it, a real one may have come meanwhile)
+        BEQ.S v7
+        MOVE.W D0,key
+v7:     PEA v6(PC)              ; only its last part: status byte, start of the sweep
+        LINK A6,#-4
+        JMP $55B8
+v6:     BSR correct           ; while it waits before the sweep
+        BRA v4
+v3:     BSR correct
+        BSR honest
+        JSR $4BC0E
+        JSR $5414
+        BRA v4
+; Above 2 MHz, the firmware tunes the oscillators in the interrupt at the end of every sweep, which takes up to 0.1 s. But not if a key waits.
+; They hold much longer than that (measured with the 30 MHz signal), so let it do that at every eighth sweep only. Up to 2 MHz, it locks them
+; to the reference, and without that, some views are off by 0.3 MHz: leave that alone. From 2 to 10 MHz, a shorter pause shifts the signals.
+; D0 = what goes into `key`, D1 = into `pause`
+pace:   MOVEQ #0,D0
+        MOVEQ #30,D1
+        MOVE.B spanmode,D2
+        CMPI.B #2,D2            ; log span
+        BEQ.S pc
+        CMPI.B #3,D2            ; zero span
+        BEQ.S pb
+        MOVE.L span,D2          ; in MHz, and in 0.1 Hz what's left
+        BEQ.S pd
+        CMPI.L #2,D2
+        BHI.S pa
+        BCS.S pc
+        TST.L span+4
+        BEQ.S pc
+pa:     MOVE.W sweeps,D0
+        ANDI.W #7,D0
+        CMPI.L #10,D2
+        BHI.S pb
+        BCS.S pc
+        TST.L span+4
+        BEQ.S pc
+pb:     MOVEQ #15,D1
+pc:     RTS
+pd:     TST.L span+4            ; zero, or less than 1 MHz
+        BEQ.S pb
+        RTS
+correct:
         MOVE.W offset,D1
         LEA raw,A0
         LEA curve,A1
@@ -286,17 +371,7 @@ v1:     MOVE.W (A0)+,D5
         ADD.W D1,D5
         MOVE.W D5,(A5)+
         DBRA D3,v1
-        JSR $4BC0E              ; now and then: the firmware's own fine tuning
-        TST.B marker            ; markers or measurements? Then the firmware's own routine, with its pause
-        BNE.S v3
-        TST.W measure
-        BNE.S v3
-        CMPI.W #$5555,$1A3FEC
-        BEQ.S v3
-        PEA v4(PC)              ; only its last part: status byte, start of the sweep
-        LINK A6,#-4
-        JMP $55B8
-v3:     JSR $5414
+        RTS
 v4:     ADDQ.W #1,sweeps
         BSR settings
         MOVE.W #1,fresh         ; a new picture is there

@@ -1,4 +1,4 @@
-//! The USB adapters Agilent (Keysight) 82357A and 82357B, and copies of them, on Linux. They don't look like a serial port: they
+//! The USB adapters Agilent (Keysight) 82357A and 82357B, and copies of them. They don't look like a serial port: they
 //! have messages of their own. No other GPIB software is needed.
 //!
 //! Most of them forget their firmware when they're unplugged, and wait for it when they're plugged in. It's Agilent's, so it can't
@@ -16,13 +16,16 @@
 //!
 //! It's also slow, and can't read on behind an end mark. That can be helped, see agilent/beiming.rs.
 mod beiming;
+#[cfg_attr(target_os = "linux", path = "agilent/linux.rs")]
+#[cfg_attr(windows, path = "agilent/windows.rs")]
+mod system;
 
 use crate::prologix::{latin1, Bus, Res, GIVE_UP, GONE, LOOK_AGAIN, PATIENCE, STARTS, STUCK};
 use std::io::{self, ErrorKind};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+use system::{plugged_in, Plug};
 
 const MAKER: u16 = 0x0957;
 /// Without their firmware, they have other numbers.
@@ -97,124 +100,13 @@ trait Usb: Send {
     }
 }
 
-// ---------- USB on Linux ----------
-
-#[repr(C)]
-struct Control {
-    kind: u8,
-    request: u8,
-    value: u16,
-    index: u16,
-    length: u16,
-    ms: u32,
-    data: *mut u8,
-}
-
-#[repr(C)]
-struct Bulk {
-    endpoint: u32,
-    length: u32,
-    ms: u32,
-    data: *mut u8,
-}
-
-#[repr(C)]
-struct Driver {
-    interface: i32,
-    code: i32,
-    data: *mut u8,
-}
-
-/// The number of a request to the kernel, as in its asm/ioctl.h. Bit 0 of `way`: it reads what's there, bit 1: it changes it.
-const fn code(way: u32, number: u32, size: usize) -> u32 {
-    way << 30 | (size as u32) << 16 | (b'U' as u32) << 8 | number
-}
-
-struct Plug {
-    fd: OwnedFd,
-    out: u32,
-    tells: u32,
-}
-
-impl Plug {
-    fn open(node: &Path, out: u32, tells: u32) -> io::Result<Self> {
-        let path = std::ffi::CString::new(node.to_string_lossy().as_bytes())?;
-        // SAFETY: the path ends with a zero, and the descriptor is new and belongs to nobody else
-        let fd = unsafe {
-            let fd = libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
-            if fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            OwnedFd::from_raw_fd(fd)
-        };
-        Ok(Self { fd, out, tells })
-    }
-
-    /// The kernel may have a driver for it that nobody uses. It goes back to that when this program ends.
-    fn claim(&self) -> io::Result<()> {
-        let _ = self.driver(22);
-        self.ask(code(2, 15, 4), &mut 0u32).map(|_| ())
-    }
-
-    fn let_go(&self) {
-        let _ = self.ask(code(2, 16, 4), &mut 0u32);
-        let _ = self.driver(23);
-    }
-
-    fn driver(&self, what: u32) -> io::Result<i32> {
-        self.ask(code(3, 18, size_of::<Driver>()), &mut Driver { interface: 0, code: code(0, what, 0) as i32, data: std::ptr::null_mut() })
-    }
-
-    fn ask<T>(&self, request: u32, about: &mut T) -> io::Result<i32> {
-        // SAFETY: the request has the size of `about` in it, and what that points to lives until this returns
-        let n = unsafe { libc::ioctl(self.fd.as_raw_fd(), request as _, std::ptr::from_mut(about)) };
-        if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n) }
-    }
-
-    fn bulk(&self, endpoint: u32, b: &mut [u8], wait: Duration) -> io::Result<usize> {
-        let ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX).max(1); // 0 would be forever
-        self.ask(code(3, 2, size_of::<Bulk>()), &mut Bulk { endpoint, length: b.len() as u32, ms, data: b.as_mut_ptr() }).map(|n| n as usize)
-    }
-}
-
-impl Usb for Plug {
-    fn send(&mut self, b: &[u8], wait: Duration) -> io::Result<()> {
-        self.bulk(self.out, &mut b.to_vec(), wait).map(|_| ())
-    }
-    fn receive(&mut self, most: usize, wait: Duration) -> io::Result<Vec<u8>> {
-        let mut b = vec![0; most];
-        let n = self.bulk(0x82, &mut b, wait)?;
-        b.truncate(n);
-        Ok(b)
-    }
-    fn told(&mut self, wait: Duration) -> io::Result<Vec<u8>> {
-        let mut b = vec![0; 8];
-        let n = self.bulk(self.tells, &mut b, wait)?;
-        b.truncate(n);
-        Ok(b)
-    }
-    fn control(&mut self, kind: u8, request: u8, value: u16, index: u16, b: &mut [u8]) -> io::Result<()> {
-        let n = self.ask(code(3, 0, size_of::<Control>()), &mut Control { kind, request, value, index, length: b.len() as u16, ms: 1000, data: b.as_mut_ptr() })?;
-        if n as usize == b.len() { Ok(()) } else { Err(ErrorKind::UnexpectedEof.into()) }
-    }
-    fn count_anew(&mut self) -> io::Result<()> {
-        self.let_go();
-        self.claim()
-    }
-}
-
-impl Drop for Plug {
-    fn drop(&mut self) {
-        self.let_go();
-    }
-}
-
 // ---------- which ones are there ----------
 
 #[derive(Clone, Debug, PartialEq)]
 struct Found {
     /// Where it's plugged in, such as 1-3. That stays the same while it starts anew.
     place: String,
+    /// What the system calls it.
     node: PathBuf,
     product: u16,
     /// Not made by Agilent.
@@ -232,27 +124,10 @@ impl Found {
     }
 }
 
-fn all(devices: &Path) -> Vec<Found> {
-    let mut found: Vec<Found> = std::fs::read_dir(devices).into_iter().flatten().flatten().filter_map(|e| {
-        let read = |name: &str| Some(std::fs::read_to_string(e.path().join(name)).ok()?.trim().to_string());
-        let id = |name: &str| u16::from_str_radix(&read(name)?, 16).ok();
-        let number = |name: &str| read(name)?.parse::<u16>().ok();
-        let product = id("idProduct").filter(|p| id("idVendor") == Some(MAKER) && [A, A_EMPTY, B, B_EMPTY].contains(p))?;
-        // one that waits for its firmware may not tell who made it
-        let maker = read("manufacturer").unwrap_or_default().to_lowercase();
-        Some(Found {
-            place: e.file_name().to_string_lossy().into_owned(),
-            node: format!("/dev/bus/usb/{:03}/{:03}", number("busnum")?, number("devnum")?).into(),
-            product,
-            copy: !maker.is_empty() && !["agilent", "keysight"].iter().any(|m| maker.contains(m)),
-        })
-    }).collect();
-    found.sort_by(|a, b| a.place.cmp(&b.place));
-    found
-}
-
-fn plugged_in() -> Vec<Found> {
-    all(Path::new("/sys/bus/usb/devices"))
+/// One that waits for its firmware may not tell who made it.
+fn is_copy(maker: &str) -> bool {
+    let maker = maker.to_lowercase();
+    !maker.is_empty() && !["agilent", "keysight"].iter().any(|m| maker.contains(m))
 }
 
 /// Whether this is the name of a place on USB, such as 1-3 or 3-1.4, and not of a serial port.
@@ -316,6 +191,8 @@ fn stop_register(product: u16) -> u16 {
 
 fn trouble(name: &str, e: &io::Error) -> String {
     match e.kind() {
+        // Windows lets only one program have it, and says no in this way
+        ErrorKind::PermissionDenied if cfg!(windows) => format!("{name}: another program uses it"),
         ErrorKind::PermissionDenied => format!("{name}: this computer doesn't let you use it yet. docs/GPIB.md has the line that changes that (\"Agilent 82357A and 82357B\")"),
         ErrorKind::ResourceBusy => format!("{name}: another program uses it"),
         _ => format!("{name}: {e}"),
@@ -330,14 +207,21 @@ fn begin_anew(found: &Found, folders: &[PathBuf]) -> Res<Found> {
     load(&mut plug, stop_register(found.product), &program).map_err(|e| trouble(&name, &e))?;
     drop(plug);
     let end = Instant::now() + Duration::from_secs(10);
+    // Linux gives it a new number each time. For Windows, it's the same device again if its product number stays
+    let (mut gone, mut why) = (false, None);
     while Instant::now() < end {
-        sleep(Duration::from_millis(200));
-        // it's there a moment before everybody may use it
-        if let Some(f) = plugged_in().into_iter().find(|f| f.place == found.place && f.node != found.node && Plug::open(&f.node, 0, 0).is_ok()) {
-            return Ok(f);
+        sleep(Duration::from_millis(if cfg!(windows) { 30 } else { 200 }));
+        match plugged_in().into_iter().find(|f| f.place == found.place) {
+            // it's there a moment before everybody may use it
+            Some(f) if gone || f.node != found.node => match Plug::open(&f.node, 0, 0) {
+                Ok(_) => return Ok(f),
+                Err(e) => why = Some(trouble(&f.name(), &e)),
+            },
+            Some(_) => {}
+            None => gone = true,
         }
     }
-    Err(format!("{name}: it has its firmware, but didn't start. Unplug it, and plug it in again"))
+    Err(why.unwrap_or_else(|| format!("{name}: it has its firmware, but didn't start. Unplug it, and plug it in again")))
 }
 
 /// Give it its firmware if it waits for that, and open it.
@@ -840,7 +724,7 @@ mod tests {
     impl Fake {
         fn plugged(&self) -> io::Result<std::sync::MutexGuard<'_, World>> {
             let w = lock(&self.0);
-            if w.unplugged { Err(io::Error::from_raw_os_error(libc::ENODEV)) } else { Ok(w) }
+            if w.unplugged { Err(io::Error::other("unplugged")) } else { Ok(w) }
         }
     }
 
@@ -930,7 +814,7 @@ mod tests {
             let mut b = w.ready.pop_front().ok_or(ErrorKind::TimedOut)?;
             if b.len() > most {
                 if w.copy {
-                    return Err(io::Error::from_raw_os_error(libc::EOVERFLOW)); // its packets have up to 512 bytes
+                    return Err(io::Error::other("too long")); // its packets have up to 512 bytes
                 }
                 let rest = b.split_off(most);
                 w.ready.push_front(rest);
@@ -1120,24 +1004,5 @@ mod tests {
         std::fs::write(folder.0.join("82357a_fw.hex"), text).unwrap();
         assert_eq!(firmware(A_EMPTY, &["/nowhere".into(), folder.0.clone()]).unwrap(), want);
         assert!(firmware(B_EMPTY, std::slice::from_ref(&folder.0)).unwrap_err().contains("measat_releaseX1.8.hex"));
-    }
-
-    #[test]
-    fn finding_them() {
-        let folder = Folder::new("usb");
-        let device = |place: &str, files: &[(&str, &str)]| {
-            std::fs::create_dir_all(folder.0.join(place)).unwrap();
-            files.iter().for_each(|(name, text)| std::fs::write(folder.0.join(place).join(name), format!("{text}\n")).unwrap());
-        };
-        device("3-2", &[("idVendor", "0957"), ("idProduct", "0718"), ("busnum", "3"), ("devnum", "12"), ("manufacturer", "BEIMING Technologies, Inc.")]);
-        device("1-3", &[("idVendor", "0957"), ("idProduct", "0007"), ("busnum", "1"), ("devnum", "20")]);
-        device("1-4", &[("idVendor", "0403"), ("idProduct", "6001"), ("busnum", "1"), ("devnum", "9")]);
-        device("1-5", &[("idVendor", "0957"), ("idProduct", "1755"), ("busnum", "1"), ("devnum", "8")]);
-        device("1-3:1.0", &[]);
-        let found = all(&folder.0);
-        assert_eq!(found.iter().map(Found::name).collect::<Vec<_>>(), ["Agilent 82357A (USB 1-3)", "82357 copy (USB 3-2)"]);
-        assert_eq!((found[0].node.to_str(), found[0].waits_for_firmware(), found[1].waits_for_firmware()), (Some("/dev/bus/usb/001/020"), true, false));
-        assert!(all(Path::new("/nowhere")).is_empty());
-        assert!(is_place("1-3") && is_place("3-1.4") && !is_place("/dev/ttyUSB0") && !is_place("COM3") && !is_place("-") && !is_place("1-"));
     }
 }

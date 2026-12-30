@@ -19,6 +19,8 @@
 *.survey
 *.bin
 !/helper/turbo.bin
+!/apps/*.bin
+/apps/*.s
 *.sym
 # local only: superseded Python version, and text from the copyrighted manual
 /*.py

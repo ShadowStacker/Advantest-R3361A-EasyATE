@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+pub mod apps;
 mod turbo;
 
 pub const POINTS: usize = 701;

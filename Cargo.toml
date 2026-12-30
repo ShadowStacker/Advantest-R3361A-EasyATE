@@ -1,6 +1,6 @@
 [package]
 name = "easyate"
-version = "1.17.0"
+version = "1.18.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/ShadowStacker/Advantest-R3361A-EasyATE"
@@ -19,7 +19,7 @@ ctrlc = { version = "3", features = ["termination"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Devices_Communication", "Win32_Foundation"] } # the one that serialport uses
+windows-sys = { version = "0.52", features = ["Win32_Devices_Communication", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Usb", "Win32_Foundation", "Win32_System_IO"] } # the one that serialport uses
 
 # the published version now and then forgets a connection, see vendor/tiny_http/README.md
 [patch.crates-io]

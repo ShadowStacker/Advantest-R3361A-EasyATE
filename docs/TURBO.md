@@ -4,7 +4,7 @@
 
 The analyzer sweeps up to 11 times a second, but the live picture normally shows only 4 of them. Reading a trace over the cable takes that long, and the analyzer doesn't sweep meanwhile.
 
-With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys and knob work while the picture runs. It's a program of less than 2 KB that EasyATE lends the analyzer, and that's gone when you switch it off.
+With Turbo, every sweep arrives: up to 20 a second. And the analyzer's own keys and knob work while the picture runs. It's a program of about 2 KB that EasyATE lends the analyzer, and that's gone when you switch it off.
 
 ![The same half minute in two waterfalls, three times as fast as in real time. Without Turbo, 3.8 sweeps a second catch 33 of 60 short radio packets. With Turbo, 8.5 sweeps a second catch 53 of them](images/turbo-race.svg)
 
@@ -14,30 +14,30 @@ With Turbo, every sweep arrives: up to 16 a second. And the analyzer's own keys 
 
 | Span | Traces a second | With Turbo |
 |---|---|---|
-| Full span | 4.1 | **11.7** |
-| Full span, sweep time set to 30 ms | 4.4 | **15.5** |
-| 1 GHz | 4.0 | **11.7** |
-| 100 MHz | 3.9 | **9.7** |
-| 20 MHz | 3.9 | **10.8** |
-| 5 MHz | 3.1 | **6.5** |
-| 1 MHz | 3.5 | **8.6** |
+| Full span | 4.1 | **14.2** |
+| Full span, sweep time set to 30 ms | 4.4 | **20.5** |
+| 1 GHz | 4.0 | **14.2** |
+| 100 MHz | 3.9 | **13.5** |
+| 20 MHz | 3.9 | **13.8** |
+| 5 MHz | 3.1 | **12.0** |
+| 1 MHz | 3.5 | **9.1** |
 
-*Measured on the development unit.*
+*Measured on the development unit. EasyATE 1.18 made it faster once more: before, it was 11.7 in full span, and 6.5 at 5 MHz.*
 
 - **Short signals show up more often.** The [waterfall](WATERFALL.md) and the [band watch](BAND-WATCH.md#good-to-know) see every sweep that the analyzer makes.
 - **The analyzer's keys aren't locked.** EasyATE frees them right after every picture, so the REMOTE lamp only glimmers faintly. Turn the knob, and the page follows. Once in a while, a single press gets lost, because EasyATE was just asking for something. With the [front panel](FRONT-PANEL.md) open on the page, that happens more often.
 - **Levels are finer:** steps of 0.025 dB instead of 0.2 dB, at 10 dB per division.
 
-With some of the narrow spans, the analyzer itself takes a longer break between two sweeps, and with a slow sweep, most of the time goes into the sweep. So there, you gain less.
+With a slow sweep, most of the time goes into the sweep. So there, you gain less.
 
 ![The same half minute from 902 to 928 MHz as two waterfalls: with Turbo, many short packets show up that are missing without it](images/turbo.jpg)
 
-*The same half minute with 64 short radio packets, which are made up. From a [simulation](#how-well-is-it-tested) of the analyzer. The real one is a bit faster there: 10.8 traces a second.*
+*The same half minute with 64 short radio packets, which are made up. From a [simulation](#how-well-is-it-tested) of the analyzer, with the first version of Turbo. The real one makes 13.8 traces a second there now.*
 
 ## What's different in the picture
 
 - **Levels are 0.1 dB higher** on average. The analyzer's normal answers leave out everything below a step of 0.2 dB. With Turbo, that's there.
-- **Signals can be up to 1.5 points further to the left or right,** out of 700. That's 0.2% of the span, and the data sheet allows the analyzer ten times as much. With the same settings, it's always the same. The reason is probably the shorter break: the analyzer's oscillator has less time to swing back for the next sweep. The band watch knows about it, because it measures its frequencies the same way as it watches.
+- **Signals can be up to 3 points further to the left or right,** out of 700, and mostly it's less than one. That's 0.4% of the span at most, and the data sheet allows the analyzer five times as much. With the same settings, it's always the same. The reason is probably the shorter break: the analyzer's oscillator has less time to swing back for the next sweep. The band watch knows about it, because it measures its frequencies the same way as it watches.
 
 ## Switching it on
 
@@ -64,12 +64,12 @@ During a survey, the ghost test, the noise finder, the calibration wizard, a bac
 
 ## Is that safe for the analyzer?
 
-Turbo is the only part of EasyATE that runs a program of its own inside the analyzer. This is what it does, and what it doesn't:
+Turbo runs a program of its own inside the analyzer. This is what it does, and what it doesn't:
 
-- **It's small and doesn't last.** Less than 2 KB go into working memory that the analyzer doesn't use. When it's switched off, that's gone.
+- **It's small and doesn't last.** About 2 KB go into working memory that the analyzer doesn't use. When it's switched off, that's gone.
 - **The firmware, the calibration and your saved settings stay as they are.** Nothing is written there.
 - **It looks before it writes.** EasyATE checks that the analyzer has the firmware that Turbo was made for, and that the memory is free. If not, it says so and changes nothing. Then it reads back every byte before it starts.
-- **Nothing else in EasyATE writes to the analyzer's memory.** The [terminal](GPIB.md#the-analyzers-memory) still refuses commands that do.
+- **Only the [apps](APPS.md) write to the analyzer's memory, too,** and only if you load them. The [terminal](GPIB.md#the-analyzers-memory) still refuses commands that do.
 
 **What's left:** the calibration memory of this analyzer has no write protection. So any program in it that goes astray could damage it, in theory, and that includes Advantest's own. It hasn't happened in any test. But that's why EasyATE wants a backup first.
 
@@ -84,10 +84,11 @@ Turbo is the only part of EasyATE that runs a program of its own inside the anal
 ## How well is it tested?
 
 - **On the development unit,** the version in EasyATE 1.10 to 1.14 was switched on and off more than 20 times, with nearly 4,000 pictures and no error. Later, it ran through a night: nearly nine hours, about 360,000 pictures, no error. Levels, noise and frequencies agree with the normal way, except for the [two small differences](#whats-different-in-the-picture). The analyzer's knob, CENTER FREQ, FREQ SPAN, START, PEAK, the number keys and the step keys were tried by hand while the picture ran. Afterwards, its calibration and its saved settings were byte for byte the same as before.
-- **The present version** sends its pictures [in another way](#for-programmers). On the same analyzer, we compared it with the normal way in eight views, and made random changes for seven minutes (151 of them, with 2,743 pictures and 33 comparisons of the page with the analyzer). Two [data logs](DATA-LOG.md) didn't miss one of 6,525 sweeps. PRESET was pressed twice by hand: the live picture was back after 5.2 and 5.4 seconds, and in transmitter mode, the attenuator was up again after 2. There was no error, and here, too, the calibration and the saved settings stayed the same.
+- **The version in 1.15 to 1.17** sends its pictures [in another way](#for-programmers). On the same analyzer, we compared it with the normal way in eight views, and made random changes for seven minutes (151 of them, with 2,743 pictures and 33 comparisons of the page with the analyzer). Two [data logs](DATA-LOG.md) didn't miss one of 6,525 sweeps. PRESET was pressed twice by hand: the live picture was back after 5.2 and 5.4 seconds, and in transmitter mode, the attenuator was up again after 2. There was no error, and here, too, the calibration and the saved settings stayed the same.
 - **In a simulation** of that analyzer, which runs its real firmware, it has been through much more: 781 commands in ten situations each, 903 keys, 2,506 steps of the knob, all calibrations, and 10,857 steps in random order. The analyzer always ended up set the same as without Turbo. Only averages and measurements that go on from sweep to sweep had seen more sweeps. PRESET was pressed 2,000 times while a picture was due. Two times, the analyzer had to be switched off and on afterwards.
 - **EasyATE itself ran on that simulation, too:** 25 minutes of random changes (13,299 pictures, 111 comparisons of the page with the analyzer), and 90 rounds of changes made only with the analyzer's keys (9,697 pictures, 90 comparisons). There was no error and no difference. Of 450 single key presses at the pace of a person, 3 got lost. So did 20 of 192 steps of the knob with the front panel open on the page, and none without it. And a [data log](DATA-LOG.md) that ran for more than two hours didn't miss one of its 55,754 sweeps.
-- **A whole night on the real one, with the present version:** a data log of 16 hours with 381,359 sweeps, about 6.6 a second in a span of 5 MHz. None got lost while it was reading, and Turbo never ended. There were nine short breaks, 22 seconds in all, while big files were copied on the same computer. Since then, a busy disk doesn't hold EasyATE up any more. That was tried by copying up to 40 GB during a log, without a single sweep lost.
+- **A whole night on the real one, with the version in 1.15:** a data log of 16 hours with 381,359 sweeps, about 6.6 a second in a span of 5 MHz. None got lost while it was reading, and Turbo never ended. There were nine short breaks, 22 seconds in all, while big files were copied on the same computer. Since then, a busy disk doesn't hold EasyATE up any more. That was tried by copying up to 40 GB during a log, without a single sweep lost.
+- **The present version, since 1.18,** only [waits less](#for-programmers) between two sweeps. The tests with commands, keys, the knob and the calibrations were repeated in the simulation, with the same results as before. On the real analyzer, the test signal was compared with the normal way in 15 views, and followed in 12 spans from 0.1 to 60 MHz: it stays where it is from sweep to sweep. It hasn't run through a whole night yet.
 
 ## How we found it
 
@@ -109,7 +110,7 @@ It began with a simple question: can the connection between the analyzer and the
 
 **Two surprises** were left, because the simulation didn't know about them:
 
-- After each sweep, the sweep hardware takes a break of 32 ms. The firmware is too slow for that to ever show. Without that break, it would be 18 sweeps a second in full span instead of 12.
+- After each sweep, the sweep hardware takes a break of 32 ms. The firmware is too slow for that to ever show. Without that break, it would be 18 sweeps a second in full span instead of 12. (It has a reason, though: the oscillator swings back in that time. Half of it is enough, as we found out much later. So now it's 14.)
 - With Turbo on, the analyzer's own keys and its knob were dead. Every answer locks them, and now there was one answer after the other. So EasyATE gives them back right behind each picture. You can see that on the REMOTE lamp: it glimmers.
 
 The simulation knows both by now.
@@ -131,6 +132,8 @@ The program is in [`helper/turbo.s`](https://github.com/ShadowStacker/Advantest-
 **Why the normal way is slow.** The firmware sends `TBA?` byte by byte through a general routine, 122 ms for a trace. It answers in an interrupt, so everything else stands still. And its main loop does one thing after the other: it draws the trace, looks for keys and commands, waits for the sweep to end, corrects 701 values, and starts the next one.
 
 **What Turbo does.** It takes the place of that loop. A finished sweep is corrected in one go, and the next one starts right away. While that runs, the trace is drawn, and the PC gets the finished one in 24 ms. For everything else, such as keys, commands, markers, trace B and calibration, it calls the firmware's own routines, in the same order as the loop did.
+
+**Waiting less.** Between two sweeps, the firmware lets the oscillator swing back for about 30 ms, and for spans above 2 MHz, it also sets its frequency anew. That takes another 30 to 100 ms, during which nothing sweeps. Turbo leaves the oscillator 15 ms if the span is above 10 MHz. And it sets the frequency only before every eighth sweep, and whenever a setting changes. In between, it doesn't drift by anything that shows. So every eighth picture comes a bit later than the others.
 
 **The PRESET key** starts the firmware's own loop anew, and that's the end of the program. It is still in the memory, but nothing calls it, and its place is no longer reserved. So EasyATE loads it again. There was a trap, too. While the firmware owes the PC an answer, it keeps the interrupts of its GPIB chip off, and PRESET doesn't switch them on again. Pressed in that moment, it leaves an analyzer that doesn't hear the PC any more until it's switched off and on. With Turbo, an answer is nearly always due. So since EasyATE 1.15, the interrupts stay on while the program waits for a sweep. When there's a picture, its loop only writes the first byte. The chip then asks for the next one with an interrupt, and all the others go out from there.
 

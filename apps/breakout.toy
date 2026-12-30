@@ -1,0 +1,36 @@
+// Breakout: a wall as high as the signals of the live trace
+const COLS = 14; const ROWSB = 8;
+byte wall[112]; int bx, by, bvx, bvy, pad, bleft, balls, blevel; long bpoints;
+func brick(c, r, on) { int x; x = L + 1 + c * 50; if (on) { colour(r < 2 ? 8 : r < 5 ? 2 : 1); } else { colour(0); } rect(x, 60 + r * 18, x + 46, 73 + r * 18); wall[r * COLS + c] = on; }
+func newwall() {
+    // a column of bricks for each piece of the band, more where the signals are strong. The strongest reaches the top
+    int c, r, n; long f, top, v; f = mean(); top = peak(0, 700) - f; if (top < 400) { top = 400; } bleft = 0;
+    for (c = 0; c < COLS; c++) { v = peak(c * 50, c * 50 + 49) - f; n = 2 + v * 6 / top; if (n > ROWSB) { n = ROWSB; } if (n < 2) { n = 2; } for (r = 0; r < ROWSB; r++) { brick(c, r, r >= ROWSB - n); if (r >= ROWSB - n) { bleft += 1; } } }
+}
+func drawpaddle(old) { colour(0); if (old < pad) { rect(old, 432, pad - 1 > old + 95 ? old + 95 : pad - 1, 438); } if (old > pad) { rect(pad + 96 < old ? old : pad + 96, 432, old + 95, 438); } colour(8); rect(pad, 432, pad + 95, 438); }
+func serve() { bx = (pad + 40) << 4; by = 400 << 4; bvx = rnd(100) - 50; bvy = -(70 + blevel * 10); }
+func breakout() {
+    int k, c, r, x, y, ox, oy, was, i;
+    while (!dead) {
+        title("Breakout", "Knob: move the paddle"); colour(1); line(L - 1, 50, R + 1, 50); line(L - 1, 50, L - 1, 442); line(R + 1, 50, R + 1, 442); while (!dead && !swept()) { }
+        blevel = 1; balls = 3; bpoints = 0; newwall(); pad = 460; drawpaddle(pad); score(480, 0); hearts(balls); serve(); ox = bx >> 4; oy = by >> 4; nokeys(); newgame();
+        while (!dead && balls > 0) {
+            was = pad; k = key(); while (k != NONE && !dead) { if (k == RIGHT || k == K2 || k == UP) { pad += 24; } if (k == LEFT || k == K1 || k == DOWN) { pad -= 24; } k = key(); }
+            if (pad < L) { pad = L; } if (pad > R - 95) { pad = R - 95; } if (was != pad) { drawpaddle(was); }
+            for (i = 0; i < 2; i++) {       // two half steps, so that it can't jump over a brick
+                bx += bvx / 2; by += bvy / 2; x = bx >> 4; y = by >> 4;
+                if (x < L + 1) { bx = (L + 1) << 4; bvx = -bvx; } if (x > R - 8) { bx = (R - 8) << 4; bvx = -bvx; } if (y < 52) { by = 52 << 4; bvy = -bvy; } x = bx >> 4; y = by >> 4;
+                if (y >= 56 && y < 204) {
+                    c = (x + 3 - L) / 50; r = (y + 2 - 58) / 18;
+                    if (c >= 0 && c < COLS && r >= 0 && r < ROWSB) { if (wall[r * COLS + c]) { brick(c, r, 0); bleft -= 1; bvy = -bvy; bpoints += (ROWSB - r) * 5; score(480, bpoints); } }
+                }
+                if (bvy > 0 && y >= 427 && y < 440 && x + 7 >= pad && x <= pad + 95) { bvy = -bvy; by = 426 << 4; bvx = (x + 4 - pad - 48) * 2; }
+            }
+            colour(0); if (ox != x || oy != y) { rect(ox, oy, ox + 7, oy + 4); } ox = x; oy = y; colour(8); rect(x, y, x + 7, y + 4);
+            if (y > 444) { colour(0); rect(x, y, x + 7, y + 4); balls -= 1; hearts(balls); pause(30); serve(); drawpaddle(pad); }
+            if (bleft == 0) { if (blevel < 8) { blevel += 1; } colour(0); rect(x, y, x + 7, y + 4); k = swept(); while (!dead && !swept()) { key(); } newwall(); serve(); }
+            frame(); frame();
+        }
+        if (!dead) { if (!over("No balls left", bpoints)) { return; } }
+    }
+}

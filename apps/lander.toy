@@ -1,0 +1,36 @@
+table int landpic = 0, 0, 15, 61440, 60, 15360, 115, 52736, 115, 52736, 63, 64512, 255, 65280, 240, 3840, 960, 960, 1536, 96, 4032, 1008, 0, 0;
+// Spectrum Lander: down onto a platform between the peaks of the live trace
+long lx, ly; int vx, vy, thrust, padx, pady, lround, side; long fuel, lpoints;
+func ground(x) { int i; i = (x - L) / 2; if (i < 0) { i = 0; } if (i > 350) { i = 350; } return oldtrace[i]; }
+func newpad() { int i, y; padx = L + 20 + rnd(590); y = 440; for (i = padx; i < padx + 72; i += 2) { if (ground(i) < y) { y = ground(i); } } pady = y - 24; if (pady < 220) { pady = 220; } }
+func drawpad() { colour(2); rect(padx, pady, padx + 72, pady + 3); rect(padx + 34, pady + 4, padx + 38, 446); }
+func gauge(x, v, full) { colour(2); rect(x, 34, x + v, 40); colour(0); rect(x + v + 1, 34, x + full, 40); }
+func lander() {
+    int i, k, y, ox, oy, crash, land;
+    while (!dead) {
+        lround = 0; lpoints = 0; crash = 0;
+        while (!dead && !crash) {
+            title("Spectrum Lander", "Knob: thrust  Softkeys 1, 2: left, right"); label(0, "Left", " "); label(1, "Right", " "); label(2, "Full", " thrust"); colour(1); line(L, 447, R, 447); notrace(446); score(480, lpoints); ink = 1; text(470, 28, "Fuel"); text(652, 28, "Thrust"); ink = 2;
+            while (!dead && !swept()) { } trace(446, 4, 200); newpad(); drawpad(); newgame();
+            lx = (L + 60 + rnd(560)) << 7; ly = 56 << 7; vx = rnd(180) - 90; vy = 0; thrust = 0; fuel = 2400; land = 0; ox = lx >> 7; oy = ly >> 7; nokeys(); gauge(540, 100, 100); gauge(756, 0, 90);
+            while (!dead && !crash && !land) {
+                side = 0; k = key(); while (k != NONE && !dead) {
+                    if (k == RIGHT && thrust < 9) { thrust += 1; } if (k == LEFT && thrust > 0) { thrust -= 1; } if (k == K3) { thrust = 9; } if (k == K1 || k == DOWN) { side = -24; } if (k == K2 || k == UP) { side = 24; } k = key();
+                }
+                if (fuel <= 0) { thrust = 0; side = 0; } fuel = fuel - thrust; if (side) { fuel = fuel - 6; } if (fuel < 0) { fuel = 0; }
+                vy += 5 + lround / 3 - thrust * 5 / 4; vx += side; lx += vx; ly += vy; if (ly < 45 << 7) { ly = 45 << 7; if (vy < 0) { vy = 0; } }
+                if (lx < L << 7) { lx = L << 7; vx = 0; } if (lx > (R - 31) << 7) { lx = (R - 31) << 7; vx = 0; }
+                colour(0); if ((lx >> 7) != ox || (ly >> 7) != oy) { rect(ox, oy, ox + 31, oy + 11); } rect(ox + 12, oy + 12, ox + 19, oy + 26); ox = lx >> 7; oy = ly >> 7;
+                planes(8); sprite(landpic, ox, oy, 32, 12); planes(11); if (thrust) { colour(2); rect(ox + 13, oy + 12, ox + 18, oy + 12 + thrust + (ticks & 3)); }
+                if ((ticks & 3) == 0) { gauge(540, fuel / 24, 100); gauge(756, thrust * 10, 90); }
+                y = oy + 11;
+                if (y >= pady && y < pady + 14 && ox + 4 >= padx && ox + 27 <= padx + 72) { if (vy <= 200 && vx < 110 && vx > -110) { land = 1; } else { crash = 1; } }
+                for (i = 4; i < 28; i += 4) { if (y >= ground(ox + i)) { crash = 1; } } if (ox + 27 > padx && ox + 4 < padx + 72 && y > pady + 14) { crash = 1; }
+                if (newsweep(45)) { trace(446, 4, 200); drawpad(); }
+                frame(); frame();
+            }
+            if (land) { colour(0); rect(ox + 12, oy + 12, ox + 19, pady - 1); lround += 1; lpoints += 100 + fuel / 24 + (200 - vy) / 4; score(480, lpoints); wide = 1; ink = 8; text(400, 120, "Landed!"); wide = 0; ink = 2; drawpad(); pause(90); }
+        }
+        if (crash && !dead) { planes(8); sprite(boompic, ox, oy, 32, 12); planes(11); pause(50); if (!over("Crashed into the band", lpoints)) { return; } }
+    }
+}

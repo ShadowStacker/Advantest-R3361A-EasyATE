@@ -11,37 +11,59 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - There is no `*IDN?`. Identify it with `TYP?`, which returns for example `R3361A`.
 - The default reply ending (`DL3`) is CR LF *without* EOI. Send **`DL4`** (LF + EOI) and **`HD0`** (no headers) first. After every power-up the analyzer has forgotten both, and then every question takes seconds instead of milliseconds, because the adapter waits for an EOI that never comes. EasyATE recognizes that by the CR and sends both again.
 - After a batch of settings the analyzer can take **over 2 seconds** to answer. If you give up too early, the late reply gets mixed up with the next one. EasyATE handles this by asking the adapter for `++ver`: whatever arrives before the version is the analyzer's reply.
-- **Latency:** the adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows, only an administrator can change that time. So EasyATE has the chip send at every line feed (the *event character* of the port). That works for all replies but those of a single digit: the chip doesn't send two bytes early. Therefore every question is followed by `++ver`, whose long answer takes the short one along. With both, the live picture comes 3.8 times a second instead of 2.5, as often as on Linux. If the program still says at its start that the driver holds answers back, set *Device Manager → Ports → USB Serial Port → Port Settings → Advanced → Latency Timer* to 1 ms, then unplug the adapter and plug it in again. With [Turbo](TURBO.md), all that makes no difference: 11.6 either way.
+- **Latency:** the adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows, only an administrator can change that time. So EasyATE has the chip send at every line feed (the *event character* of the port). That works for all replies but those of a single digit: the chip doesn't send two bytes early. Therefore every question is followed by `++ver`, whose long answer takes the short one along. With both, the live picture comes 3.8 times a second instead of 2.5, as often as on Linux. If the program still says at its start that the driver holds answers back, set *Device Manager → Ports → USB Serial Port → Port Settings → Advanced → Latency Timer* to 1 ms, then unplug the adapter and plug it in again. With [Turbo](TURBO.md), all that makes no difference.
 
 ## Agilent 82357A and 82357B
 
-Agilent's USB adapters (now Keysight) work on **Linux**, without Linux-GPIB or any other GPIB software. On Windows, EasyATE can't use them yet.
+Agilent's USB adapters (now Keysight) work without Linux-GPIB, Keysight's IO Libraries or any other GPIB software.
 
-| | |
+| | Linux | Windows |
+|---|---|---|
+| **82357A** | works, tried on the development unit: the live picture, Turbo, the data log, the screenshot and the backup | built in, not tried yet |
+| **82357B** | built in, not tried yet | built in, not tried yet |
+| **BEIMING S82357**, a copy of the 82357B | works, tried in the same way | built in, not tried yet |
+
+The first two forget their firmware whenever they're unplugged, and the computer has to [send it again](#its-firmware). The BEIMING has its own.
+
+If several adapters are plugged in, EasyATE takes the one with a device on its cable. `--port 1-3` picks one by its USB place, which is shown behind its name.
+
+### On Linux
+
+**Let yourself use it,** once. Paste this into a terminal, then unplug the adapter and plug it in again:
+
+```bash
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0957", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-gpib-usb.rules && sudo udevadm control --reload
+```
+
+### On Windows
+
+**Choose its driver,** once. It's called WinUSB and comes with Windows 10 and 11, so there's nothing to download:
+
+1. Plug in the adapter. Right-click the Start button, and open the **Device Manager**.
+2. Find the adapter. Without a driver, it's under *Other devices*. Right-click it, then **Update driver**.
+3. **Browse my computer for drivers**, then **Let me pick from a list of available drivers on my computer**.
+4. If a list of device types comes up, choose **Universal Serial Bus devices**, then **Next**. That's not the similar *Universal Serial Bus controllers*. If another list comes up, take the tick off *Show compatible hardware* first.
+5. Choose **WinUsb Device** on both sides, then **Next**.
+6. Windows warns that it can't tell whether the driver fits. It does: click **Yes**.
+
+- **An 82357A or 82357B needs that twice.** Before it has its firmware, it's another device for Windows. So choose the driver, start EasyATE, which sends the firmware, and choose it again for the device that shows up then.
+- **If you have Keysight's IO Libraries:** they have a driver of their own, and only one can have the adapter. With WinUSB, Keysight's software doesn't find it any more. To go back, open the adapter in the Device Manager, then *Uninstall device* or *Roll Back Driver*, and plug it in again.
+- At another USB port, Windows may want to be told again.
+
+### Its firmware
+
+Not for the BEIMING. The file is Agilent's, so it can't come with EasyATE. The Linux-GPIB project keeps both in its [firmware collection](https://github.com/fmhess/linux_gpib_firmware), in the folder `agilent_82357a`:
+
+| Adapter | File |
 |---|---|
-| **82357A** | works, tried on the development unit: the live picture, Turbo, the data log, the screenshot and the backup |
-| **82357B** | not tried yet |
-| **BEIMING S82357**, a copy of the 82357B | works, tried in the same way |
+| 82357A | `82357a_fw.hex` |
+| 82357B | `measat_releaseX1.8.hex` |
 
-**Get it going, once:**
+Put the file into a folder named `firmware` next to EasyATE. If you have Linux-GPIB's firmware installed, EasyATE finds it there.
 
-1. **Let yourself use it.** Paste this into a terminal, then unplug the adapter and plug it in again:
+### Good to know
 
-   ```bash
-   echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0957", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-gpib-usb.rules && sudo udevadm control --reload
-   ```
-
-2. **Get its firmware.** The adapter forgets it whenever it's unplugged, and the computer has to send it again. EasyATE does that, but the file is Agilent's, so it can't come with EasyATE. The Linux-GPIB project keeps both in its [firmware collection](https://github.com/fmhess/linux_gpib_firmware), in the folder `agilent_82357a`:
-
-   | Adapter | File |
-   |---|---|
-   | 82357A | `82357a_fw.hex` |
-   | 82357B | `measat_releaseX1.8.hex` |
-
-   Put the file into a folder named `firmware` next to `easyate`. If you have Linux-GPIB's firmware installed, EasyATE finds it there. The BEIMING copy has its own and needs no file.
-3. **Run `./easyate`.** If several adapters are plugged in, it takes the one with a device on its cable. `--port 1-3` picks one by its USB place, which is shown behind its name.
-
-**What EasyATE changes in the BEIMING copy.** As it is, it takes 160 ms for a trace, and the analyzer could send it in 122. Its processor runs at a quarter of its speed. So EasyATE changes a few bytes of the adapter's program: it's faster while an answer comes in, waits less between two messages, and can read on behind an end mark, which the exact copy of the screen needs. With Turbo, that makes 11.6 pictures a second instead of 8.3. The change is only in the adapter's working memory and gone when it's unplugged, and nothing is written into it for good. If the adapter has another version of that program, EasyATE leaves it alone. Then it works as well, only slower and without the exact copy.
+**What EasyATE changes in the BEIMING copy.** As it is, it takes 160 ms for a trace, and the analyzer could send it in 122. Its processor runs at a quarter of its speed. So EasyATE changes a few bytes of the adapter's program: it's faster while an answer comes in, waits less between two messages, and can read on behind an end mark, which the exact copy of the screen needs. With Turbo, that made 11.6 pictures a second instead of 8.3 when we measured it. The change is only in the adapter's working memory and gone when it's unplugged, and nothing is written into it for good. If the adapter has another version of that program, EasyATE leaves it alone. Then it works as well, only slower and without the exact copy.
 
 **For programmers:** the BEIMING copy takes far fewer messages than Agilent's adapters. If it gets one it doesn't know, it confirms it over and over and does nothing else until it begins anew. That's why other software may hang with it. The rules are at the top of [agilent.rs](../src/agilent.rs), and the changes in [beiming.rs](../src/agilent/beiming.rs).
 
@@ -57,9 +79,9 @@ Measured on the development unit, on Linux:
 | A trace, 1403 bytes | 122 ms: 64 ms until the first byte, then 41 µs for each one |
 | A setting | 50 to 700 ms |
 | A live picture | 240 ms, so 4 a second: the trace, a few questions, and time for a new sweep |
-| A live picture with [Turbo](TURBO.md) | 86 ms, and 24 ms of that for the trace. With 30 ms sweeps, 65 ms |
+| A live picture with [Turbo](TURBO.md) | 70 ms, and 24 ms of that for the trace. With 30 ms sweeps, 49 ms |
 
-- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. That's why the Agilent 82357A and the BEIMING S82357 are just as fast: 3.9 pictures a second, and 11.6 with Turbo. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers), the analyzer reaches about 60 kB/s.
+- **The analyzer is the slow part.** It delivers 24 kB/s. The adapter alone sends the computer about 450 kB/s. That's why the Agilent 82357A and the BEIMING S82357 are just as fast: 3.9 pictures a second, and 14 with Turbo. It's the firmware's way of sending that takes so long: with a [short program of its own](TURBO.md#for-programmers), the analyzer reaches about 60 kB/s.
 - **The baud rate makes no difference.** The times are the same from 9,600 to 3,000,000 baud. The adapter only looks like a serial port: it's a USB device, and its chip ignores that number.
 - **What does help:** ask before you set something, because a question is 10 to 100 times faster. And leave the analyzer alone between two traces, see below.
 

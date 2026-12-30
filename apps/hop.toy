@@ -1,0 +1,45 @@
+// Four bands in turn, a small waterfall for each
+const BANDS = 10; const LANE = 98;
+table long bcenter = 98000, 127500, 146000, 162475, 435000, 740000, 915000, 1090000, 1575420, 2437000;
+table long bspan = 20000, 19000, 4000, 1000, 30000, 80000, 26000, 10000, 20000, 90000;
+int lane, inband[4], hgo;
+func bandname(i) {
+    if (i == 0) { return "FM"; } if (i == 1) { return "Air"; } if (i == 2) { return "2 m"; } if (i == 3) { return "Weather"; } if (i == 4) { return "70 cm"; }
+    if (i == 5) { return "Cell"; } if (i == 6) { return "915 ISM"; } if (i == 7) { return "ADS-B"; } if (i == 8) { return "GPS"; } return "WiFi";
+}
+func lanehead(i, now) {
+    int y, b; y = 12 + i * LANE; b = inband[i]; colour(0); rect(4, y, 159, y + 90); ink = 8; if (now) { ink = 9; }
+    text(8, y + 4, bandname(b)); ink = 1; number(4, y + 26, bcenter[b] / 100, 6, 1); number(4, y + 48, bspan[b] / 100, 6, 1); text(106, y + 26, "MHz"); ink = 2;
+    colour(1); if (i == lane) { colour(8); } rect(0, y, 2, y + 90); colour(1); line(L, y + 92, R, y + 92);
+}
+func hopkey() {
+    // 1 = the bands have changed
+    int k, was; k = key(); was = lane; if (k == NONE) { return 0; }
+    if ((k == RIGHT || k == DOWN) && lane < 3) { lane += 1; } if ((k == LEFT || k == UP) && lane > 0) { lane -= 1; }
+    if (was != lane) { lanehead(was, 0); lanehead(lane, 0); }
+    if (k == K1 || k == K2) {
+        inband[lane] = (inband[lane] + (k == K1 ? 1 : BANDS - 1)) % BANDS;
+        colour(0); rect(L, 12 + lane * LANE, R + 2, 12 + lane * LANE + 90); lanehead(lane, 0); return 1;
+    }
+    return 0;
+}
+func sweepwait() { while (!dead) { if (hopkey()) { return 1; } if (swept()) { return 0; } } return 1; }
+func hop() {
+    int i, n, y; long f;
+    saveview(); cls(); if (hgo == 0 || hgo != 77) { hgo = 77; inband[0] = 0; inband[1] = 1; inband[2] = 4; inband[3] = 6; } lane = 0;
+    label(0, "Next", "    band"); label(1, "Previous", "    band"); for (i = 0; i < 4; i++) { lanehead(i, 0); }
+    ink = 1; text(L, 412, "Knob: choose a lane"); ink = 2;
+    while (!dead) {
+        for (i = 0; i < 4 && !dead; i++) {
+            // first a narrow view there: the oscillator needs it to lock, or everything is up to 25 MHz off
+            putview(bcenter[inband[i]], 1000); clear2(); label(0, "Next", "    band"); label(1, "Previous", "    band"); label(5, "Quit", " "); if (sweepwait()) { continue; }
+            if (bspan[inband[i]] != 1000) { putview(bcenter[inband[i]], bspan[inband[i]]); clear2(); label(0, "Next", "    band"); label(1, "Previous", "    band"); label(5, "Quit", " "); if (sweepwait()) { continue; } }
+            y = 12 + i * LANE;
+            for (n = 0; n < 6 && !dead; n++) {
+                if (sweepwait()) { break; }
+                f = mean(); planes(9); copy(L, y, 701, 90, L, y + 1); planes(8); pack(f + 640); bits(packed, L, y, 701); planes(1); pack(f + 280); bits(packed, L, y, 701); planes(11);
+            }
+        }
+    }
+    backview();
+}

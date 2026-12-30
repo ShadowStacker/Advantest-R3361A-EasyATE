@@ -1,5 +1,6 @@
 //! Local web server: serves the page and the JSON API it uses.
 use crate::activity::{Activity, Rules};
+use crate::apps::{self, Apps};
 use crate::backup::{self, Chips};
 use crate::calwizard::{lock, CalJob};
 use crate::channels::{self, quietly, Memory};
@@ -36,7 +37,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 43] = [
+const PAGE: [(&str, &str, &str); 44] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/report", "text/html", include_str!("../web/report.html")),
@@ -79,6 +80,7 @@ const PAGE: [(&str, &str, &str); 43] = [
     ("/factorytests.js", "text/javascript", include_str!("../web/factorytests.js")),
     ("/factory.js", "text/javascript", include_str!("../web/factory.js")),
     ("/factoryreport.js", "text/javascript", include_str!("../web/factoryreport.js")),
+    ("/apps.js", "text/javascript", include_str!("../web/apps.js")),
     ("/app.js", "text/javascript", include_str!("../web/app.js")),
 ];
 /// What the front panel may ask for to show which softkeys are chosen. None of these changes anything (`SM?` would).
@@ -89,6 +91,8 @@ const CHECKING: &str = "A measurement is running. The live picture comes back wh
 const PRINTING: &str = "The analyzer is sending its screen. The live picture comes back when it's done.";
 const WATCHING: &str = "The band watch is running. Stop it before you change the settings.";
 const LOGGING: &str = "The data log is running. Stop it before you change the settings.";
+const LOADING: &str = "The apps are being loaded. The live picture comes back when that's done.";
+const AWAY: &str = "The analyzer is yours: its apps end as soon as EasyATE says anything to it. The live picture comes back with a click in the Apps tab.";
 const TESTING: &str = "The data log is looking at the analyzer's test signal. Your signal comes back in a few seconds.";
 /// Results of `activity` that are kept, so that only the new lines have to be read.
 const ACTIVITIES: usize = 3;
@@ -174,6 +178,7 @@ pub struct App {
     /// Also held while starting a backup, a calibration step or a measurement, so that no two of them can start
     /// at the same time.
     backup: Mutex<backup::Job>,
+    apps: Mutex<Apps>,
     model: String,
     /// Give the front panel back after every request.
     auto_local: AtomicBool,
@@ -258,6 +263,7 @@ impl App {
             sa,
             backups: folders.backups,
             backup: Mutex::default(),
+            apps: Mutex::default(),
             auto_local: AtomicBool::new(true),
         })
     }
@@ -265,6 +271,10 @@ impl App {
     /// The program ends: stop any calibration step or measurement, and free the front panel. A survey still puts the settings
     /// back, and saves what it has. So does a band watch. And the analyzer goes on with its own program.
     pub fn leave(&self) {
+        if lock(&self.apps).away.is_some() {
+            let _ = self.back_from_apps();
+        }
+        lock(&self.apps).stop = true;
         if let Err(e) = lock(&self.logs).stop() {
             eprintln!("error: {e}");
         }
@@ -393,6 +403,7 @@ impl App {
             "/api/filters" => json_reply((lock(&self.bench).json(), 200)),
             "/api/transmitters" => json_reply((lock(&self.reports).json(), 200)),
             "/api/factory" => json_reply((lock(&self.factory).json(factory::shorten), 200)),
+            "/api/apps" => json_reply((lock(&self.apps).json(), 200)),
             // the USB ports that a LoRa node could be on
             "/api/nodes" => json_reply((json!({"list": node::ports(&self.port).into_iter().map(|(port, what)| json!({"port": port, "what": what})).collect::<Vec<_>>()}), 200)),
             // which SDR program is running on this computer, and what it's tuned to
@@ -419,6 +430,7 @@ impl App {
                 }))
             }
             "/api/console" => json_reply((self.console.since(num("since") as u64, num("all") == 1.0), 200)),
+            "/apps.png" => Response::from_data(include_bytes!("../web/apps.png")).with_header(header("Content-Type", "image/png")).boxed(),
             "/api/backup" => {
                 let mut all = lock(&self.backup).json();
                 all["folder"] = json!(self.backups.display().to_string());
@@ -716,6 +728,7 @@ impl App {
             "/api/factory" => return files(change_file(&mut lock(&self.factory), data)),
             "/api/nodes" => return files(self.look_at_node(data)),
             "/api/backup" => return files(self.back_up(data)),
+            "/api/apps" => return files(self.use_apps(data)),
             "/api/sdr" => return files(sdr::tune(&sdr::PORTS, data["freq"].as_f64().unwrap_or(0.0), data["mode"].as_str())),
             "/api/health" => return files(text(data, "name").and_then(|name| match text(data, "do")? {
                 "note" => self.health.note(name, text(data, "text")?),
@@ -834,6 +847,12 @@ impl App {
             }
             if self.testing.load(Ordering::Relaxed) {
                 return (json!({"busy": TESTING}), 200);
+            }
+            {
+                let apps = lock(&self.apps);
+                if apps.running() || apps.away.is_some() {
+                    return (json!({"busy": if apps.running() { LOADING } else { AWAY }, "apps": true}), 200);
+                }
             }
             let free = self.sa.try_lock();
             if let Some(v) = ready() {
@@ -997,6 +1016,10 @@ impl App {
             Some("wait for the survey to finish, or stop it,")
         } else if self.check.running() {
             Some(if self.check.is("screen") { "wait for the screenshot to finish" } else { "wait for the measurement to finish, or stop it," })
+        } else if lock(&self.apps).running() {
+            Some("wait until the apps are loaded")
+        } else if lock(&self.apps).away.is_some() {
+            Some("bring the live picture back, in the Apps tab,")
         } else if lock(&self.history).watch().is_some() {
             Some("stop the band watch")
         } else if lock(&self.logs).running().is_some() {
@@ -1468,6 +1491,94 @@ impl App {
     }
 
     // --- backups ---
+    /// The apps for the analyzer's own screen: look for them, load them, take them out, use one, and come back.
+    fn use_apps(self: &Arc<Self>, data: &Value) -> Res<Value> {
+        let what = match text(data, "do")? {
+            "stop" => {
+                lock(&self.apps).stop = true;
+                return Ok(lock(&self.apps).json());
+            }
+            "back" => return self.back_from_apps(),
+            "look" => "look",
+            "load" => "load",
+            "remove" => "remove",
+            "open" => "open",
+            other => return Err(format!("unknown request {other}")),
+        };
+        let backup = lock(&self.backup);
+        if let Some(work) = self.at_work(&backup) {
+            return Err(format!("{work} first"));
+        }
+        let tx = lock(&self.guard).tx;
+        if tx && what != "look" {
+            return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: nothing protects the input while an app runs".into());
+        }
+        if what == "open" {
+            let app = data["app"].as_u64().map(|n| n as usize);
+            let mut sa = lock(&self.sa);
+            sa.source = Source::App;
+            sa.turbo_rests()?;
+            // it may have been switched off since the last look
+            let look = sa.apps_look()?;
+            let (battery, all) = {
+                let mut apps = lock(&self.apps);
+                apps.found(&look);
+                apps.ready()
+            };
+            if !battery || app.is_some() && !all {
+                return Err("the apps aren't loaded".into());
+            }
+            if lock(&self.explorer).put_back(&mut sa).is_err() {
+                return Err("the settings from before couldn't be put back".into());
+            }
+            let before = Setup::read(&mut sa)?;
+            sa.apps_open(app)?;
+            lock(&self.apps).away = Some(before);
+            return Ok(lock(&self.apps).json());
+        }
+        if what == "load" && !backup::list(&self.backups, Chips::Eeprom).iter().any(|b| b["checksum_ok"] == true) {
+            return Err("make a backup of the calibration memory first. It takes a minute, and you need it only once".into());
+        }
+        lock(&self.apps).begin(what);
+        let (app, replace) = (self.clone(), data["replace"] == true);
+        std::thread::spawn(move || {
+            let mut sa = lock(&app.sa);
+            let work = || -> Res<()> {
+                sa.turbo_rests()?;
+                let res = if what == "look" { Ok(()) } else { apps::change(&mut sa, &app.apps, &app.backups, what == "remove", replace) };
+                // also after an error: it tells what can be started now
+                let look = sa.apps_look();
+                if let Ok(look) = &look {
+                    lock(&app.apps).found(look);
+                }
+                res.and(look.map(|_| ()))
+            };
+            let res = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Err("internal error, see the console".into()));
+            if app.auto_local.load(Ordering::Relaxed) {
+                let _ = sa.local();
+            }
+            lock(&app.apps).end(res);
+        });
+        Ok(lock(&self.apps).json())
+    }
+
+    /// The first word to the analyzer ends the app. Some of them have changed the view.
+    fn back_from_apps(&self) -> Res<Value> {
+        let mut sa = lock(&self.sa);
+        let Some(before) = lock(&self.apps).away.clone() else { return Ok(lock(&self.apps).json()) };
+        sa.source = Source::App;
+        let asked = (0..4).find_map(|_| {
+            sleep(Duration::from_millis(300));
+            sa.model().ok()
+        });
+        lock(&self.apps).away = None;
+        asked.ok_or("the analyzer doesn't answer. If its screen stands still, press PRESET. If that doesn't help, switch it off and on")?;
+        let floor = lock(&self.guard).floor();
+        before.apply(&mut sa, floor, false)?;
+        sa.local()?;
+        Ok(lock(&self.apps).json())
+    }
+
     fn back_up(self: &Arc<Self>, data: &Value) -> Res<Value> {
         let mut job = lock(&self.backup);
         match text(data, "do")? {
@@ -2117,6 +2228,35 @@ mod tests {
     fn questions_and_memory_are_answered() {
         assert!(["CF?", " cf1gz cf? ", "$RMLH0", "CF1GZ $rmwh1A3FE2"].into_iter().all(has_answer));
         assert!(!["", "CF", "CF? SP1MZ", "$", "é", "LON/WHY?/"].into_iter().any(has_answer));
+    }
+
+    #[test]
+    fn while_someone_uses_an_app_nothing_is_said_to_the_analyzer() {
+        let folder = crate::store::tests::Folder::new("apps");
+        let (app, screen) = app_with_folder((88e6, 108e6), off_the_top(&[]), folder.0.clone());
+        let ask = |path: &str, data: Value| serde_json::from_reader::<_, Value>(app.post(path, &data).into_reader()).unwrap();
+        assert!(get(&app, "/api/trace", "which=A")["levels"].is_array());
+        // an analyzer that has none
+        assert!(ask("/api/apps", json!({"do": "open", "app": 3}))["error"].as_str().unwrap().contains("loaded"));
+        assert!(ask("/api/apps", json!({"do": "load"}))["error"].as_str().unwrap().contains("backup of the calibration"));
+        let before = Setup::read(&mut lock(&app.sa)).unwrap();
+        lock(&app.apps).away = Some(before);
+        lock(&screen).sent.clear();
+        assert_eq!(get(&app, "/api/apps", "")["away"], true);
+        for (path, data) in [("/api/set", json!({"name": "ref", "value": -10})), ("/api/action", json!({"name": "peak"})), ("/api/key", json!({"keys": "MK"})), ("/api/raw", json!({"text": "CF?"})),
+                             ("/api/check", json!({"do": "ghosts"})), ("/api/backup", json!({"do": "start", "chips": "eeprom"})), ("/api/cal/run", json!({"step": "selfcal"})), ("/api/apps", json!({"do": "load"})),
+                             ("/api/surveys", json!({"do": "start", "detail": "quick", "start": 0, "stop": 1e9}))] {
+            let r = ask(path, data);
+            assert!(r["busy"].is_string() || r["error"].as_str().unwrap().contains("Apps tab"), "{path}: {r}");
+        }
+        for path in ["/api/trace", "/api/settings"] {
+            assert!(get(&app, path, "which=A")["busy"].is_string(), "{path}");
+        }
+        assert!(lock(&screen).sent.is_empty(), "{:?}", lock(&screen).sent);
+        assert_eq!(ask("/api/apps", json!({"do": "back"}))["away"], false);
+        assert!(!lock(&screen).sent.is_empty());
+        let look = get(&app, "/api/trace", "which=A");
+        assert!(look["levels"].is_array(), "{look}");
     }
 
     #[test]

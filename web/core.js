@@ -222,7 +222,7 @@ $("run").onclick = toggleRun; $("single").onclick = singleSweep;
 let turbo = {}, switching = false;   // {on, fast, ended}: `ended` tells why it went off by itself
 const TURBO_ASK = `Switch Turbo on?
 
-The live picture then comes two to three times as often, and the analyzer's own keys work meanwhile.
+The live picture then comes three to four times as often, and the analyzer's own keys work meanwhile.
 
 For this, EasyATE puts a small program into memory that the analyzer doesn't use. First it checks that this is an analyzer it knows, and that the memory is free. The calibration and your saved settings stay as they are. When you switch Turbo or the analyzer off, the program is gone.
 
@@ -236,7 +236,7 @@ function showTurbo(t) {
   turbo = t; const b = $("turbo"); b.classList.toggle("on", t.on); b.classList.toggle("waits", t.on && !t.fast); b.setAttribute("aria-pressed", t.on);
   b.title = t.fast ? "Turbo is on: every sweep arrives as soon as it's done, and the analyzer's own keys work meanwhile (Q)"
     : t.on ? "Turbo is on, but right now the traces come the normal way. It needs trace A, a free-running sweep of 200 ms or less, and no max hold, average or list of the analyzer's own (Q)"
-    : t.ended ? `Turbo went off by itself: ${t.ended}. Click to switch it on again (Q)` : "Get the live picture two to three times as often (Q)";
+    : t.ended ? `Turbo went off by itself: ${t.ended}. Click to switch it on again (Q)` : "Get the live picture three to four times as often (Q)";
   showRun();
 }
 async function toggleTurbo() {

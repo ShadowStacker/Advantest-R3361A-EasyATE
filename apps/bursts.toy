@@ -1,0 +1,88 @@
+// Sits on one frequency and lists every transmission: when, how long, how strong
+const ROWS = 14;
+int over10, brows, bhold, bcount, hot, btop; long bstart, bfloor, blast, bgap, period10;
+asm above(limit, from) {
+; the first point from `from` on that is above the limit. 701 = none
+        MOVE.W {from},D1
+        LEA $13E944,A0
+        ADDA.W D1,A0
+        ADDA.W D1,A0
+        MOVE.W {limit},D2
+        ADDI.W #448,D2
+sc1:    CMPI.W #701,D1
+        BGE.S sc2
+        CMP.W (A0)+,D2
+        BLT.S sc2
+        ADDQ.W #1,D1
+        BRA.S sc1
+sc2:    MOVEQ #0,D0
+        MOVE.W D1,D0
+        RTS
+}
+asm below(limit, from) {
+; the first one after `from` that is not, and neither are the next five
+        MOVE.W {from},D1
+        LEA $13E944,A0
+        ADDA.W D1,A0
+        ADDA.W D1,A0
+        MOVE.W {limit},D2
+        ADDI.W #448,D2
+        MOVEQ #0,D3
+sc4:    CMPI.W #701,D1
+        BGE.S sc9
+        ADDQ.W #1,D1
+        CMP.W (A0)+,D2
+        BGE.S sc5
+        MOVEQ #0,D3
+        BRA.S sc4
+sc5:    ADDQ.W #1,D3
+        CMPI.W #6,D3
+        BNE.S sc4
+        SUBQ.W #6,D1
+sc9:    MOVEQ #0,D0
+        MOVE.W D1,D0
+        RTS
+}
+func burstrow(us, length) {
+    // times in units of 0.1 ms
+    int y; bcount += 1; brows += 1; if (bhold || brows > ROWS / 2) { return; }     // more in one sweep is noise, and drawing all of it would take seconds
+    copy(L, 184, 696, (ROWS - 1) * 19, L, 184 + 19);
+    y = 184; number(176, y, bcount, 4, 0); clock(260, y, us / 10000); number(420, y, length, 7, 1);
+    number(556, y, dbm10(btop), 6, 1); if (bcount > 1) { number(668, y, (us - blast) / 100, 7, 2); } else { text(668, y, "       "); } blast = us;
+}
+func burstlimit() { number(620, 8, over10 / 40, 2, 0); text(660, 8, "dB over noise"); }
+func bursts() {
+    int i, k, p, e, first; long t, st;
+    saveview(); over10 = 480; bhold = 0;
+    cmd("SP 0MZ ");
+    while (!dead) {
+        title("Bursts", "Knob: how strong a burst has to be"); colour(1); box(159, 45, 861, 158); burstlimit();
+        ink = 8; number(380, 8, khz(0), 8, 3); text(512, 8, "MHz"); ink = 1; text(192, 164, "No     Time     Length ms    dBm   Since last s"); ink = 2; notrace(155);
+        label(0, "Clear", " "); if (bhold) { label(1, "List", " goes on"); } else { label(1, "Hold", "    list"); }
+        st = ml[SWEEPTIME] / 100; period10 = period();
+        t = 0; bcount = 0; hot = 0; bfloor = -9999; blast = 0; k = 0; first = 1;
+        while (!dead && k != K1) {
+            k = key(); if (k == RIGHT && over10 < 1600) { over10 += 40; burstlimit(); } if (k == LEFT && over10 > 120) { over10 -= 40; burstlimit(); }
+            if (k == K2) { bhold = !bhold; if (bhold) { label(1, "List", " goes on"); } else { label(1, "Hold", "    list"); } }
+            if (swept()) {
+                if (first) { first = 0; continue; }                 // the one from before
+                t = t + period10; p = 0; brows = 0;
+                if (bfloor == -9999) { bfloor = mean(); }
+                while (p < 701 && !dead) {
+                    if (!hot) {
+                        p = above(bfloor + over10, p); if (p >= 701) { break; }
+                        hot = 1; bstart = t + st * p / 700; btop = 0;
+                    } else {
+                        e = below(bfloor + over10 / 2, p); i = peak(p, e > 700 ? 700 : e); if (i > btop) { btop = i; }
+                        p = e; if (e >= 701) { break; }
+                        hot = 0; burstrow(bstart, t + st * p / 700 - bstart);
+                    }
+                }
+                if (!hot && mean() < bfloor + 200) { bfloor = bfloor + (mean() - bfloor) / 4; }
+                if (hot && t - bstart > 100000) { burstrow(bstart, t - bstart); hot = 0; bfloor = mean(); }     // for 10 s: that's no burst, it's the new normal
+                trace(155, 5, 105);
+            }
+        }
+    }
+    backview();
+}

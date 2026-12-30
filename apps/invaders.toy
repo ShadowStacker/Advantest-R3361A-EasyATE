@@ -1,0 +1,59 @@
+table int alien1 = 0, 0, 0, 0, 768, 3072, 192, 12288, 1023, 64512, 3903, 52992, 16383, 65472, 13311, 64704, 13056, 3264, 252, 64512, 0, 0, 0, 0;
+table int alien2 = 0, 0, 0, 0, 63, 49152, 4095, 65280, 16383, 65472, 16143, 4032, 16383, 65472, 960, 15360, 3903, 52992, 15360, 960, 0, 0, 0, 0;
+table int alien3 = 0, 0, 0, 0, 15, 0, 255, 61440, 4095, 65280, 15615, 15360, 16383, 65280, 828, 49152, 3267, 12288, 13056, 52224, 0, 0, 0, 0;
+table int shippic = 1, 32768, 1, 32768, 7, 57344, 7, 57344, 16383, 65532, 65535, 65535, 65535, 65535, 65535, 65535;
+table int boompic = 0, 0, 3084, 3072, 780, 12288, 63, 0, 16128, 16128, 63, 0, 780, 12288, 3084, 3072, 0, 0, 0, 0, 0, 0, 0, 0;
+// Signal Invaders: the strongest peaks of the live trace come down as aliens
+const ALIENS = 9; const SHOTS = 4;
+int alx[9], aly[9], als[9], alk[9], alh[9], shx[4], shy[4]; int ivx, ivlives, ivlevel, ivkills; long ivpoints;
+func drawalien(i, what) { planes(alk[i] ? 8 : 2); sprite(what, alx[i], aly[i] >> 4, 32, 12); planes(11); }
+func alienpic(i) { if (alh[i] >= 3) { return alien3; } if (alh[i] == 2) { return alien2; } return alien1; }
+func wipealien(i) { colour(0); rect(alx[i], aly[i] >> 4, alx[i] + 31, (aly[i] >> 4) + 11); alh[i] = 0; }
+func spawn() {
+    // the highest peak that has no alien above it yet
+    int i, j, x, free, best, bestx, v; long f;
+    free = -1; for (i = 0; i < ALIENS; i++) { if (alh[i] == 0) { free = i; } } if (free < 0) { return; }
+    f = mean(); best = 0; bestx = -1;
+    for (x = 0; x < 660; x += 20) {
+        v = peak(x, x + 19) - f; if (v > best) { for (j = 0; j < ALIENS; j++) { if (alh[j] && alx[j] - L - at < 34 && alx[j] - L - at > -34) { v = 0; } } if (v > best) { best = v; bestx = at; } }
+    }
+    if (best < 320) { if (rnd(3)) { return; } bestx = rnd(660); }       // nothing on the air: sometimes one out of the noise
+    if (bestx < 16) { bestx = 16; } if (bestx > 680) { bestx = 680; }
+    alx[free] = L + bestx - 16; aly[free] = 112 << 4; als[free] = 6 + ivlevel * 3 + rnd(8); alk[free] = best >= 700;
+    alh[free] = 1 + (best >= 700) + (best >= 1300);
+}
+func invaders() {
+    int i, j, k, y, fire, hit;
+    while (!dead) {
+        title("Signal Invaders", "Knob: move  Softkeys, step keys: fire"); label(0, "Fire", " "); label(1, "Fire", " "); label(2, "Fire", " "); colour(1); line(L, 106, R, 106); line(L, 442, R, 442); notrace(104);
+        for (i = 0; i < ALIENS; i++) { alh[i] = 0; } for (i = 0; i < SHOTS; i++) { shy[i] = 0; } ivx = 495; ivlives = 3; ivpoints = 0; ivlevel = 1; ivkills = 0; score(480, 0); hearts(3); newgame(); nokeys();
+        planes(8); sprite(shippic, ivx, 430, 32, 8); planes(11);
+        while (!dead && ivlives > 0) {
+            fire = 0; j = ivx; k = key(); while (k != NONE) { if (k == RIGHT) { ivx += 14; } else { if (k == LEFT) { ivx -= 14; } else { fire = 1; } } if (dead) { break; } k = key(); }
+            if (ivx < L) { ivx = L; } if (ivx > R - 31) { ivx = R - 31; }
+            if (ivx != j) { colour(0); rect(j, 430, j + 31, 437); planes(8); sprite(shippic, ivx, 430, 32, 8); planes(11); }
+            for (i = 0; i < SHOTS; i++) {
+                if (shy[i]) {
+                    y = shy[i]; colour(0); rect(shx[i], y, shx[i] + 2, y + 9); y -= 11; hit = 0;
+                    for (j = 0; j < ALIENS; j++) {
+                        if (alh[j] && shx[i] > alx[j] - 2 && shx[i] < alx[j] + 30 && y < (aly[j] >> 4) + 11 && y > (aly[j] >> 4) - 10) {
+                            hit = 1; ivpoints = ivpoints + 10 * ivlevel; if (alh[j] > 1) { alh[j] = alh[j] - 1; drawalien(j, alienpic(j)); }
+                            else { drawalien(j, boompic); frame(); frame(); wipealien(j); ivkills += 1; if (ivkills % 12 == 0 && ivlevel < 9) { ivlevel += 1; } }
+                            score(480, ivpoints); break;
+                        }
+                    }
+                    if (hit || y < 112) { y = 0; } else { colour(8); rect(shx[i], y, shx[i] + 2, y + 9); } shy[i] = y;
+                } else { if (fire) { fire = 0; shx[i] = ivx + 14; shy[i] = 420; } }
+            }
+            for (i = 0; i < ALIENS; i++) {
+                if (alh[i]) {
+                    y = aly[i] >> 4; aly[i] = aly[i] + als[i]; if ((aly[i] >> 4) >= 418) { wipealien(i); ivlives -= 1; hearts(ivlives); planes(8); sprite(shippic, ivx, 430, 32, 8); planes(11); }
+                    else { if ((aly[i] >> 4) != y || y == 112) { drawalien(i, alienpic(i)); } }
+                }
+            }
+            if (newsweep(50 - ivlevel * 4)) { trace(104, 6, 50); spawn(); }
+            frame(); frame();
+        }
+        if (!dead) { if (!over("The band wins!", ivpoints)) { return; } }
+    }
+}

@@ -1,0 +1,29 @@
+// Snake. The food lies where the live trace has its strongest signals
+const SW = 43; const SH = 38;       // cells of 16 x 10 points
+int body[1024]; byte field[1634]; int shead, slen, sdir, sfood, sgrow; long spoints;
+table int dirs = 1, 43, -1, -43;    // right, down, left, up
+func cell(p, c) { int x, y; x = L + 6 + (p % SW) * 16; y = 56 + (p / SW) * 10; colour(c); rect(x, y, x + 14, y + 8); }
+func newfood() {
+    int i, x, v, best; long lv; best = -1; x = rnd(SW);
+    if (swept()) { for (i = 0; i < SW; i++) { lv = peak(i * 16, i * 16 + 15) + rnd(900); if (lv > best) { best = lv; x = i; } } }
+    sfood = x + rnd(SH) * SW; while (field[sfood]) { sfood = rnd(SW * SH); } cell(sfood, 2);
+}
+func snake() {
+    int i, k, x, p, t, turn, alive;
+    while (!dead) {
+        title("Snake", "Knob: turn left, right  or step keys"); label(0, "Left", " "); label(1, "Right", " "); colour(1); box(L, 52, R, 438); for (i = 0; i < SW * SH; i++) { field[i] = 0; }
+        slen = 0; shead = 0; sdir = 0; sgrow = 5; p = 19 * SW + 10; spoints = 0; alive = 1; score(480, 0); body[0] = p; slen = 1; field[p] = 1; cell(p, 8); newfood(); nokeys();
+        while (!dead && alive) {
+            turn = 0; t = slen / 12; if (t > 5) { t = 5; } t = 9 - t;
+            while (t > 0 && !dead) { k = key(); if (turn == 0) { if (k == RIGHT || k == K2 || k == UP) { turn = 1; } if (k == LEFT || k == K1 || k == DOWN) { turn = 3; } } if (k == NONE) { frame(); t -= 1; } }
+            sdir = (sdir + turn) & 3; x = p % SW;
+            if ((sdir == 0 && x == SW - 1) || (sdir == 2 && x == 0) || (sdir == 1 && p >= SW * (SH - 1)) || (sdir == 3 && p < SW)) { alive = 0; continue; }
+            p += dirs[sdir];
+            if (p == sfood) { sgrow += 4; spoints = spoints + 10; score(480, spoints); sfood = -1; }
+            if (sgrow && slen < 1000) { sgrow -= 1; slen += 1; } else { i = body[(shead - slen + 1) & 1023]; field[i] = 0; cell(i, 0); }
+            if (field[p]) { alive = 0; continue; }
+            shead = (shead + 1) & 1023; body[shead] = p; field[p] = 1; cell(p, 8); if (sfood < 0) { newfood(); }
+        }
+        if (!dead) { if (!over("Ouch!", spoints)) { return; } }
+    }
+}

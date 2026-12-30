@@ -34,6 +34,7 @@
   <button data-panel="learn" title="Short lessons on your own analyzer (L)">Learn</button>
   <button data-panel="wiz" title="Self-calibration and checks against the factory specs">Calibrate</button>
   <button data-panel="ft" title="Is the analyzer still as good as its factory promised? It tests itself, with a report">Factory tests</button>
+  <button data-panel="ap" title="Tools and games that run on the analyzer's own screen">Apps</button>
   <span class="sep"></span>
   <button id="frontbtn" title="The analyzer's own keys and screen (V)">Front panel</button>
   <button id="termbtn" title="Everything sent to and received from the analyzer (T)">Terminal</button>
@@ -198,6 +199,10 @@
     <div class="top"><h2>Calibration wizard</h2><span>Self-calibration, then checks against the factory specs</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
     <div class="steps" id="wsteps"></div>
     <div class="card" id="wcard"></div>
+  </section>
+  <section id="appspane" class="side" hidden>
+    <div class="top"><h2>Apps</h2><span>On the analyzer's own screen</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
+    <div class="card" id="apcard"></div>
   </section>
   <section id="factorypane" class="side" hidden>
     <div class="top"><h2>Factory tests</h2><span>Is it still as good as new?</span><button class="ico" data-pop="dock"></button><button class="ico" data-close title="Close">×</button></div>
@@ -371,6 +376,7 @@
 <script src="/wizard.js"></script>
 <script src="/factorytests.js"></script>
 <script src="/factory.js"></script>
+<script src="/apps.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

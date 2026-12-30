@@ -4,8 +4,9 @@
 //! over. A small program, helper/turbo.s, takes the place of the firmware's main loop and is better at both. It goes into working
 //! memory that nothing else uses, so it's gone when the analyzer is switched off. docs/TURBO.md tells more.
 //!
-//! This is the only part of EasyATE that writes to the analyzer's memory. `poke` keeps it to the places in `OURS`: the factory's
+//! Besides this, only the apps (apps.rs) write to the analyzer's memory. `poke` keeps it to the places in `OURS`: the factory's
 //! calibration has no protection against being written.
+use super::apps::APPS;
 use super::{above_dbm, lookup, span_mode, Details, Look, Scale, Settings, DB_PER_DIV, DETECTORS, POINTS, R3361, TRIGGERS, UNITS, Val};
 use crate::console::Source;
 use crate::prologix::Res;
@@ -75,6 +76,10 @@ const NO_KEY: Duration = Duration::from_millis(900);
 /// Pictures come as regularly as the sweeps, to a few ms. If one takes this much longer (in seconds), its sweep was broken off and
 /// begun again. The page's own questions cost at most 0.06 (measured on an R3361A).
 const HELD_UP: f64 = if cfg!(test) { 1.0 } else { 0.1 };
+/// In most views, the analyzer tunes its oscillators only once in eight sweeps, see `pace` in turbo.s. That's the picture that comes late,
+/// and by how much at most (measured).
+const TUNED: u8 = 2;
+const TUNING: f64 = 0.11;
 /// If the analyzer's answers say something else than its pictures, they count, and it's asked again after this time.
 const EXPIRES: Duration = Duration::from_secs(30);
 /// A few settings don't come with the pictures, such as whether the test signal is on. If someone changes them with the analyzer's
@@ -151,11 +156,12 @@ impl Turbo {
     /// knob and turns it right back.
     fn held_up(&mut self, number: u8) -> bool {
         let n = f64::from(number.wrapping_sub(self.number).max(1));
+        let tuned = (1..=number.wrapping_sub(self.number)).any(|i| self.number.wrapping_add(i) % 8 == TUNED);
         self.number = number;
         let Some(gap) = self.last_at.map(|at| at.elapsed().as_secs_f64()) else { return false };
         let mut took = Vec::from(self.took.clone());
         took.sort_by(f64::total_cmp);
-        let held_up = took.len() > 4 && gap > n * took[took.len() / 2] + HELD_UP;
+        let held_up = took.len() > 4 && gap > n * took[took.len() / 2] + HELD_UP + if tuned { TUNING } else { 0.0 };
         if took.len() > 8 {
             self.took.pop_front();
         }
@@ -305,7 +311,12 @@ impl R3361 {
         if !OURS.iter().any(|r| r.contains(&at) && r.contains(&(at + bytes - 1))) {
             return Err(format!("EasyATE never writes to {at:X}"));
         }
-        let line = format!("$WM{}H{at:X},{hex}", if bytes == 4 { 'L' } else { 'W' });
+        self.write_memory(at, hex)
+    }
+
+    /// Whoever calls this has made sure that it's a place of ours.
+    pub(super) fn write_memory(&mut self, at: u32, hex: &str) -> Res<()> {
+        let line = format!("$WM{}H{at:X},{hex}", if hex.len() == 8 { 'L' } else { 'W' });
         self.logged(&line, |sa| {
             sa.bus.addr(sa.addr)?;
             sa.bus.write(&line)
@@ -319,6 +330,11 @@ impl R3361 {
     /// It's in the memory, whole, and the firmware keeps out of there. After PRESET and after a restart, it doesn't.
     fn is_there(&mut self) -> Res<bool> {
         Ok(self.read_long(LIMIT)? == AT && self.read_long(MARK)? == MARKED)
+    }
+
+    /// How far the firmware uses its working memory.
+    pub(super) fn memory_used(&mut self) -> Res<u32> {
+        self.read_long(USED)
     }
 
     fn know_firmware(&mut self) -> Res<()> {
@@ -336,7 +352,8 @@ impl R3361 {
     fn load(&mut self) -> Res<()> {
         self.stop()?; // never write over a program that's running
         let (used, limit) = (self.read_long(USED)?, self.read_long(LIMIT)?);
-        if used > FULL || ![AT, END].contains(&limit) {
+        // an app that has run leaves the limit where the apps begin. That's far below, so both fit
+        if used > FULL || ![AT, END, APPS.start].contains(&limit) {
             return Err("the analyzer uses the memory that Turbo needs. Nothing was changed. Switch the analyzer off and on, and try again".into());
         }
         self.write_long(LIMIT, AT)?; // from now on, the firmware keeps out
@@ -391,7 +408,7 @@ impl R3361 {
     }
 
     /// Hundreds of lines for the analyzer, but only one in the terminal.
-    fn summed_up<T>(&mut self, text: &str, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+    pub(super) fn summed_up<T>(&mut self, text: &str, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
         let t = Instant::now();
         self.unseen = true;
         let res = f(self);
@@ -630,7 +647,7 @@ impl R3361 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::prologix::Bus;
     use std::sync::{Arc, Mutex};
@@ -640,11 +657,11 @@ mod tests {
 
     /// The analyzer's memory, and what the program in it does.
     #[derive(Default)]
-    struct Inside {
+    pub struct Inside {
         /// By address, in words.
-        ram: HashMap<u32, u16>,
+        pub ram: HashMap<u32, u16>,
         /// A version of the firmware that nobody knows.
-        other: bool,
+        pub other: bool,
         /// How often it's not a good moment to begin, and how often there's no picture now.
         refuses: u32,
         busy: u32,
@@ -654,24 +671,24 @@ mod tests {
         center: f64,
         sweeps: u8,
         asked: Vec<String>,
-        written: Vec<u32>,
+        pub written: Vec<u32>,
         /// Answers to these questions, instead of the usual ones.
         told: HashMap<&'static str, String>,
         /// Its keys don't work: it's under remote control since the last command, question or reading.
-        remote: bool,
+        pub remote: bool,
     }
 
     impl Inside {
         fn word(&self, at: u32) -> u16 {
             self.ram.get(&at).copied().unwrap_or(0)
         }
-        fn long(&self, at: u32) -> u32 {
+        pub fn long(&self, at: u32) -> u32 {
             if at < 0x10_0000 {
                 return !at ^ u32::from(self.other);
             }
             u32::from(self.word(at)) << 16 | u32::from(self.word(at + 2))
         }
-        fn set(&mut self, at: u32, v: u32) {
+        pub fn set(&mut self, at: u32, v: u32) {
             self.ram.insert(at, (v >> 16) as u16);
             self.ram.insert(at + 2, v as u16);
         }
@@ -780,7 +797,7 @@ mod tests {
         }
     }
 
-    fn analyzer() -> (R3361, Arc<Mutex<Inside>>) {
+    pub fn analyzer() -> (R3361, Arc<Mutex<Inside>>) {
         let inside = Arc::new(Mutex::new(Inside { center: 100e6, ..Inside::default() }));
         inside.lock().unwrap().boot();
         let sa = R3361::new(Box::new(Fake(inside.clone())), 8).unwrap();
@@ -791,7 +808,7 @@ mod tests {
     /// Byte for byte the version that went through all the tests in the simulation. A new one has to do that first.
     #[test]
     fn the_program_is_the_one_that_was_tested() {
-        assert_eq!(format!("{:x}", Sha256::digest(CODE)), "e2140e46eed866ee8b91ad62be3fe48b367adbd8eef1d79d65f799d0e7678afc");
+        assert_eq!(format!("{:x}", Sha256::digest(CODE)), "f41348b8f4d72ced39012bf9e956c8ffaa5044daffff291878d8a9d0c6f187a5");
     }
 
     #[test]

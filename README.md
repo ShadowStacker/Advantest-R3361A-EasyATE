@@ -4,7 +4,7 @@
 
 <p align="center"><b>Your 1990s spectrum analyzer, in the browser.</b><br>
 Live picture, waterfall, radio, lessons and guided calibration, in one small program for Windows and Linux.<br>
-And with <a href="#-turbo"><b>Turbo</b></a>, the analyzer sends its picture two to three times as fast as Advantest made it.<br>
+And with <a href="#-turbo"><b>Turbo</b></a>, the analyzer sends its picture three to four times as fast as Advantest made it.<br>
 No installer, no internet, no account.</p>
 
 <p align="center">
@@ -30,17 +30,17 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.17.0:** the [factory tests](docs/FACTORY-TESTS.md). Does your analyzer still do what its factory promised 30 years ago? EasyATE runs eleven tests from the operating manual, without any other instruments, and puts it all on one page: what passed, what didn't, and what helps. See [all changes](CHANGELOG.md).
+> **New in 1.18.0:** [apps](docs/APPS.md) for the analyzer's own screen. Fifteen tools and games, from a burst catcher to Asteroids, run on the analyzer itself, with its knob and keys. And [Turbo](#-turbo) is faster once more. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 
-**Up to 16 sweeps a second instead of 4. No soldering, no new parts, nothing permanent.**
+**Up to 20 sweeps a second instead of 4. No soldering, no new parts, nothing permanent.**
 
 ![The same half minute in two waterfalls, three times as fast as in real time. Without Turbo, 3.8 sweeps a second catch 33 of 60 short radio packets. With Turbo, 8.5 sweeps a second catch 53 of them](docs/images/turbo-race.svg)
 
-By itself, the R3361A sends a computer about four sweeps a second, and whatever happens in between is lost. We wanted to know why, so we read its firmware. The answer: its processor isn't too slow, it's busy with the wrong things. So EasyATE lends it a program of its own. It's not even 2 KB, goes over the same old GPIB cable in three seconds, and is gone when you switch it off.
+By itself, the R3361A sends a computer about four sweeps a second, and whatever happens in between is lost. We wanted to know why, so we read its firmware. The answer: its processor isn't too slow, it's busy with the wrong things. So EasyATE lends it a program of its own. It's only 2 KB, goes over the same old GPIB cable in three seconds, and is gone when you switch it off.
 
-![Sweeps that reach the PC each second, normal and with Turbo: full span 4.1 and 11.7, with 30 ms sweeps 4.4 and 15.5, 1 GHz 4.0 and 11.7, 100 MHz 3.9 and 9.7, 20 MHz 3.9 and 10.8, 5 MHz 3.1 and 6.5, 1 MHz 3.5 and 8.6](docs/images/turbo-speed.svg)
+![Sweeps that reach the PC each second, normal and with Turbo: full span 4.1 and 14.2, with 30 ms sweeps 4.4 and 20.5, 1 GHz 4.0 and 14.2, 100 MHz 3.9 and 13.5, 20 MHz 3.9 and 13.8, 5 MHz 3.1 and 12.0, 1 MHz 3.5 and 9.1](docs/images/turbo-speed.svg)
 
 ### How we found it
 
@@ -61,7 +61,7 @@ For the keys, the knob, the markers and everything else, Turbo calls Advantest's
 
 The firmware, the calibration and your saved settings are never written to. EasyATE also wants a backup of the calibration first, and it checks that it knows your firmware: Turbo needs version F00 from 1994.
 
-It's brand new. So far, it has run in one real analyzer, for nearly nine hours at a time. If you try it, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).
+So far, it has run in one real analyzer, for up to 16 hours at a time. If you try it, [tell us how it went](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues).
 
 **[The whole story](docs/TURBO.md#how-we-found-it)** · [Is it safe?](docs/TURBO.md#is-that-safe-for-the-analyzer) · [How it's tested](docs/TURBO.md#how-well-is-it-tested) · [The program, with comments](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/blob/main/helper/turbo.s)
 
@@ -76,9 +76,10 @@ It's brand new. So far, it has run in one real analyzer, for nearly nine hours a
 | 💡 Find out what makes the noise | **[Noise finder](docs/NOISE-FINDER.md):** switch a gadget on and off, and see what it puts on the air. It also knows noise from the mains, and helps you to hunt it down |
 | 👻 Know which signals are real | **[Ghost test](docs/GHOST-TEST.md):** strong signals can make the analyzer show others that nobody sends. One key sorts them out |
 | 🌊 Catch what comes and goes | **[Waterfall](docs/WATERFALL.md):** every sweep is a line of color. Go back up to two hours, or record a whole night |
-| ⚡ Miss less of it | **[Turbo](docs/TURBO.md):** two to three times as many sweeps a second, and the analyzer's own keys work while the picture runs |
+| ⚡ Miss less of it | **[Turbo](docs/TURBO.md):** three to four times as many sweeps a second, and the analyzer's own keys work while the picture runs |
 | 🕒 Know who's on the air, and when | **[Band watch](docs/BAND-WATCH.md):** logs every transmission in a band for minutes or for a whole night, and shows how busy each channel is. For example, which of the 104 Meshtastic slots are in use |
 | 🌙 See what drifts, and what happened at night | **[Data log](docs/DATA-LOG.md):** notes the level, frequency and width of up to eight signals with every sweep, for minutes or for days. One chart goes from the whole night down to a single sweep, with events, notes and a report as a PDF |
+| 🕹️ Play on a 1994 spectrum analyzer | **[Apps](docs/APPS.md):** six tools and nine games on its own screen, with its own knob. Shoot down real signals, or list every burst of a remote control |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
 | 🏭 See if it's still as good as new | **[Factory tests](docs/FACTORY-TESTS.md):** its frequencies, its filters, its noise and its false signals, each compared with the factory's limit. Eleven tests from the operating manual, in six minutes and without any other instruments. With a report on one page |
@@ -208,7 +209,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 ## You need
 
 - An Advantest **R3361A**. Other R3261/R3361 models use the same commands and will probably work, but haven't been tried.
-- A **Prologix GPIB-USB** adapter, or on Linux an [**Agilent 82357A** or a **BEIMING S82357**](docs/GPIB.md#agilent-82357a-and-82357b).
+- A **Prologix GPIB-USB** adapter, or an [**Agilent 82357A** or a **BEIMING S82357**](docs/GPIB.md#agilent-82357a-and-82357b). These two were tried on Linux. On Windows, they're new.
 - A computer with **Windows 10/11 or Linux**, and a browser.
 - An antenna. A piece of wire does for a start, and the first three lessons don't need any.
 - If you want to test radios, an [attenuator](docs/TRANSMITTER-CHECK.md#what-goes-in-between) that takes off enough and stands the power.
@@ -316,6 +317,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [The band watch](docs/BAND-WATCH.md) | How to watch a band for hours, how to read the result, and what it can't tell |
 | [The data log](docs/DATA-LOG.md) | How to log signals for hours, how to read the chart, how exact it is, and what's in its files |
 | [Turbo](docs/TURBO.md) | What you gain, when it waits, whether it's safe for the analyzer, and how it works |
+| [Apps](docs/APPS.md) | Six tools and nine games for the analyzer's own screen: how to load and start them, and what they need |
 | [The front panel](docs/FRONT-PANEL.md) | What you can click, SAVE and RECALL, and what works by hand only |
 | [Screenshots](docs/SCREENSHOT.md) | The analyzer's own screen as a picture, and how that works |
 | [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't, on the computer or in the analyzer |
@@ -330,13 +332,13 @@ The input guard belongs to the control page. Command-line commands bypass it.
 ## Questions and answers
 
 **How fast is the live picture?**<br>
-About 4 new sweeps a second, and 6 to 16 with [Turbo](docs/TURBO.md). The analyzer sets the limit: normally, it sends 24 kB/s, and the adapter could do about 450. The baud rate makes no difference. Here are the [measurements](docs/GPIB.md#how-fast-is-it).
+About 4 new sweeps a second, and 8 to 20 with [Turbo](docs/TURBO.md). The analyzer sets the limit: normally, it sends 24 kB/s, and the adapter could do about 450. The baud rate makes no difference. Here are the [measurements](docs/GPIB.md#how-fast-is-it).
 
 **Does it need the internet?**<br>
 No. The page comes from the program itself, and nothing is sent anywhere. Only the links to these guides lead to GitHub.
 
 **Can it damage my analyzer?**<br>
-It refuses commands that change the calibration memory. [Turbo](docs/TURBO.md#is-that-safe-for-the-analyzer) puts a small program into the analyzer's working memory, but only if you switch it on, and it's gone when the analyzer is switched off. The real danger is too much power at INPUT, and against that only an attenuator helps. EasyATE tells you which one, and warns you if a signal gets close to the limit.
+It refuses commands that change the calibration memory. [Turbo](docs/TURBO.md#is-that-safe-for-the-analyzer) puts a small program into the analyzer's working memory, but only if you switch it on, and it's gone when the analyzer is switched off. So do the [apps](docs/APPS.md#is-that-safe-for-the-analyzer), and two of them stay until you take them out. The real danger is too much power at INPUT, and against that only an attenuator helps. EasyATE tells you which one, and warns you if a signal gets close to the limit.
 
 **It says that no adapter was found.**<br>
 On Linux it's usually the access to the port, on Windows the driver: see [Get started](#get-started). Another program that uses the adapter can be the reason, too. If you have several, `--port NAME` picks one.
@@ -345,7 +347,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Plug it into the same computer again. The picture comes back by itself, and so does a data log that was running. If Windows says that it doesn't recognize the device, leave it unplugged for half a minute first.
 
 **Do other GPIB adapters work?**<br>
-On Linux, the **Agilent 82357A** does, as fast as the Prologix. It needs a file and a line in the terminal once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. The 82357B itself is built in, but hasn't been tried. On Windows, only the Prologix works. Any other adapter that takes the Prologix's `++` commands may work, too.
+The **Agilent 82357A** does, as fast as the Prologix. It needs a file, and one step in your system once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. Both were tried on Linux only. On Windows, they're new, and so is the 82357B itself everywhere: [reports are welcome](#you-can-help). Any other adapter that takes the Prologix's `++` commands may work, too.
 
 **Where are my files?**<br>
 Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `factory-tests`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
@@ -375,7 +377,8 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Data log: how levels and frequencies drift, and what happens at night, with every sweep, for minutes or for days (1.15)
 - [x] Agilent 82357A and BEIMING S82357 as GPIB adapters on Linux (1.16)
 - [x] Factory tests: eleven tests from the manual that need no other instruments, with a report on one page (1.17)
-- [ ] The Agilent and the BEIMING on Windows, too
+- [x] Apps: tools and games that run on the analyzer's own screen (1.18)
+- [x] The Agilent and the BEIMING on Windows, too (1.18, waiting for reports)
 - [ ] The filter check for amplifiers
 - [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
@@ -404,10 +407,12 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 
 | File | |
 |---|---|
-| `src/prologix.rs` | GPIB adapter |
+| `src/prologix.rs`, `src/agilent.rs` | GPIB adapters |
 | `src/r3361.rs` | Analyzer driver |
 | `src/r3361/turbo.rs` | Turbo: loads its program into the analyzer, and reads the pictures |
 | `helper/` | That program, for the analyzer's 68000 processor, and a small assembler for it |
+| `src/apps.rs`, `src/r3361/apps.rs` | Apps: looks what's in the analyzer, loads them, and takes them out |
+| `apps/` | The apps themselves, and what turns them into code for the 68000 |
 | `src/calwizard.rs` | Calibration steps and limits |
 | `src/health.rs` | The health record: reads and keeps the results of CAL ALL |
 | `src/factory.rs` | The factory tests: measures, and compares with the limits |

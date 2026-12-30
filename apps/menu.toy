@@ -1,0 +1,68 @@
+int chosen;
+func row(i, on) {
+    int y; y = 60 + i * 29;
+    colour(0); rect(170, y - 3, 850, y + 21); if (on) { colour(1); rect(170, y - 3, 850, y + 21); }
+    if (on) { ink = 8; } else { ink = 2; }
+    text(180, y, appname(i)); ink = 2; text(424, y, appline(i));
+}
+func menu() {
+    int i, k, was;
+    while (!pc) {
+        dead = 0; title("Programs", "Knob: choose    Softkey 1: start    6: back"); colour(1); box(L, T, R, B);
+        if (chosen < 0 || chosen >= APPS) { chosen = 0; }
+        for (i = 0; i < APPS; i++) { row(i, i == chosen); }
+        label(0, "Start", " "); label(1, " ", " "); label(2, " ", " "); label(3, " ", " "); label(4, " ", " "); label(5, "Quit", " ");
+        nokeys(); k = 0;
+        while (!dead && k != K1) {
+            k = key(); seed = seed + 1; was = chosen;
+            if ((k == RIGHT || k == DOWN) && chosen < APPS - 1) { chosen += 1; }
+            if ((k == LEFT || k == UP) && chosen > 0) { chosen -= 1; }
+            if (was != chosen) { row(was, 0); row(chosen, 1); }
+        }
+        if (dead) { return; }
+        for (i = 0; i < 5; i++) { label(i, " ", " "); }
+        if (seed == 0) { seed = 12345; }
+        nokeys(); if (!dead) { runapp(chosen); }
+        dead = 0;
+    }
+}
+asm begin() {
+; called like a routine of the USER menu: (1, position) draws the softkey, (0, position) it was pressed
+        TST.L 4(A7)
+        BEQ.S be1
+        MOVE.L 8(A7),D0
+        PEA apps1
+        PEA apps2
+        CLR.L -(A7)
+        MOVE.L D0,-(A7)
+        JSR $FAD4
+        LEA 16(A7),A7
+        RTS
+be1:    MOVEM.L D0-D7/A0-A6,-(A7)
+        LEA vars,A4
+        LEA $1A8000,A5
+        CMPI.L #entry,$10D678       ; keep the firmware's memory manager away from here
+        BLS.S be2
+        CMPI.L #entry,$10D67C
+        BHI.S be3                   ; it has got here already: better not
+        MOVE.L #entry,$10D678
+be2:    LEA [taken],A0
+        MOVE.L A0,[nexttaken]
+        MOVE.B #$FF,(A0)
+        CLR.W [pc]
+        CLR.W $1000C8
+        BSR f_menu
+        MOVEQ #$20,D0               ; everything as the firmware expects it
+        BSR f_gw
+        MOVEQ #15,D0
+        BSR f_gw
+        JSR $6546
+        JSR $E5D6
+        JSR $21052
+        CLR.W $1000C8
+        CMPI.B #$FF,$1000CE
+        BEQ.S be3
+        MOVE.W #1,$1000C8
+be3:    MOVEM.L (A7)+,D0-D7/A0-A6
+        RTS
+}

@@ -1,0 +1,60 @@
+// Writes down the strongest signal of each interval, for hours, without a PC. The list stays until the analyzer is switched off
+// 8 bytes each: long (time in 1/16 s) << 2 | lowest 2 bits of kHz, long (kHz >> 2) << 12 | (0.1 dBm + 2000). collect.py gets it
+const LOGMAX = 4800;
+long loghead[8]; long logdata[9600];       // head: "LOG1", entries, interval in 0.1 s, 0.1 s so far, start kHz, stop kHz, sweeps, 1 = runs
+table int every = 10, 50, 100, 300, 600, 3000;
+int logstep;
+func logline(n) {
+    // one entry in words
+    long a, b; a = logdata[n * 2]; b = logdata[n * 2 + 1]; clock(176, 416, a >> 6); number(320, 416, (((b >> 12) & 0xFFFFF) << 2) + (a & 3), 9, 3); text(470, 416, "MHz"); number(536, 416, (b & 4095) - 2000, 7, 1); text(654, 416, "dBm");
+}
+func logshow() {
+    // the whole log as a picture: level over time
+    int i, x, y, was; long n, k; n = loghead[1]; colour(0); rect(L + 1, 121, R - 1, 399); colour(8); was = -1;
+    if (n == 0) { return; }
+    for (x = 0; x < 698; x++) {
+        if (n > 698) { k = lmul(n, x) / 698; } else { k = x; if (k >= n) { return; } }
+        y = 125 + -((logdata[k * 2 + 1] & 4095) - 2000) / 5; if (y < 122) { y = 122; } if (y > 398) { y = 398; } if (was < 0) { was = y; }
+        line(L + 1 + x, was, L + 1 + x, y); was = y; if ((x & 31) == 0) { key(); }
+    }
+}
+func logy(n) { int y; y = 125 + -((logdata[n * 2 + 1] & 4095) - 2000) / 5; if (y < 122) { return 122; } if (y > 398) { return 398; } return y; }
+func drawlast() { long n; n = loghead[1] - 1; colour(8); line(L + 1 + n, n ? logy(n - 1) : logy(0), L + 1 + n, logy(n)); }
+func logstate() {
+    number(480, 8, loghead[1], 5, 0); text(576, 8, "of 4800"); colour(0); rect(720, 8, 860, 30); if (loghead[7]) { ink = 8; text(720, 8, "running"); ink = 2; } else { text(720, 8, "stopped"); }
+    number(176, 72, loghead[2], 6, 1); text(288, 72, "s each"); clock(432, 72, loghead[3] / 10); text(580, 72, "so far");
+    if (loghead[7]) { label(0, "Stop", " "); } else { label(0, "New log", "   start"); }
+}
+func logstore(level, point) {
+    long n, d, k; n = loghead[1]; if (n >= LOGMAX) { loghead[7] = 0; return; }
+    d = dbm10(level) + 2000; if (d < 0) { d = 0; } if (d > 4095) { d = 4095; }
+    k = khz(point); logdata[n * 2] = (loghead[3] / 10 * 16 + loghead[3] % 10 * 16 / 10) << 2 | (k & 3); logdata[n * 2 + 1] = (k >> 2) << 12 | d; loghead[1] = n + 1;
+}
+func logger() {
+    int k, best, bestat, shown; long next, fine;
+    if (loghead[0] != 0x4C4F4731 || loghead[1] < 0 || loghead[1] > LOGMAX) { loghead[0] = 0x4C4F4731; loghead[1] = 0; loghead[2] = 50; loghead[3] = 0; logstep = 1; }
+    loghead[7] = 0; best = -1; bestat = 0; next = 0; fine = 0;
+    title("Logger", "Knob: seconds per entry"); colour(1); box(L, 120, R, 400); for (k = 0; k < 5; k++) { ink = 1; number(80, 117 + k * 60, -k * 30, 4, 0); ink = 2; } label(2, "Draw", "    anew"); logstate(); logshow(); if (loghead[1]) { logline(loghead[1] - 1); } nokeys();
+    while (!dead) {
+        k = key();
+        if (!loghead[7] && loghead[1] == 0) {
+            if (k == RIGHT && logstep < 5) { logstep += 1; loghead[2] = every[logstep]; logstate(); }
+            if (k == LEFT && logstep > 0) { logstep -= 1; loghead[2] = every[logstep]; logstate(); }
+        }
+        if (k == K1) {
+            if (loghead[7]) { loghead[7] = 0; }
+            else { loghead[1] = 0; loghead[3] = 0; loghead[4] = khz(0); loghead[5] = khz(700); loghead[6] = 0; loghead[7] = 1; best = -1; fine = 0; loghead[2] = every[logstep]; next = loghead[2]; logshow(); }
+            logstate();
+        }
+        if (k == K3) { logshow(); }
+        if (swept() && loghead[7]) {
+            shown = peak(0, 700); if (shown > best) { best = shown; bestat = at; }
+            loghead[6] = loghead[6] + 1; fine = fine + period(); loghead[3] = loghead[3] + fine / 1000; fine = fine % 1000;
+            if (loghead[3] >= next) {
+                logstore(best, bestat); best = -1; next = next + loghead[2]; logline(loghead[1] - 1); logstate();
+                if (loghead[1] <= 698) { drawlast(); } else { if (loghead[1] % 200 == 0) { logshow(); } }
+            }
+        }
+    }
+    loghead[7] = 0;
+}

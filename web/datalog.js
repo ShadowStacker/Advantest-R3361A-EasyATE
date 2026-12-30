@@ -142,7 +142,7 @@ onPlotClick = (i, more) => {
 function setupParts() {
   const F = LG.form, box = htmlOf(`<p>How strong a few signals are, where, and how wide: noted with every sweep, for minutes or for days. The chart shows how they drift while something warms up, and what happened while you were away.</p>
     <div class="box good" id="lg-runs"><b class="lbl">A log is running</b><span></span><div class="btns"><button id="lg-show">Show it</button></div></div>
-    <div id="lg-form"><div class="box do" id="lg-turbo"><b class="lbl">Turbo first</b>It brings two to three times as many sweeps, and tells if one gets lost. Once the log is running, it can't be switched on.<div class="btns"><button id="lg-fast">Switch Turbo on</button></div></div>
+    <div id="lg-form"><div class="box do" id="lg-turbo"><b class="lbl">Turbo first</b>It brings three to four times as many sweeps, and tells if one gets lost. Once the log is running, it can't be switched on.<div class="btns"><button id="lg-fast">Switch Turbo on</button></div></div>
     <div class="box do"><b class="lbl">1. Which signals?</b>Click them in the plot. A log can have up to ${LOG_INKS.length}.<div id="lg-signals"></div><div class="btns"><button id="lg-all" title="Everything that's clear of the noise in the plot, the strongest first">Add all that stand out</button><button id="lg-none">Remove all</button></div></div>
     <div class="box"><b class="lbl">2. How?</b>
       <label class="check" title="When a signal drifts, its window goes along with it"><input type="checkbox" id="lg-follow">Follow signals that drift</label>

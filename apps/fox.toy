@@ -1,0 +1,30 @@
+// Fox hunt: three transmitters are hidden in a maze. Each has the frequency and the strength of a real signal from the live trace
+int fx, fy, foxes, wasbar; long fkhz, flevel, fpoints; long fstart;
+func hidefox() { fx = 1 + rnd(7) * 2; fy = 1 + rnd(7) * 2; if (fx + fy < 10) { fx = 13; } }
+func foxsignal() {
+    // the strongest peak of a third of the band
+    long f; flevel = peak(foxes * 233, foxes * 233 + 232); fkhz = khz(at); f = mean(); if (flevel < f + 300) { flevel = f + 300; }
+}
+func hud() { colour(0); rect(0, 430, 863, 479); ink = 8; number(8, 446, fkhz, 8, 3); text(140, 446, "MHz"); ink = 2; text(520, 446, "Found"); number(604, 446, foxes, 1, 0); text(630, 446, "of 3"); colour(1); box(200, 442, 504, 464); wasbar = 0; }
+func bar() {
+    // how much of it arrives: less with the distance, and most when we look towards it
+    int dx, dy, d, g, x; dx = fx * 256 + 128 - mz[0]; dy = fy * 256 + 128 - mz[1]; if (dx < 0) { dx = -dx; } if (dy < 0) { dy = -dy; } d = dx > dy ? dx + dy / 2 : dy + dx / 2;
+    whereis(fx * 256 + 128, fy * 256 + 128); g = fdeep * 100 / (d + 1); if (g > 100) { g = 100; } if (g < -100) { g = -100; }
+    x = 40 + flevel / 32 + 130 + g - d / 16 + rnd(5); if (x < 2) { x = 2; } if (x > 300) { x = 300; }
+    if (x > wasbar) { colour(8); rect(202 + wasbar, 444, 201 + x, 462); } if (x < wasbar) { colour(0); rect(202 + x, 444, 201 + wasbar, 462); } wasbar = x;
+}
+func fox() {
+    int i, k, d, dx, dy; long secs;
+    while (!dead) {
+        cls(); label(0, "Forward", " "); label(1, "Back", " "); label(2, "Left", " turn"); label(3, "Right", " turn"); ink = 2; while (!dead && !swept()) { }
+        newmaze(12); entermaze(); foxes = 0; foxsignal(); hidefox(); hud(); fstart = ticks; nokeys(); newgame();
+        while (!dead && foxes < 3) {
+            k = key(); while (k != NONE && !dead) { walkkey(k); if (k == K1) { mz[4] = 44; } if (k == K2) { mz[4] = -44; } if (k == K3) { mz[3] = mz[3] - 32; } if (k == K4) { mz[3] = mz[3] + 32; } k = key(); }
+            view(); bar(); if (whereis(fx * 256 + 128, fy * 256 + 128)) { figure(1); }
+            dx = fx * 256 + 128 - mz[0]; dy = fy * 256 + 128 - mz[1]; if (dx < 150 && dx > -150 && dy < 150 && dy > -150) { foxes += 1; swept(); if (foxes < 3) { foxsignal(); hidefox(); } hud(); wide = 1; ink = 8; text(690, 444, "Found it!"); wide = 0; ink = 2; }
+            frame();
+        }
+        secs = (ticks - fstart) / 25; fpoints = 1000 - secs * 3; if (fpoints < 100) { fpoints = 100; }
+        if (!dead) { if (!over("All three found", fpoints)) { return; } }
+    }
+}

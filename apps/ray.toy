@@ -1,0 +1,373 @@
+// The first-person view of the maze in ../on-screen, for more than one program. Made from maze.s by hand: middle at line 222, walls up to 200 high each way.
+// mz: 0 x, 1 y (1/256 cells), 2 angle, 3 where it turns to, 4 speed, 18 frames, 20 = 1: stepped into a cell with a 1; from byte 48 the map, 16 x 16 bytes; from byte 304
+// the 216 columns as they are on the screen: half height, colour
+int mz[600];
+asm view() {
+mz_px    = 0                ; where we are: cell and 1/256
+mz_py    = 2
+mz_ang   = 4                ; 512 to the circle
+mz_aim   = 6                ; where the angle is going to
+mz_speed = 8
+mz_rayx  = 10               ; direction of the ray, 1.14 and 16 bits more
+mz_rayy  = 14
+mz_stepx = 18
+mz_stepy = 22
+mz_xup   = 26               ; how far to the mz_next cell, both ways
+mz_xdn   = 28
+mz_yup   = 30
+mz_ydn   = 32
+mz_color = 34
+mz_frames = 36
+mz_left  = 38               ; columns still to do
+mz_done  = 40
+mz_clock = 42
+mz_map   = 48               ; 256 bytes
+mz_taken = 1168             ; which of these is mz_next
+mz_keys  = 1172             ; 24 bytes: mz_keys, FF at the end
+mz_cols  = 304              ; the columns as they are on the screen: half height, colour
+        MOVE.L A4,-(A7)
+        LEA arr_mz,A3
+        MOVE.W #-1,mz_color(A3)
+        MOVE.W mz_aim(A3),D0           ; turn: half of what's missing, 7 at most
+        SUB.W mz_ang(A3),D0
+        BEQ.S mz_t3
+        MOVE.W D0,D1
+        ASR.W #1,D1
+        BPL.S mz_t1
+        CMPI.W #-7,D1
+        BGE.S mz_t2
+        MOVEQ #-7,D1
+        BRA.S mz_t2
+mz_t1:     BNE.S mz_t4
+        MOVEQ #1,D1
+mz_t4:     CMPI.W #7,D1
+        BLE.S mz_t2
+        MOVEQ #7,D1
+mz_t2:     ADD.W D1,mz_ang(A3)
+mz_t3:     MOVE.W mz_ang(A3),D0
+        BSR mz_sin
+        MOVE.W D1,D3                ; D3: sine, D2: cosine
+        MOVE.W mz_ang(A3),D0
+        ADDI.W #128,D0
+        BSR mz_sin
+        MOVE.W D1,D2
+; mz_walk, if there's no wall
+        MOVE.W mz_speed(A3),D6
+        BEQ mz_w9
+        BPL.S mz_w1
+        ADDQ.W #4,mz_speed(A3)
+        BRA.S mz_w2
+mz_w1:     SUBQ.W #4,mz_speed(A3)
+mz_w2:     MOVE.W D2,D0
+        MOVEQ #0,D4
+        BSR mz_go
+        MOVE.W D3,D0
+        MOVEQ #2,D4
+        BSR mz_go
+mz_w9:
+; the first ray, and the step from one to the mz_next: the view is 67 degrees wide
+        MOVE.W D3,D0                ; sideways: (-mz_sin, cos) * 0.66
+        NEG.W D0
+        MULS #21627,D0
+        ADD.L D0,D0
+        SWAP D0
+        MOVE.W D2,D1
+        MULS #21627,D1
+        ADD.L D1,D1
+        SWAP D1
+        SUB.W D0,D2
+        SUB.W D1,D3
+        SWAP D2
+        CLR.W D2
+        SWAP D3
+        CLR.W D3
+        MOVE.L D2,mz_rayx(A3)
+        MOVE.L D3,mz_rayy(A3)
+        EXT.L D0
+        ASL.L #8,D0
+        ADD.L D0,D0
+        DIVS #216,D0
+        EXT.L D0
+        ASL.L #8,D0
+        MOVE.L D0,mz_stepx(A3)
+        EXT.L D1
+        ASL.L #8,D1
+        ADD.L D1,D1
+        DIVS #216,D1
+        EXT.L D1
+        ASL.L #8,D1
+        MOVE.L D1,mz_stepy(A3)
+        MOVEQ #0,D0                 ; to the mz_next cell, both ways
+        MOVE.B mz_px+1(A3),D0
+        MOVE.W D0,mz_xdn(A3)
+        NEG.W D0
+        ADDI.W #256,D0
+        MOVE.W D0,mz_xup(A3)
+        MOVEQ #0,D0
+        MOVE.B mz_py+1(A3),D0
+        MOVE.W D0,mz_ydn(A3)
+        NEG.W D0
+        ADDI.W #256,D0
+        MOVE.W D0,mz_yup(A3)
+        LEA mz_cols(A3),A4
+        LEA mz_map(A3),A0
+        SUBA.L A1,A1                ; the column's mz_left side
+        MOVE.W #215,mz_left(A3)
+
+; ---------- one column
+mz_col:    MOVE.W mz_rayx(A3),D4
+        BMI.S mz_c1
+        MOVEQ #1,D6
+        MOVE.W mz_xup(A3),D2
+        BRA.S mz_c2
+mz_c1:     NEG.W D4
+        MOVEQ #-1,D6
+        MOVE.W mz_xdn(A3),D2
+mz_c2:     MOVEQ #-1,D0
+        CMPI.W #$101,D4
+        BCS.S mz_c3
+        MOVE.L #$1000000,D0
+        DIVU D4,D0                  ; D0: how far from one x line to the mz_next
+mz_c3:     MULU D0,D2
+        LSR.L #8,D2                 ; D2: how far to the first one
+        MOVE.W mz_rayy(A3),D4
+        BMI.S mz_c4
+        MOVEQ #16,D7
+        MOVE.W mz_yup(A3),D3
+        BRA.S mz_c5
+mz_c4:     NEG.W D4
+        MOVEQ #-16,D7
+        MOVE.W mz_ydn(A3),D3
+mz_c5:     MOVEQ #-1,D1
+        CMPI.W #$101,D4
+        BCS.S mz_c6
+        MOVE.L #$1000000,D1
+        DIVU D4,D1                  ; D1, D3: the same for the y lines
+mz_c6:     MULU D1,D3
+        LSR.L #8,D3
+        MOVE.W mz_py(A3),D5            ; D5: the cell
+        LSR.W #4,D5
+        ANDI.W #$F0,D5
+        OR.B mz_px(A3),D5
+mz_walk:   CMP.W D2,D3
+        BCS.S mz_wy
+        ADD.W D6,D5
+        TST.B 0(A0,D5.W)
+        BNE.S mz_hitx
+        ADD.W D0,D2
+        BCC.S mz_walk
+        MOVEQ #-1,D2
+        BRA.S mz_walk
+mz_wy:     ADD.W D7,D5
+        TST.B 0(A0,D5.W)
+        BNE.S mz_hity
+        ADD.W D1,D3
+        BCC.S mz_walk
+        MOVEQ #-1,D3
+        BRA.S mz_walk
+mz_hitx:   MOVE.W mz_rayy(A3),D4          ; where on the wall
+        MULS D2,D4
+        SWAP D4
+        ADD.W mz_py(A3),D4
+        MOVE.W D2,D3
+        MOVEQ #10,D1
+        BRA.S mz_h1
+mz_hity:   MOVE.W mz_rayx(A3),D4
+        MULS D3,D4
+        SWAP D4
+        ADD.W mz_px(A3),D4
+        MOVEQ #2,D1
+mz_h1:     ADDI.B #10,D4               ; a seam where two blocks meet
+        CMPI.B #20,D4
+        BCC.S mz_h2
+        EORI.W #8,D1
+mz_h2:     CMPI.B #1,0(A0,D5.W)        ; the way out shimmers
+        BNE.S mz_h3
+        MOVE.W mz_frames(A3),D1
+        LSR.W #1,D1
+        ADD.B D4,D1
+        LSR.B #2,D1
+        ANDI.W #8,D1
+        ADDQ.W #2,D1
+mz_h3:     MOVE.W #200,D2             ; half of the wall's height
+        CMPI.W #1050,D3
+        BCS.S mz_h4
+        MOVE.L #209920,D2
+        DIVU D3,D2
+mz_h4:     LEA 3(A1),A2
+        MOVE.W (A4),D0              ; what's there now
+        CMP.W 2(A4),D1
+        BNE.S mz_new
+        CMP.W D0,D2
+        BEQ mz_next
+        BCS.S mz_less
+        BSR mz_paint                   ; higher: a piece on top and one below
+        MOVE.W #$550,D3
+        MOVE.W #222,D4
+        SUB.W D2,D4
+        MOVE.W #221,D5
+        SUB.W D0,D5
+        BSR mz_rect
+        MOVE.W #222,D4
+        ADD.W D0,D4
+        MOVE.W #221,D5
+        ADD.W D2,D5
+        BSR mz_rect
+        BRA.S mz_keep
+mz_new:    BSR mz_paint                   ; another colour: all of it
+        MOVE.W #$550,D3
+        MOVE.W #222,D4
+        SUB.W D2,D4
+        MOVE.W #221,D5
+        ADD.W D2,D5
+        BSR mz_rect
+        CMP.W D0,D2
+        BCC.S mz_keep
+mz_less:   MOVE.W #$450,D3             ; lower: clear what's too much
+        MOVE.W #222,D4
+        SUB.W D0,D4
+        MOVE.W #221,D5
+        SUB.W D2,D5
+        BSR mz_rect
+        MOVE.W #222,D4
+        ADD.W D2,D4
+        MOVE.W #221,D5
+        ADD.W D0,D5
+        BSR mz_rect
+mz_keep:   MOVE.W D2,(A4)
+        MOVE.W D1,2(A4)
+mz_next:   ADDQ.L #4,A4
+        LEA 4(A1),A1
+        MOVE.L mz_stepx(A3),D0
+        ADD.L D0,mz_rayx(A3)
+        MOVE.L mz_stepy(A3),D0
+        ADD.L D0,mz_rayy(A3)
+        SUBQ.W #1,mz_left(A3)
+        BPL mz_col
+        ADDQ.W #1,mz_frames(A3)
+        BRA mz_done9
+
+mz_rect:   BTST #6,(A5)                ; the chip has room for one more word. (Its manual promises no more than that)
+        BEQ.S mz_rect
+        MOVE.W D3,(A5)
+mz_r2:     BTST #6,(A5)
+        BEQ.S mz_r2
+        MOVE.W A1,(A5)
+mz_r3:     BTST #6,(A5)
+        BEQ.S mz_r3
+        MOVE.W D4,(A5)
+mz_r4:     BTST #6,(A5)
+        BEQ.S mz_r4
+        MOVE.W A2,(A5)
+mz_r5:     BTST #6,(A5)
+        BEQ.S mz_r5
+        MOVE.W D5,(A5)
+        RTS
+mz_paint:  CMP.W mz_color(A3),D1
+        BEQ.S mz_p1
+        MOVE.W D1,mz_color(A3)
+        MOVE.W D0,-(A7)
+        MOVEQ #$20,D0
+        BSR.S mz_put2
+        MOVE.W (A7)+,D0
+mz_p1:     RTS
+mz_put2:   BTST #6,(A5)
+        BEQ.S mz_put2
+        MOVE.W D0,(A5)
+mz_p3:     BTST #6,(A5)
+        BEQ.S mz_p3
+        MOVE.W D1,(A5)
+        RTS
+
+mz_go:     MULS D6,D0
+        ASL.L #2,D0
+        SWAP D0                     ; 1/256 cells
+        BEQ.S mz_g9
+        MOVEQ #64,D1                ; keeps a quarter of a cell away from the walls
+        TST.W D0
+        BPL.S mz_o1
+        NEG.W D1
+mz_o1:     ADD.W D0,D1
+        MOVE.L (A3),D5              ; x and y
+        TST.W D4
+        BNE.S mz_o2
+        SWAP D5
+        ADD.W D1,D5
+        SWAP D5
+        BRA.S mz_o3
+mz_o2:     ADD.W D1,D5
+mz_o3:     MOVE.W D5,D1                ; the cell there
+        LSR.W #4,D1
+        ANDI.W #$F0,D1
+        SWAP D5
+        LSR.W #8,D5
+        OR.W D5,D1
+        LEA mz_map(A3),A0
+        MOVE.B 0(A0,D1.W),D1
+        BEQ.S mz_o4
+        CMPI.B #1,D1
+        BNE.S mz_g9
+        MOVE.W #1,mz_done(A3)          ; out!
+        RTS
+mz_o4:     ADD.W D0,0(A3,D4.W)
+mz_g9:     RTS
+
+mz_sin:    ANDI.W #511,D0              ; D0: the angle, D1: 1.14
+        MOVE.W D0,D1
+        ANDI.W #127,D0
+        BTST #7,D1
+        BEQ.S mz_s1
+        NEG.W D0
+        ADDI.W #128,D0
+mz_s1:     ADD.W D0,D0
+        LEA tab_sines,A0
+        MOVE.W 0(A0,D0.W),D0
+        BTST #8,D1
+        BEQ.S mz_s2
+        NEG.W D0
+mz_s2:     MOVE.W D0,D1
+        RTS
+
+mz_done9:  MOVEA.L (A7)+,A4
+        MOVE.W #-1,v_pen(A4)
+        RTS
+}
+int stackx[60], stacky[60];
+func at_(x, y) { return m[mz + 48 + y * 16 + x]; }
+func setcell(x, y, v) { m[mz + 48 + y * 16 + x] = v; }
+table int stepx4 = 1, 0, -1, 0; table int stepy4 = 0, 1, 0, -1;
+func newmaze(holes) {
+    // rooms on odd numbers, dug out one after the other; then some walls less, so that there's more than one way
+    int x, y, n, i, d, ok; for (i = 0; i < 256; i++) { m[mz + 48 + i] = 255; }
+    x = 1; y = 1; n = 0; setcell(1, 1, 0); stackx[0] = 1; stacky[0] = 1;
+    while (n >= 0) {
+        x = stackx[n]; y = stacky[n]; ok = 0; d = rnd(4);
+        for (i = 0; i < 4 && !ok; i++) { d = (d + 1) & 3; if (x + stepx4[d] * 2 > 0 && x + stepx4[d] * 2 < 15 && y + stepy4[d] * 2 > 0 && y + stepy4[d] * 2 < 15) { if (at_(x + stepx4[d] * 2, y + stepy4[d] * 2)) { ok = 1; } } }
+        if (ok) { setcell(x + stepx4[d], y + stepy4[d], 0); x = x + stepx4[d] * 2; y = y + stepy4[d] * 2; setcell(x, y, 0); n += 1; stackx[n] = x; stacky[n] = y; } else { n -= 1; }
+    }
+    for (i = 0; i < holes; i++) { x = 2 + rnd(11); y = 1 + rnd(6) * 2 + 1; if (rnd(2)) { d = x; x = y; y = d; } if (x < 14 && y < 14) { setcell(x, y, 0); } }
+}
+func entermaze() { int i; mz[0] = 0x180; mz[1] = 0x180; mz[2] = 0; mz[3] = 0; mz[4] = 0; mz[18] = 0; mz[20] = 0; if (at_(2, 1)) { mz[2] = 128; mz[3] = 128; } for (i = 0; i < 216; i++) { mz[152 + i * 2] = 0; mz[153 + i * 2] = 2; } }
+func walkkey(k) {
+    if (k == LEFT) { mz[3] = mz[3] - 8; } if (k == RIGHT) { mz[3] = mz[3] + 8; } if (k == UP) { mz[4] = 44; } if (k == DOWN) { mz[4] = -44; }
+}
+long fdeep, fside; int fcol, fhigh;
+func whereis(x, y) {
+    // a thing in the maze, as seen from here: fdeep in 1/256 cells, fcol its column, fhigh half the height of a wall there. 0 = behind us
+    int dx, dy; dx = x - mz[0]; dy = y - mz[1]; fdeep = (dx * cos(mz[2]) + dy * sin(mz[2])) >> 14; fside = (dy * cos(mz[2]) - dx * sin(mz[2])) >> 14;
+    if (fdeep < 40) { return 0; } fcol = 108 + fside * 164 / fdeep; fhigh = 52480 / fdeep; if (fcol < -100 || fcol > 316) { return 0; } return 1;
+}
+table byte figtop = 9, 6, 2, 0, 0, 0, 0, 2, 6, 9; table byte figend = 13, 11, 16, 16, 12, 12, 16, 16, 11, 13;
+func limit422(y) { if (y > 421) { return 421; } return y; }
+func figure(c) {
+    // draws it, column by column, where no wall is in front. Returns how many columns can be seen. 10 wide, 16 high
+    int w, i, x, u, a, h, seen; seen = 0; w = fhigh * 2 / 5; if (w < 3) { w = 3; } h = fhigh; if (h > 200) { h = 200; }
+    for (i = 0; i < w; i++) {
+        x = fcol - w / 2 + i; if (x < 0 || x > 215) { continue; } if (mz[152 + x * 2] >= fhigh && mz[153 + x * 2] != 99) { continue; }
+        u = i * 10 / w; seen += 1; colour(c); a = 221 + fhigh / 3; if (a > 422) { continue; }
+        rect(x * 4, limit422(a + figtop[u] * fhigh / 24), x * 4 + 3, limit422(a + figend[u] * fhigh / 24));
+        if (u == 3 || u == 6) { colour(8); rect(x * 4, limit422(a + fhigh / 8), x * 4 + 3, limit422(a + fhigh / 5)); }
+        if (mz[152 + x * 2] < h) { mz[152 + x * 2] = h; } mz[153 + x * 2] = 99;
+    }
+    return seen;
+}

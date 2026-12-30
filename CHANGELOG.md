@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0
+
+- **Apps for the analyzer's own screen:** six tools and nine games that run on the analyzer itself, with its knob and keys, also without a computer. Among them are a burst catcher that lists every transmission, a hopping watch over four bands, a tuning helper with huge digits, Asteroids, Snake, and invaders made of real signals. The new tab **Apps** loads them in about a minute and a half, and tells which keys to press. More in the [guide](docs/APPS.md)
+- **Turbo is faster once more:** 14 sweeps a second in full span instead of 12, twice as many as before at 5 MHz, and up to 20 with sweeps of 30 ms. It lets the analyzer wait only as long as it has to. [How that works](docs/TURBO.md#for-programmers)
+- **The Agilent 82357A, 82357B and the BEIMING S82357 on Windows,** without any other GPIB software. You choose Windows' own driver for them once, see the [guide](docs/GPIB.md#on-windows). That's new and needs [reports](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues)
+
 ## 1.17.0
 
 - **Factory tests:** does your analyzer still do what its factory promised 30 years ago? EasyATE runs eleven tests from the operating manual, all that need no other instruments, in about six minutes. They cover its frequencies, the noise beside a signal, every filter, its own noise, false signals, and what leaks from the tracking generator, each with the factory's limit. In plain words, you read what a test means, and what helps if it fails. More in the [guide](docs/FACTORY-TESTS.md)

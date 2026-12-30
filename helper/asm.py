@@ -108,6 +108,7 @@ class Asm:
             r = int(args[1][1])
             if args[0][0] == '#': n = s.num(args[0][1:]); assert 1 <= n <= 8; return [0xE000 | (n & 7) << 9 | left << 8 | SZ[z] << 6 | k << 3 | r]
             return [0xE020 | int(args[0][1]) << 9 | left << 8 | SZ[z] << 6 | k << 3 | r]
+        if name[0] == 'S' and name[1:] in CC and len(args) == 1: e = E(args[0], 'B'); return [0x50C0 | CC.index(name[1:]) << 8 | field(e)] + e[2]
         if name[:2] == 'DB' and name[2:] in CC + ['RA']:
             c = 1 if name[2:] == 'RA' else CC.index(name[2:]); return [0x50C8 | c << 8 | int(args[0][1]), s.num(args[1]) - (s.at + 2) & 0xFFFF]
         if name in ('BRA', 'BSR') or name[0] == 'B' and name[1:] in CC:

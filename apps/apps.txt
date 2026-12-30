@@ -1,0 +1,13 @@
+hop|Hopping watch|Four bands in turn
+bursts|Burst catcher|Lists every transmission
+logger|Logger|Strongest signal, for hours
+tuner|Tuning helper|Huge level, bar and best
+heat|Heat view|How often a level occurs
+invaders|Signal Invaders|Real peaks come down
+lander|Spectrum Lander|Land between the peaks
+breakout|Breakout|A wall of signals
+snake|Snake|Eats the strongest signals
+blocks|Falling Blocks|Ten wide, twenty high
+asteroids|Asteroids|Turn, thrust, fire
+fox|Fox hunt|Real signals in a maze
+shooter|Interference|Shooter in a maze

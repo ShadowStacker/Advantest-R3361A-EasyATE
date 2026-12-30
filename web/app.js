@@ -1,7 +1,7 @@
 // Side panels, menus, keyboard shortcuts, and parts of the page in windows of their own. Starts everything.
 
 // ---------- side panels ----------
-const PANELS = { ex: "explore", sv: "survey", bw: "bandpane", dl: "logpane", gt: "ghostpane", nf: "noisepane", fc: "filterpane", tx: "txpane", learn: "learn", wiz: "wizard", ft: "factorypane" };
+const PANELS = { ex: "explore", sv: "survey", bw: "bandpane", dl: "logpane", gt: "ghostpane", nf: "noisepane", fc: "filterpane", tx: "txpane", learn: "learn", wiz: "wizard", ft: "factorypane", ap: "appspane" };
 const panelOpen = id => !$(PANELS[id]).hidden;
 async function showPanel(id) {
   const was = Object.keys(PANELS).find(panelOpen);
@@ -23,6 +23,7 @@ async function showPanel(id) {
   if (id === "learn") renderLearn();
   if (id === "wiz") { renderWizard(); pollWizard(); }
   if (id === "ft") openFactory();
+  if (id === "ap") openApps();
 }
 const togglePanel = id => showPanel(panelOpen(id) ? null : id);
 document.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => togglePanel(b.dataset.panel));
@@ -109,14 +110,14 @@ const MENUS = {
     ["Calibration wizard", "", () => togglePanel("wiz"), () => panelOpen("wiz")], ["Factory tests", "", () => togglePanel("ft"), () => panelOpen("ft")], ["Health record…", "", () => openHealth()], ["Back up calibration and firmware…", "", openBackups],
   ],
   Window: [
-    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "", () => togglePanel("bw"), () => panelOpen("bw")], ["Data log", "", () => togglePanel("dl"), () => panelOpen("dl")], ["Ghost test", "", () => togglePanel("gt"), () => panelOpen("gt")], ["Noise finder", "", () => togglePanel("nf"), () => panelOpen("nf")], ["Filter check", "", () => togglePanel("fc"), () => panelOpen("fc")], ["Transmitter check", "", () => togglePanel("tx"), () => panelOpen("tx")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
+    ["Front panel", "V", () => showFront(!frontOpen()), frontOpen], ["Explore", "", () => togglePanel("ex"), () => panelOpen("ex")], ["Survey", "", () => togglePanel("sv"), () => panelOpen("sv")], ["Band watch", "", () => togglePanel("bw"), () => panelOpen("bw")], ["Data log", "", () => togglePanel("dl"), () => panelOpen("dl")], ["Ghost test", "", () => togglePanel("gt"), () => panelOpen("gt")], ["Noise finder", "", () => togglePanel("nf"), () => panelOpen("nf")], ["Filter check", "", () => togglePanel("fc"), () => panelOpen("fc")], ["Transmitter check", "", () => togglePanel("tx"), () => panelOpen("tx")], ["Learn", "", () => togglePanel("learn"), () => panelOpen("learn")], ["Apps for its own screen", "", () => togglePanel("ap"), () => panelOpen("ap")], ["Terminal", "T", () => setTerm(!termOpen()), termOpen], 0,
     ["Front panel in its own window", "", () => { if (away.front) return putBack("front"); if (!frontOpen()) showFront(true); popOut("front"); }, () => !!away.front],
     ["Plot in its own window", "", () => away.plotbox ? putBack("plotbox") : popOut("plotbox"), () => !!away.plotbox],
     ["Terminal in its own window", "", () => { if (away.term) return putBack("term"); if (!termOpen()) setTerm(true); popOut("term"); }, () => !!away.term],
   ],
   Help: [
     ["Short lessons", "L", () => togglePanel("learn"), () => panelOpen("learn")], ["Keyboard and mouse", "?", help], 0,
-    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: your SDR as a partner", "", () => visit("docs/SDR.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: data log", "", () => visit("docs/DATA-LOG.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: filter check", "", () => visit("docs/FILTER-CHECK.md")], ["Guide: transmitter check", "", () => visit("docs/TRANSMITTER-CHECK.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: screenshots", "", () => visit("docs/SCREENSHOT.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: factory tests", "", () => visit("docs/FACTORY-TESTS.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
+    ["Guide: explore, listen, learn", "", () => visit("docs/EXPLORE.md")], ["Guide: your SDR as a partner", "", () => visit("docs/SDR.md")], ["Guide: survey", "", () => visit("docs/SURVEY.md")], ["Guide: band watch", "", () => visit("docs/BAND-WATCH.md")], ["Guide: data log", "", () => visit("docs/DATA-LOG.md")], ["Guide: ghost test", "", () => visit("docs/GHOST-TEST.md")], ["Guide: noise finder", "", () => visit("docs/NOISE-FINDER.md")], ["Guide: filter check", "", () => visit("docs/FILTER-CHECK.md")], ["Guide: transmitter check", "", () => visit("docs/TRANSMITTER-CHECK.md")], ["Guide: saved settings", "", () => visit("docs/SAVED-SETTINGS.md")], ["Guide: front panel", "", () => visit("docs/FRONT-PANEL.md")], ["Guide: screenshots", "", () => visit("docs/SCREENSHOT.md")], ["Guide: calibration", "", () => visit("docs/CALIBRATION.md")], ["Guide: factory tests", "", () => visit("docs/FACTORY-TESTS.md")], ["Guide: health record", "", () => visit("docs/HEALTH.md")], ["Guide: apps", "", () => visit("docs/APPS.md")], ["Guide: Turbo", "", () => visit("docs/TURBO.md")], ["Guide: backups", "", () => visit("docs/BACKUPS.md")], ["Guide: input protection", "", () => visit("docs/INPUT-PROTECTION.md")], 0,
     ["About EasyATE", "", () => { $("aboutver").textContent = "Version " + (S.version || "?"); $("aboutdlg").showModal(); }],
   ],
 };
