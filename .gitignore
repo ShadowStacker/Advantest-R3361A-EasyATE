@@ -4,6 +4,7 @@
 /dist/
 # your own analyzer's data
 /backups/
+/factory-tests/
 /filters/
 # the adapters' firmware is Agilent's
 /firmware/

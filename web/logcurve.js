@@ -10,8 +10,6 @@ const averageOf = list => list.reduce((a, b) => a + b, 0) / list.length;
 const fineOf = d => Math.max(1, (d.settings.stop - d.settings.start) / 700 / 100);
 // `over`: the signal was off the top of the screen, so it was stronger than that
 const overSign = over => over ? "> " : "", levelSaid = (v, over, digits = 2) => overSign(over) + fmtL(v, "dBm", digits);
-// how far a frequency has moved
-const movedF = hz => (hz > 0 ? "+" : "") + minus(fmtF(hz));
 
 // ---------- the time ----------
 const TIME_STEPS = [.1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800].map(s => s * 1e3);

@@ -5,7 +5,7 @@
 //! analyzer can start its sweeps in step with the mains. With a span of zero, a sweep shows how the level at one frequency
 //! goes up and down. If it does so in step with the mains, the mains is behind it.
 use crate::guard::strongest;
-use crate::measure::{go_near, level, screen, settle, Limits, Stop, Task, ATT, REF};
+use crate::measure::{go_near, level, mean, screen, settle, Limits, Stop, Task, ATT, REF};
 use crate::prologix::Res;
 use crate::r3361::{freq_code, Settings, Val, POINTS, R3361};
 use crate::saved::Setup;
@@ -54,10 +54,6 @@ impl Cycle {
     fn pulses(&self) -> bool {
         self.sure > SURE && self.swing >= LEAST
     }
-}
-
-fn mean(v: &[f64]) -> f64 {
-    v.iter().sum::<f64>() / v.len().max(1) as f64
 }
 
 /// Lay all cycles of a trace on top of each other.

@@ -19,7 +19,7 @@ pub const FLOOR: f64 = 10.0;
 pub const TX_FLOOR: f64 = 30.0;
 pub const MAX_ATT: f64 = 50.0;
 
-/// The LO feedthrough reads +13 dBm at 10 dB attenuation, and more with more.
+/// The LO feedthrough reads about −7 dBm without attenuation, and 10 dB more with every 10 dB of it.
 pub const SPIKE_DBM: f64 = -10.0;
 
 pub fn limit_dbm(att: f64) -> f64 {

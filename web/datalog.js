@@ -71,13 +71,11 @@ const tellLog = to => api("/api/logs", { do: "change", name: LG.open, to }).then
 
 // ---------- its report as a PDF ----------
 // Next to the file of a log, there's one with its report. It's made at the end, and again after a change
-async function saveLogPdf(name) {
-  const data = await base64Of(await pdfFrom("/report?log=" + encodeURIComponent(name))), { pdf } = await api("/api/logs", { do: "pdf", name, data }), one = LG.list.find(l => l.name === name); if (one) one.pdf = true; return pdf;
-}
+async function saveLogPdf(name) { const pdf = await keepPdf("logs", "log", name), one = LG.list.find(l => l.name === name); if (one) one.pdf = true; return pdf; }
 const renewLogPdf = (name = LG.open) => { if (LG.list.find(l => l.name === name)?.pdf) saveLogPdf(name).catch(e => log(e.message, true)); };
 // while a log is still running, the report isn't kept
 async function getLogPdf(name) {
-  if (LG.run?.name === name) return download(await pdfFrom("/report?log=" + encodeURIComponent(name)), "pdf"); const pdf = await saveLogPdf(name), a = el("a"); a.href = "/logs/" + encodeURIComponent(pdf); a.download = pdf; a.click();
+  if (LG.run?.name === name) return download(await pdfFrom("/report?log=" + encodeURIComponent(name)), "pdf"); fetchFile("logs", await saveLogPdf(name));
 }
 
 // ---------- the side panel ----------

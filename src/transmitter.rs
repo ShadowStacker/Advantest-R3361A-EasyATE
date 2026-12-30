@@ -7,14 +7,14 @@
 //!
 //! All levels are as they arrive at INPUT. The page knows what's in between, and what's allowed.
 use crate::guard::{limit_dbm, strongest, Seen, MARGIN_DB, MAX_ATT, TX_FLOOR};
-use crate::measure::{clear_from, go_near, hills, middle_at, part_of, screen, settle, Hill, Limits, Stop, Task, ATT};
+use crate::measure::{clear_from, floor_of, go_near, hills, middle_at, part_of, power_of, screen, settle, top_of, Hill, Limits, Stop, Task, ATT};
 use crate::node::Node;
 use crate::prologix::Res;
 use crate::r3361::{freq_code, max_hz, plain, Scale, Settings, Val, POINTS, R3361};
 use crate::ruler::{TEST_DBM, TEST_HZ};
 use crate::saved::Setup;
-use crate::store::Store;
-use serde_json::{json, Map, Value};
+use crate::store::Records;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -43,7 +43,6 @@ const AGREE: usize = 4;
 const NEARBY: f64 = -45.0;
 /// More of them are of no use in a list.
 const MOST: usize = 6;
-const FORMAT: &str = "easyate transmitter 1";
 
 /// What's known about the radio: how it sends, and how it's connected.
 #[derive(Clone, Debug)]
@@ -260,10 +259,6 @@ fn tenths(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
-fn power_of(db: f64) -> f64 {
-    10f64.powf(db / 10.0)
-}
-
 fn up_to_ten(x: f64) -> f64 {
     (x / 10.0).ceil() * 10.0
 }
@@ -289,15 +284,6 @@ fn lasting(sweeps: &[Vec<f64>], least: usize, reach: usize) -> Vec<f64> {
         all.sort_by(|a, b| b.total_cmp(a));
         all[least.min(all.len()) - 1]
     }).collect()
-}
-
-/// The middle of the noise, up to `reach` points around every one. Signals have to be a lot narrower than that.
-fn floor_of(levels: &[f64], reach: usize) -> Vec<f64> {
-    (0..levels.len()).map(|i| part_of(&levels[i.saturating_sub(reach)..(i + reach + 1).min(levels.len())], 0.4)).collect()
-}
-
-fn top_of(levels: &[f64], (from, to): (usize, usize)) -> usize {
-    (from..=to).max_by(|a, b| levels[*a].total_cmp(&levels[*b])).expect("a range has points")
 }
 
 /// The first and last place where it's `below` its top. Chirps leave gaps in a sweep, so these don't count unless they are long.
@@ -1100,92 +1086,42 @@ pub fn talk(sa: &mut R3361, limits: &Limits, task: &Task, left: &mut Option<Setu
     })
 }
 
-const EXTENSION: &str = ".json";
-
-/// The results so far, a file for each.
+/// The results so far.
 pub struct Reports {
-    pub store: Store,
-    /// The file of the last one.
-    last: Option<String>,
+    pub files: Records,
 }
 
 impl Reports {
     pub fn new(folder: PathBuf) -> Self {
-        Self { store: Store::new(folder, "transmitter", EXTENSION), last: None }
+        Self { files: Records::new(folder, "transmitter", "easyate transmitter 1", |all| all["result"]["f"].is_number()) }
     }
 
     /// `notes`: what someone has told about the radio, and the name for this.
     pub fn save(&mut self, notes: &Value, result: &Value, model: &str, now: f64) -> Res<String> {
-        let all = json!({"format": FORMAT, "version": env!("CARGO_PKG_VERSION"), "model": model, "at": now, "notes": notes, "result": result, "talk": null, "series": {}});
-        let name = self.store.keep(notes["name"].as_str().unwrap_or(""), all.to_string().as_bytes())?;
-        self.last = Some(name.clone());
-        Ok(name)
-    }
-
-    pub fn read(&self, name: &str) -> Option<Value> {
-        let all: Value = serde_json::from_slice(&std::fs::read(self.store.path(name).ok()?).ok()?).ok()?;
-        (all["format"] == FORMAT && all["result"]["f"].is_number()).then_some(all)
+        self.files.keep(notes["name"].as_str().unwrap_or(""), json!({"model": model, "at": now, "notes": notes, "result": result, "talk": null, "series": {}}))
     }
 
     /// What was measured while someone talked.
     pub fn add(&mut self, name: &str, talk: Value) -> Res<()> {
-        self.last = Some(name.into());
-        self.change(name, |all| all["talk"] = talk)
+        self.files.add(name, |all| all["talk"] = talk)
     }
 
     /// A part of the series, see `Part`.
     pub fn more(&mut self, name: &str, part: &str, mut v: Value, now: f64) -> Res<()> {
         v["at"] = json!(now);
-        self.last = Some(name.into());
-        self.change(name, |all| all["series"][part] = v)
+        self.files.add(name, |all| all["series"][part] = v)
     }
 
-    /// Someone has told more about the radio, or something else.
-    pub fn note(&mut self, name: &str, more: &Map<String, Value>) -> Res<()> {
-        self.change(name, |all| if let Value::Object(notes) = &mut all["notes"] { notes.extend(more.clone()) })
-    }
-
-    fn change(&mut self, name: &str, change: impl FnOnce(&mut Value)) -> Res<()> {
-        let mut all = self.read(name).ok_or("that file can't be read")?;
-        change(&mut all);
-        self.store.write(name, all.to_string().as_bytes(), true)?;
-        self.store.forget_pdf(name);
-        Ok(())
-    }
-
-    pub fn delete(&mut self, name: &str) -> Res<()> {
-        self.store.delete(name)?;
-        self.store.forget_pdf(name);
-        Ok(())
-    }
-
-    pub fn rename(&mut self, name: &str, to: &str) -> Res<String> {
-        let new = self.store.rename(name, to)?;
-        if new != name {
-            self.store.forget_pdf(name);
-        }
-        if self.last.as_deref() == Some(name) {
-            self.last = Some(new.clone());
-        }
-        Ok(new)
-    }
-
-    /// All of them, the newest first. Of their pictures, only the wide ones: whether one passes can depend on these.
+    /// Of their pictures, only the wide ones: whether one passes can depend on these.
     pub fn json(&self) -> Value {
-        let mut all: Vec<Value> = self.store.names().iter().filter_map(|n| {
-            let mut one = self.read(n)?;
-            one["name"] = json!(n);
-            one["pdf"] = json!(self.store.pdf(&self.store.as_pdf(n)).is_some());
+        self.files.json(|one| {
             if let Value::Object(m) = &mut one["result"]["pictures"] {
                 m.retain(|k, _| k == "all" || k == "low");
             }
             if let Value::Object(m) = &mut one["talk"] {
                 m.remove("picture");
             }
-            Some(one)
-        }).collect();
-        all.sort_by(|a, b| b["at"].as_f64().partial_cmp(&a["at"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
-        json!({"folder": self.store.folder.display().to_string(), "last": self.last, "list": all})
+        })
     }
 }
 
@@ -1678,18 +1614,18 @@ mod tests {
         let list = |r: &Reports| r.json()["list"].as_array().unwrap().iter().map(|v| v["at"].as_f64().unwrap()).collect::<Vec<_>>();
         assert_eq!(list(&r), [9.0, 7.0, 5.0], "none of them is lost, and the newest comes first");
         r.add("Handheld.json", json!({"from": 1.0, "to": 2.0, "picture": picture(3.0)})).unwrap();
-        r.note("Handheld.json", json!({"rule": "ham", "tx_dbm": 36.0}).as_object().unwrap()).unwrap();
-        let v = r.read("Handheld.json").unwrap();
+        r.files.note("Handheld.json", json!({"rule": "ham", "tx_dbm": 36.0}).as_object().unwrap()).unwrap();
+        let v = r.files.read("Handheld.json").unwrap();
         assert_eq!((&v["notes"], &v["talk"]["to"], &v["result"]), (&json!({"name": "Handheld", "tx_dbm": 36.0, "rule": "ham"}), &json!(2.0), &result));
         let all = r.json();
         let one = all["list"].as_array().unwrap().iter().find(|v| v["name"] == "Handheld.json").unwrap();
         assert!(["all", "low"].iter().all(|k| one["result"]["pictures"][k].is_object()) && one["result"]["pictures"]["signal"].is_null() && one["talk"]["picture"].is_null() && one["talk"]["to"] == 2.0);
         assert_eq!(all["last"], "Handheld.json");
-        assert_eq!(r.rename("Handheld.json", "Quansheng").as_deref(), Ok("Quansheng.json"));
-        assert!(r.json()["last"] == "Quansheng.json" && r.read("Handheld.json").is_none());
+        assert_eq!(r.files.rename("Handheld.json", "Quansheng").as_deref(), Ok("Quansheng.json"));
+        assert!(r.json()["last"] == "Quansheng.json" && r.files.read("Handheld.json").is_none());
         std::fs::write(folder.0.join("other.json"), r#"{"format": "something else"}"#).unwrap();
-        assert!(r.read("other.json").is_none() && list(&r).len() == 3);
-        assert!(r.note("missing.json", &Map::new()).is_err());
+        assert!(r.files.read("other.json").is_none() && list(&r).len() == 3);
+        assert!(r.files.note("missing.json", &serde_json::Map::new()).is_err());
     }
 
     #[test]
@@ -1698,20 +1634,20 @@ mod tests {
         let mut r = Reports::new(folder.0.clone());
         r.save(&json!({"name": "Node"}), &json!({"f": 9e8}), "R3361A", 5.0).unwrap();
         let has = |r: &Reports| r.json()["list"][0]["pdf"] == true;
-        assert!(!has(&r) && r.store.pdf("Node.pdf").is_none());
+        assert!(!has(&r) && r.files.store.pdf("Node.pdf").is_none());
         // "%PDF-1.5" and a few more bytes, among them all 64 characters
-        assert!(r.store.keep_pdf("Node.json", "AAEC").is_err() && r.store.keep_pdf("other.json", "JVBERi0xLjU=").is_err());
-        assert_eq!(r.store.keep_pdf("Node.json", "JVBERi0xLjU=").as_deref(), Ok("Node.pdf"));
-        assert_eq!(std::fs::read(r.store.pdf("Node.pdf").unwrap()).unwrap(), b"%PDF-1.5");
-        assert!(has(&r) && r.json()["list"].as_array().unwrap().len() == 1 && ["Node", "Node.json", "../Node.pdf", "x.pdf"].iter().all(|n| r.store.pdf(n).is_none()));
+        assert!(r.files.store.keep_pdf("Node.json", "AAEC").is_err() && r.files.store.keep_pdf("other.json", "JVBERi0xLjU=").is_err());
+        assert_eq!(r.files.store.keep_pdf("Node.json", "JVBERi0xLjU=").as_deref(), Ok("Node.pdf"));
+        assert_eq!(std::fs::read(r.files.store.pdf("Node.pdf").unwrap()).unwrap(), b"%PDF-1.5");
+        assert!(has(&r) && r.json()["list"].as_array().unwrap().len() == 1 && ["Node", "Node.json", "../Node.pdf", "x.pdf"].iter().all(|n| r.files.store.pdf(n).is_none()));
         // once something about the check changes, it would be wrong
-        r.note("Node.json", json!({"rule": "own"}).as_object().unwrap()).unwrap();
+        r.files.note("Node.json", json!({"rule": "own"}).as_object().unwrap()).unwrap();
         assert!(!has(&r));
-        for go in [|r: &mut Reports| r.rename("Node.json", "New").map(|_| ()), |r: &mut Reports| r.delete("New.json")] {
+        for go in [|r: &mut Reports| r.files.rename("Node.json", "New").map(|_| ()), |r: &mut Reports| r.files.delete("New.json")] {
             let name = r.json()["list"][0]["name"].as_str().unwrap().to_string();
-            r.store.keep_pdf(&name, "JVBERi0xLjU=").unwrap();
+            r.files.store.keep_pdf(&name, "JVBERi0xLjU=").unwrap();
             go(&mut r).unwrap();
-            assert!(!folder.0.join(r.store.as_pdf(&name)).exists());
+            assert!(!folder.0.join(r.files.store.as_pdf(&name)).exists());
         }
         assert!(r.json()["list"].as_array().unwrap().is_empty());
     }

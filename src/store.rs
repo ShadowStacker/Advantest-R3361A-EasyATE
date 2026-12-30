@@ -1,5 +1,7 @@
 //! A folder of files of one kind, such as recordings: lists them, and gives them names people have typed.
 use crate::prologix::Res;
+use serde_json::{json, Map, Value};
+use std::cmp::Ordering;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -112,8 +114,92 @@ impl Store {
         Some(self.folder.join(pdf)).filter(|p| p.is_file())
     }
 
+    /// Where one of the files or a PDF about it is.
+    pub fn either(&self, name: &str) -> Option<PathBuf> {
+        self.path(name).ok().or_else(|| self.pdf(name))
+    }
+
     pub fn forget_pdf(&self, name: &str) {
         let _ = fs::remove_file(self.folder.join(self.as_pdf(name))); // mostly there's none
+    }
+}
+
+/// Results of measurements, a file for each. Next to it is a PDF about it, if someone wanted one. In every file, `at` says when that was.
+pub struct Records {
+    pub store: Store,
+    format: &'static str,
+    /// Whether a file has what makes it useful.
+    fine: fn(&Value) -> bool,
+    /// The file that something was measured for last.
+    pub last: Option<String>,
+}
+
+impl Records {
+    /// `what`: what the names of files begin with. `format`: what they say about themselves.
+    pub fn new(folder: PathBuf, what: &'static str, format: &'static str, fine: fn(&Value) -> bool) -> Self {
+        Self { store: Store::new(folder, what, ".json"), format, fine, last: None }
+    }
+
+    /// A new file, with the name that someone has typed or none.
+    pub fn keep(&mut self, typed: &str, mut all: Value) -> Res<String> {
+        (all["format"], all["version"]) = (json!(self.format), json!(env!("CARGO_PKG_VERSION")));
+        let name = self.store.keep(typed, all.to_string().as_bytes())?;
+        self.last = Some(name.clone());
+        Ok(name)
+    }
+
+    pub fn read(&self, name: &str) -> Option<Value> {
+        let all: Value = serde_json::from_slice(&fs::read(self.store.path(name).ok()?).ok()?).ok()?;
+        (all["format"] == self.format && (self.fine)(&all)).then_some(all)
+    }
+
+    pub fn change(&mut self, name: &str, change: impl FnOnce(&mut Value)) -> Res<()> {
+        let mut all = self.read(name).ok_or("that file can't be read")?;
+        change(&mut all);
+        self.store.write(name, all.to_string().as_bytes(), true)?;
+        self.store.forget_pdf(name);
+        Ok(())
+    }
+
+    /// More was measured for it.
+    pub fn add(&mut self, name: &str, change: impl FnOnce(&mut Value)) -> Res<()> {
+        self.last = Some(name.into());
+        self.change(name, change)
+    }
+
+    /// Someone has told more about what was measured.
+    pub fn note(&mut self, name: &str, more: &Map<String, Value>) -> Res<()> {
+        self.change(name, |all| if let Value::Object(notes) = &mut all["notes"] { notes.extend(more.clone()) })
+    }
+
+    pub fn delete(&mut self, name: &str) -> Res<()> {
+        self.store.delete(name)?;
+        self.store.forget_pdf(name);
+        Ok(())
+    }
+
+    pub fn rename(&mut self, name: &str, to: &str) -> Res<String> {
+        let new = self.store.rename(name, to)?;
+        if new != name {
+            self.store.forget_pdf(name);
+        }
+        if self.last.as_deref() == Some(name) {
+            self.last = Some(new.clone());
+        }
+        Ok(new)
+    }
+
+    /// For a page: all of them, the newest first. `shorten` leaves out what the page doesn't need for its list.
+    pub fn json(&self, shorten: impl Fn(&mut Value)) -> Value {
+        let mut all: Vec<Value> = self.store.names().iter().filter_map(|n| {
+            let mut one = self.read(n)?;
+            one["name"] = json!(n);
+            one["pdf"] = json!(self.store.pdf(&self.store.as_pdf(n)).is_some());
+            shorten(&mut one);
+            Some(one)
+        }).collect();
+        all.sort_by(|a, b| b["at"].as_f64().partial_cmp(&a["at"].as_f64()).unwrap_or(Ordering::Equal));
+        json!({"folder": self.store.folder.display().to_string(), "last": self.last, "list": all})
     }
 }
 

@@ -27,7 +27,7 @@ const hrNumber = (p, v, digits = 2) => { const k = p.unit === "Hz" && Math.abs(v
 // one step in the middle of a sentence
 const hrPhrase = (p, i) => { const at = hrStep(p, i); return { gain: "the overall level", att: "the input attenuator at " + at, fine: "the IF fine step of " + at, level: `the level of the ${at} filter`, log: "the log amplifier at " + at, scale: i === 5 ? "the linear scale" : "the scale of " + at }[p.key] ?? hrTitle(p) + " at " + at; };
 const hrOf = (e, p) => e?.values?.[HR.parts.indexOf(p)] ?? null;
-const hrDate = e => `${new Date(e.time).toLocaleDateString("en-US", { dateStyle: "medium" })}, ${hms(e.time).slice(0, 5)}`;
+const hrDate = e => dateAndTime(e.time);
 const hrWhen = e => (e.found ? "before " : "") + hrDate(e);
 // where the largest one is, or the largest change since `b`
 function hrMost(p, a, b) {

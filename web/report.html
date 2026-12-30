@@ -22,10 +22,11 @@ h2 { font-size: 12.5px; margin: 0 0 4px; } h2 span { font-weight: 400; color: va
 table { width: 100%; border-collapse: collapse; } th { text-align: left; font-weight: 400; color: var(--dim); } th, td { padding: 3px 10px 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; } td:last-child, th:last-child { padding-right: 0; }
 .points td:nth-child(-n+4) { white-space: nowrap; } .points td:first-child { width: 36px; font-weight: 700; } .points td:nth-child(2) { font-weight: 700; } .points td:nth-child(2) small { font-size: inherit; font-weight: 400; color: var(--dim); } .points td:last-child { color: var(--dim); }
 .steps { display: flex; align-items: flex-start; gap: 22px; margin-top: 7px; } .steps table { flex: 1; table-layout: fixed; } .steps th, .steps td { padding: 1.5px 0; text-align: right; font-size: 10.5px; } .steps th:first-child, .steps td:first-child { text-align: left; } .steps tr.on td { background: #e9f1fc; font-weight: 700; } .steps .left { text-align: left; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; align-items: start; } .facts td:first-child { color: var(--dim); width: 84px; } .facts td { padding: 2.5px 10px 2.5px 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; align-items: start; } .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 22px; align-items: start; } .facts td:first-child { color: var(--dim); width: 84px; } .facts td { padding: 2.5px 10px 2.5px 0; }
+.tests th:last-child, .tests td:last-child { text-align: right; color: var(--dim); } .tests td:nth-child(5) { color: var(--dim); } .filters { margin-top: 2px; gap: 18px; } .filters th, .filters td { font-size: 10px; } .filters table { flex: 11 1 0; } .filters table + table { flex-grow: 4.3; } .filters th:first-child { white-space: nowrap; width: 54px; } .filters .fail { font-weight: 700; }
 .list td, .list th { white-space: nowrap; } .list td.num, .list th.num { text-align: right; } .list td:first-child { white-space: normal; font-weight: 700; } .list i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; }
 .notes { color: var(--dim); font-size: 10.5px; } .notes p { margin: 0 0 4px; } .notes p:last-child { margin: 0; }
-svg { display: block; width: 100%; height: auto; overflow: visible; } svg text { font-size: 9.5px; fill: var(--dim); } svg .name { fill: var(--ink); font-size: 10.5px; font-weight: 700; } svg .end { fill: var(--ink); font-size: 10.5px; } svg .halo { stroke: var(--paper); stroke-width: 3; paint-order: stroke; stroke-linejoin: round; }
+svg { display: block; width: 100%; height: auto; overflow: visible; } svg text { font-size: 9.5px; fill: var(--dim); } svg .name { fill: var(--ink); font-size: 10.5px; font-weight: 700; } svg:hover > .names { visibility: hidden; } svg .end { fill: var(--ink); font-size: 10.5px; } svg .halo { stroke: var(--paper); stroke-width: 3; paint-order: stroke; stroke-linejoin: round; }
 #trouble { text-align: center; padding: 60px 0; font-size: 14px; }
 @media print { body { background: none; } #tools { display: none; } .sheet { margin: 0; box-shadow: none; break-after: page; } .sheet:last-child { break-after: auto; } :root { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style>
@@ -42,6 +43,8 @@ svg { display: block; width: 100%; height: auto; overflow: visible; } svg text {
 <script src="/compare.js"></script>
 <script src="/logcurve.js"></script>
 <script src="/logreport.js"></script>
+<script src="/factorytests.js"></script>
+<script src="/factoryreport.js"></script>
 <script src="/report.js"></script>
 </body>
 </html>

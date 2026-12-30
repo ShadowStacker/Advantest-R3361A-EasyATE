@@ -16,6 +16,8 @@ function fmtL(v, unit = "dBm", digits = 1) { const t = v.toFixed(digits); return
 // a real minus sign instead of a hyphen, and none for −0.00
 const minus = s => String(s).replace(/(^|[\s(])-(?=0+(\.0+)?(?![\d.]))/g, "$1").replace(/(^|[\s(])-(?=\d)/g, "$1−");
 const plus = v => (v > 0 ? "+" : "") + minus(v);
+// how far a frequency has moved, or how far off it is
+const movedF = hz => (hz > 0 ? "+" : "") + minus(fmtF(hz));
 const sentence = s => s[0].toUpperCase() + minus(s).slice(1);
 function watts(w) {
   const [by, unit] = [[1, "W"], [1e3, "mW"], [1e6, "µW"], [1e9, "nW"]].find(([by]) => w * by >= .995) ?? [1e12, "pW"];
@@ -28,6 +30,8 @@ const roundTo = (f, step) => { const p = 10 ** Math.floor(Math.log10(step)); ret
 
 // ---------- times ----------
 const hms = t => new Date(t).toTimeString().slice(0, 8), dayOf = t => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }), dayAndTime = t => `${dayOf(t)}, ${hms(t).slice(0, 5)}`;
+// for what can be years ago
+const dateOf = t => new Date(t).toLocaleDateString("en-US", { dateStyle: "medium" }), dateAndTime = t => `${dateOf(t)}, ${hms(t).slice(0, 5)}`;
 const lasted = ms => { const s = Math.round(ms / 1e3), m = Math.round(s / 60); return s < 90 ? s + " s" : m < 90 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const hourMin = (t, sharp) => sharp ? hms(t) : hms(t).slice(0, 5), fromTo = (a, b) => { const sharp = b - a < 6e5; return `${dayOf(a)}, ${hourMin(a, sharp)} to ${dayOf(b) === dayOf(a) ? "" : dayOf(b) + ", "}${hourMin(b, sharp)}`; };
 // a list with a line for every new day. `when`: the time of an entry, `day`: the one that needs no line

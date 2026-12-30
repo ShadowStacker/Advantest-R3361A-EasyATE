@@ -168,7 +168,7 @@ impl Setup {
             sa.cmd(&self.level_offset.map_or("ROF".into(), |l| format!("RON{}", level_in("dB", l))))?;
         }
         if sa.flag("QP?")? {
-            sa.cmd("QF BA VA")?; // it has bandwidths of its own, and leaves them behind
+            sa.cmd("QF")?; // it has bandwidths of its own, and leaves them behind. They're put right with the others
         }
         sa.restore(&s)?;
         if self.quasi_peak {

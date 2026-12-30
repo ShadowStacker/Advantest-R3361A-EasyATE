@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.17.0
+
+- **Factory tests:** does your analyzer still do what its factory promised 30 years ago? EasyATE runs eleven tests from the operating manual, all that need no other instruments, in about six minutes. They cover its frequencies, the noise beside a signal, every filter, its own noise, false signals, and what leaks from the tracking generator, each with the factory's limit. In plain words, you read what a test means, and what helps if it fails. More in the [guide](docs/FACTORY-TESTS.md)
+- **A report as a PDF,** made by itself, all on one page. So you can compare before and after a repair, or this year and next year
+- **An antenna can stay on** for nine of the eleven, because the analyzer disconnects INPUT during these. You can add the other two later
+
+Fixed:
+
+- **The calibration guide told you to check the analyzer's 10 MHz crystal in a way that can't work:** by counting its own test signal. Both run on that crystal, so they always agree. Now the guide has [two ways that do work](docs/CALIBRATION.md#3-service-level-adjustment-only-with-proper-equipment)
+- After a filter for quasi-peak, the RBW didn't become automatic any more, neither with a click on *auto* nor with saved settings. The analyzer said that it was, but it stayed at that filter's width
+- With a BEIMING adapter, EasyATE often didn't start again after it had been ended by force, for example by a crash. It said that the analyzer takes no commands, or that the adapter is gone. Now it starts, at the latest after four seconds
+
 ## 1.16.0
 
 - **Two more adapters,** on Linux and without any other GPIB software: the **Agilent 82357A** and the **BEIMING S82357**, a copy of the 82357B. Both are just as fast as the Prologix. The first needs a file, and both a line in the terminal once, see the [guide](docs/GPIB.md#agilent-82357a-and-82357b). The 82357B itself is built in, but hasn't been tried yet

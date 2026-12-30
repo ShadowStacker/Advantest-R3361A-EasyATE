@@ -181,15 +181,21 @@ pub fn stop_in(sa: &mut R3361, code: &str) -> Res<()> {
     if sa.sweep_only(code, || false)? { Ok(()) } else { Err(NO_END.into()) }
 }
 
-/// The middle of a signal: halfway between the points where it's this many dB lower than at its top. The filter's response isn't
-/// quite the same on both sides, so the middle depends on that.
-pub fn middle_at(levels: &[f64], top: usize, below: f64) -> f64 {
+/// Where a signal is this many dB lower than at its top, on the left and on the right, in points and parts of them. None if the trace
+/// ends before that.
+pub fn sides_at(levels: &[f64], top: usize, below: f64) -> (Option<f64>, Option<f64>) {
     let cut = levels[top] - below;
     // between a point above the cut and its neighbor below it
     let cross = |high: usize, low: usize| low as f64 + (cut - levels[low]) / (levels[high] - levels[low]) * (high as f64 - low as f64);
-    let left = (0..top).rev().find(|i| levels[*i] <= cut).map_or(0.0, |low| cross(low + 1, low));
-    let right = (top + 1..levels.len()).find(|i| levels[*i] <= cut).map_or((levels.len() - 1) as f64, |low| cross(low - 1, low));
-    (left + right) / 2.0
+    let left = (0..top).rev().find(|i| levels[*i] <= cut).map(|low| cross(low + 1, low));
+    (left, (top + 1..levels.len()).find(|i| levels[*i] <= cut).map(|low| cross(low - 1, low)))
+}
+
+/// The middle of a signal: halfway between these two sides. The filter's response isn't quite the same on both, so the middle depends
+/// on how far down that is.
+pub fn middle_at(levels: &[f64], top: usize, below: f64) -> f64 {
+    let (left, right) = sides_at(levels, top, below);
+    (left.unwrap_or(0.0) + right.unwrap_or((levels.len() - 1) as f64)) / 2.0
 }
 
 /// A screen of 80 dB below a reference level in dBm.
@@ -219,6 +225,24 @@ pub fn part_of(values: &[f64], share: f64) -> f64 {
     let mut v = values.to_vec();
     v.sort_by(f64::total_cmp);
     v[((v.len() as f64 * share) as usize).min(v.len() - 1)]
+}
+
+pub fn mean(v: &[f64]) -> f64 {
+    v.iter().sum::<f64>() / v.len().max(1) as f64
+}
+
+pub fn power_of(db: f64) -> f64 {
+    10f64.powf(db / 10.0)
+}
+
+/// The middle of the noise, up to `reach` points around every one. Signals have to be a lot narrower than that.
+pub fn floor_of(levels: &[f64], reach: usize) -> Vec<f64> {
+    (0..levels.len()).map(|i| part_of(&levels[i.saturating_sub(reach)..(i + reach + 1).min(levels.len())], 0.4)).collect()
+}
+
+/// The highest point from one place to another.
+pub fn top_of(levels: &[f64], (from, to): (usize, usize)) -> usize {
+    (from..=to).max_by(|a, b| levels[*a].total_cmp(&levels[*b])).expect("a range has points")
 }
 
 /// The middle one of several sweeps, for every point.
@@ -447,9 +471,19 @@ pub mod tests {
 
     /// An analyzer with everything at 1 GHz, and what it sees.
     pub fn analyzer(att: f64, trace: impl FnMut(&Air) -> Vec<f64> + Send + 'static) -> (R3361, Arc<Mutex<Air>>) {
-        let set = [("CF", 1e9), ("SP", 5e6), ("RE", 0.0), ("AT", att), ("RB", 30e3), ("VB", 30e3), ("SW", 0.05), ("CL", 0.0), ("TM", 0.0), ("SPM", 0.0), ("DD", 0.0), ("idle", 0.0)].map(|(k, v)| (k.to_string(), v));
+        let set = [("CF", 1e9), ("SP", 5e6), ("RE", 0.0), ("AT", att), ("RB", 30e3), ("VB", 30e3), ("SW", 0.05), ("CL", 0.0), ("TM", 0.0), ("SPM", 0.0), ("DD", 0.0), ("BA", 0.0), ("quasi", 0.0), ("CN", 0.0), ("counts", 30e6), ("idle", 0.0)].map(|(k, v)| (k.to_string(), v));
         let air = Arc::new(Mutex::new(Air { set: HashMap::from(set), trace: Box::new(trace), sweeps: 0, on_sweep: Box::new(|_| {}), sent: vec![], model: "R3261A", stuck: None, stands: 0, tuned: ((1e9, 5e6), 0.0) }));
         (R3361::new(Box::new(Sim(air.clone())), 8).unwrap(), air)
+    }
+
+    impl Sim {
+        fn see(&self) -> Vec<f64> {
+            let mut a = lock(&self.0);
+            let mut trace = std::mem::replace(&mut a.trace, Box::new(|_| vec![]));
+            let levels = trace(&a);
+            a.trace = trace;
+            levels
+        }
     }
 
     impl Bus for Sim {
@@ -463,8 +497,9 @@ pub mod tests {
             for c in line.split(' ') {
                 let (name, number) = c.split_at(c.find(|c: char| c == '-' || c.is_ascii_digit()).unwrap_or(c.len()));
                 let digits = number.trim_end_matches(char::is_alphabetic);
-                if let Ok(v) = digits.parse::<f64>() {
+                if let (Ok(v), true) = (digits.parse::<f64>(), name != "QP") {
                     a.set.insert(name.into(), v * match &number[digits.len()..] { "GZ" => 1e9, "MZ" => 1e6, "KZ" => 1e3, "MS" => 1e-3, _ => 1.0 });
+                    if name == "RB" { a.set.extend(["BA", "quasi"].map(|k| (k.to_string(), 0.0))); }
                     if name == "TGL" { a.set.insert("TG".into(), 1.0); }
                     if name == "DD" { a.set.insert(name.into(), SCALES.iter().position(|d| *d == v).expect("it has that scale") as f64); }
                     if name == "SP" { a.stands = a.stands.saturating_sub(1); }
@@ -473,7 +508,18 @@ pub mod tests {
                     let most = a.of("AT") - 10.0;
                     if a.of("RE") > most { a.set.insert("RE".into(), most); }
                 }
+                if let Some(n) = ["QP0", "QP1", "QP2"].iter().position(|q| *q == c) {
+                    a.set.extend([("RB", [200.0, 9e3, 120e3][n]), ("BA", 0.0), ("quasi", 1.0)].map(|(k, v)| (k.to_string(), v)));
+                }
                 let (k, v) = match c {
+                    // these filters stay, even after `QF`, and then `BA?` is wrong
+                    "QN" => {
+                        a.set.extend([("RB", 120e3), ("VB", 1e6)].map(|(k, v)| (k.to_string(), v)));
+                        ("quasi", 1.0)
+                    }
+                    "BA" => ("BA", if a.of("quasi") == 1.0 { a.of("BA") } else { 1.0 }),
+                    "VA" => ("VB", a.of("RB")),
+                    "CNF" => ("CN", 0.0),
                     "CLN" => ("CL", 1.0),
                     "CLF" => ("CL", 0.0),
                     "SI" => ("TM", 5.0),
@@ -504,6 +550,14 @@ pub mod tests {
             Ok(())
         }
         fn query(&mut self, q: &str) -> Res<String> {
+            // the marker is on the highest point. The counter knows better where that is
+            if ["MF?", "MFL?"].contains(&q) {
+                let levels = self.see();
+                let a = lock(&self.0);
+                let top = top_of(&levels, (0, POINTS - 1));
+                let f = a.of("CF") + Air::share(top) * a.of("SP");
+                return Ok(match (q, a.of("CN") > 0.0) { ("MFL?", _) => format!("{f},{}", levels[top]), (_, true) => a.of("counts").to_string(), _ => f.to_string() });
+            }
             let a = lock(&self.0);
             let span = if a.of("SPM") == 3.0 { 0.0 } else { a.of("SP") };
             Ok(match q {
@@ -512,16 +566,15 @@ pub mod tests {
                 "FB?" => (a.of("CF") + span / 2.0).to_string(),
                 "SP?" => span.to_string(),
                 "RL?" => a.of("RE").to_string(),
+                "DV?" => if a.of("DD") > 0.0 { "2" } else { "0" }.into(),
                 "TA?" => "00".into(),
                 "TB?" => "20".into(),
                 _ => a.set.get(q.trim_end_matches('?')).unwrap_or(&0.0).to_string(),
             })
         }
         fn read_raw(&mut self, _: usize) -> Res<Vec<u8>> {
-            let mut a = lock(&self.0);
-            let mut trace = std::mem::replace(&mut a.trace, Box::new(|_| vec![]));
-            let levels = trace(&a);
-            a.trace = trace;
+            let levels = self.see();
+            let a = lock(&self.0);
             // like the real one: 8 divisions at 10 dB each, but 10 of every finer kind
             let by = match SCALES[a.of("DD") as usize] { 10.0 => 5.0, fine => TOP / (10.0 * fine) };
             Ok(levels.iter().flat_map(|l| ((((l - a.of("RE")) * by + TOP).round().clamp(0.0, 450.0)) as u16).to_be_bytes()).collect())
@@ -561,6 +614,18 @@ pub mod tests {
         // from anywhere, to the next place, far away, with everything on the screen, back, and to a narrow one
         for (center, span, sweeps) in [(50e6, 100e6, 2), (55e6, 100e6, 2), (915e6, 5e6, 2), (1.3e9, 2.6e9, 1), (1.3e9, 400e6, 2), (433e6, 2e6, 1), (440e6, 20e6, 2)] {
             assert_eq!(jump(center, span, true), (0.0, sweeps), "{center} {span}");
+        }
+    }
+
+    #[test]
+    fn a_usual_filter_after_quasi_peak() {
+        let (mut sa, air) = analyzer(10.0, |_| vec![-50.0; POINTS]);
+        for code in ["QN QF", "QP1"] {
+            sa.set("rbw", Val::Auto).unwrap();
+            sa.cmd(code).unwrap();
+            assert_eq!(lock(&air).of("quasi"), 1.0);
+            sa.set("rbw", Val::Auto).unwrap();
+            assert_eq!(["quasi", "BA"].map(|k| lock(&air).of(k)), [0.0, 1.0], "after {code}");
         }
     }
 

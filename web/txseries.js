@@ -80,11 +80,11 @@ async function pdfFrom(address) {
   try { await new Promise(done => { frame.onload = done; document.body.append(frame); }); return await frame.contentWindow.makePdf(); } finally { frame.remove(); }
 }
 const base64Of = blob => new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result.split(",")[1]); r.readAsDataURL(blob); });
-// EasyATE keeps it next to the file of the check
-async function savePdf(name) {
-  const data = await base64Of(await pdfFrom("/report?name=" + encodeURIComponent(name))), { pdf } = await api("/api/transmitters", { do: "pdf", name, data }), one = TC.list.find(v => v.name === name); if (one) one.pdf = true; return pdf;
-}
+// EasyATE keeps it next to the file that it's about, for example in "transmitters". `asks`: what the report's address calls that file
+async function keepPdf(where, asks, name) { const data = await base64Of(await pdfFrom(`/report?${asks}=${encodeURIComponent(name)}`)); return (await api("/api/" + where, { do: "pdf", name, data })).pdf; }
+const fetchFile = (folder, name) => { const a = el("a"); a.href = `/${folder}/${encodeURIComponent(name)}`; a.download = name; a.click(); };
+async function savePdf(name) { const pdf = await keepPdf("transmitters", "name", name), one = TC.list.find(v => v.name === name); if (one) one.pdf = true; return pdf; }
 const hasPdf = name => !!TC.list.find(v => v.name === name)?.pdf;
-async function getPdf(v) { try { const pdf = await savePdf(v.name), a = el("a"); a.href = "/transmitters/" + encodeURIComponent(pdf); a.download = pdf; a.click(); renderTx(); } catch (e) { log(e.message, true); } }
+async function getPdf(v) { try { fetchFile("transmitters", await savePdf(v.name)); renderTx(); } catch (e) { log(e.message, true); } }
 // after a change that makes the one from before wrong
 const renewPdf = (name, had) => { if (had) savePdf(name).then(renderTx, e => log(e.message, true)); };

@@ -1,6 +1,6 @@
-// Short measurements that the program makes by itself: the ghost test (here, and in src/ghosts.rs), the noise finder with
-// the mains test (noise.js), the filter check (filter.js), and the transmitter check (transmitter.js). The plot shows what they bring like a moment of the past, see waterfall.js: `past.pair` has two
-// traces of the same range, {title, at, start, stop, rbw, vbw, sweep, ref, att, one, two, names, tags, changes, marks, limit}, or only one.
+// Short measurements that the program makes by itself: the ghost test (here, and in src/ghosts.rs), the noise finder with the mains test
+// (noise.js), the filter check (filter.js), the transmitter check (transmitter.js), and the factory's own tests (factory.js). The plot shows
+// what most of them bring like a moment of the past, see waterfall.js: `past.pair` has two traces of the same range, {title, at, start, stop, rbw, vbw, sweep, ref, att, one, two, names, tags, changes, marks, limit}, or only one.
 // A picture of the analyzer's screen (screenshot.js) keeps it busy in the same way, and is followed from here as well.
 const CK = { job: { state: "idle" }, following: false, trouble: "", about: "", ghosts: null };
 const CHECK_RUNS = "Wait until the measurement is done or stop it first.";
@@ -34,11 +34,11 @@ async function checkDone(j) {
   if (!nowS().model) await refreshSettings();   // a page that was loaded meanwhile knows nothing yet
   CK.about = j.what; if (j.state === "error") { CK.trouble = sentence(j.trouble); log(CK.trouble, true); } else if (j.state === "stopped") log("Stopped.");
   try {
-    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what === "ghosts") { if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); } } else if (j.what === "cable" || j.what === "filter") await filterDone(j); else if (["transmitter", "series", "talk"].includes(j.what)) await transmitterDone(j); else if (j.what !== "screen") await noiseDone(j);
+    if (j.what === "watch") { if (j.state === "done") await watchBegun(); } else if (j.what === "ghosts") { if (j.state === "done") { CK.ghosts = await api("/api/ghosts"); showGhosts(); } } else if (j.what === "cable" || j.what === "filter") await filterDone(j); else if (["transmitter", "series", "talk"].includes(j.what)) await transmitterDone(j); else if (j.what === "factory") await factoryDone(j); else if (j.what !== "screen") await noiseDone(j);
   } catch (e) { log(e.message, true); }
   renderCheck();
 }
-const renderCheck = () => { renderGhosts(); renderNoise(); renderFilters(); renderTx(); renderBandWatch(); renderLogs(); renderShot(); };
+const renderCheck = () => { renderGhosts(); renderNoise(); renderFilters(); renderTx(); renderBandWatch(); renderLogs(); renderShot(); renderFactory(); };
 // what went wrong, in the panel that it's about
 const troubleBox = (...of) => { const d = el("div", "box warn", CK.trouble.replace(/\w$/, "$&.")); d.hidden = !CK.trouble || !of.includes(CK.about); return d; };
 function progressBox(what) {
@@ -49,7 +49,7 @@ function progressBox(what) {
 function showCheck() {
   showShot();
   const j = CK.job, bar = $("ck-bar"); if (!bar) return;
-  bar.style.width = 100 * j.share + "%"; $("ck-state").textContent = j.share === 1 ? "Putting your settings back…" : j.left == null ? "Getting ready…" : `About ${Math.max(1, j.left)} s left`; showSaying(j);
+  bar.style.width = 100 * j.share + "%"; $("ck-state").textContent = j.share === 1 ? "Putting your settings back…" : j.left == null ? "Getting ready…" : `About ${j.left > 90 ? Math.round(j.left / 60) + " min" : Math.max(1, j.left) + " s"} left`; showSaying(j); showTesting(j);
 }
 
 // ---------- showing two traces ----------

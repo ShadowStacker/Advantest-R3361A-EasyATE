@@ -30,7 +30,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.15.0:** the [data log](docs/DATA-LOG.md). Click up to eight signals, and EasyATE notes how strong each one is, where it is and how wide, with every sweep, for minutes or for days. So you can see how far a radio drifts until it's warm, and what happened during the night, in one chart from the whole night down to a single sweep. With a report as a PDF. See [all changes](CHANGELOG.md).
+> **New in 1.17.0:** the [factory tests](docs/FACTORY-TESTS.md). Does your analyzer still do what its factory promised 30 years ago? EasyATE runs eleven tests from the operating manual, without any other instruments, and puts it all on one page: what passed, what didn't, and what helps. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 
@@ -81,6 +81,7 @@ It's brand new. So far, it has run in one real analyzer, for nearly nine hours a
 | 🌙 See what drifts, and what happened at night | **[Data log](docs/DATA-LOG.md):** notes the level, frequency and width of up to eight signals with every sweep, for minutes or for days. One chart goes from the whole night down to a single sweep, with events, notes and a report as a PDF |
 | 🎓 Learn how to use it | **[Four short lessons](docs/EXPLORE.md#learn)** on your own analyzer. Press its keys yourself and the lesson notices, or let the page do each step |
 | 🎯 Know if it's still accurate | **[Calibration wizard](docs/CALIBRATION.md):** says what to connect, what to press and what you'll see. At the end you get a pass/fail report against the factory's limits |
+| 🏭 See if it's still as good as new | **[Factory tests](docs/FACTORY-TESTS.md):** its frequencies, its filters, its noise and its false signals, each compared with the factory's limit. Eleven tests from the operating manual, in six minutes and without any other instruments. With a report on one page |
 | 🩺 See a part getting worse | **[Health record](docs/HEALTH.md):** keeps what each self-calibration had to correct, and says if a part has moved too far, or if the backup battery has lost it all |
 | 💾 Have a copy before a chip dies | **[Backups](docs/BACKUPS.md):** saves the factory's calibration and the firmware over the GPIB cable, without opening the case. It only reads: commands that would change the calibration are refused |
 | 📶 Know what your radio really sends | **[Transmitter check](docs/TRANSMITTER-CHECK.md):** how strong it is, whether it's on frequency, how wide it gets while you talk, and what else it puts on the air. Every point passes or fails. A LoRa node on USB also shows what each of its power settings really gives. With a report as a PDF, and up to eight radios side by side |
@@ -168,6 +169,12 @@ A whole night in the LoRa band: 7 of the 104 Meshtastic slots were in use, the b
 ![A night at 433 MHz in one chart: the level and the frequency of four signals, with two notes, and below them when they were on the air. The panel beside it lists 66 events](docs/images/data-log.jpg)
 
 Four signals in one night, with every single sweep. A beacon drifts until it's warm. An old transmitter gets weaker, and is off the air for seven minutes. A weather sensor sends every ten minutes, and now and then, someone opens the garage gate. Click an event, and the chart goes there.
+
+### Is it still as good as new?
+
+![Two reports on white sheets. On the left, 2 of 11 tests failed, and it says what helps. On the right, all 11 passed. Both have a table with each test, what was measured and the limit, six small charts, and a table with the width and the level of every filter](docs/images/factory-report.jpg)
+
+Two invented reports of the same analyzer, before and after its repair. Its oscillator put 7 dB too much noise beside every signal, and its narrow filters read up to 0.5 dB too much. EasyATE finds that by itself, without any other instruments, and says what helps.
 
 ### The whole front panel, on your screen
 
@@ -313,6 +320,7 @@ The input guard belongs to the control page. Command-line commands bypass it.
 | [Screenshots](docs/SCREENSHOT.md) | The analyzer's own screen as a picture, and how that works |
 | [Saved settings](docs/SAVED-SETTINGS.md) | What's kept and what isn't, on the computer or in the analyzer |
 | [Calibration](docs/CALIBRATION.md) | The wizard's steps by hand, with the specs behind them |
+| [The factory tests](docs/FACTORY-TESTS.md) | What they test, the factory's limits, what helps if something fails, and what they can't tell |
 | [The health record](docs/HEALTH.md) | What the self-calibration had to correct, part by part, and what a change can mean |
 | [Backups](docs/BACKUPS.md) | What's in the chips, what a backup is good for, and what isn't in it |
 | [Input protection](docs/INPUT-PROTECTION.md) | The limits, which attenuator for which radio, and what the guard can't do |
@@ -340,7 +348,7 @@ Plug it into the same computer again. The picture comes back by itself, and so d
 On Linux, the **Agilent 82357A** does, as fast as the Prologix. It needs a file and a line in the terminal once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. The 82357B itself is built in, but hasn't been tried. On Windows, only the Prologix works. Any other adapter that takes the Prologix's `++` commands may work, too.
 
 **Where are my files?**<br>
-Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
+Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `factory-tests`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
 
 **Are the band names right where I live?**<br>
 They follow the band plan of the US. Elsewhere the frequencies are still right, but some names won't be.
@@ -366,7 +374,8 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Transmitter check: power, frequency, width and harmonics of handhelds, LoRa nodes and SDRs, with limits and a report as a PDF. LoRa nodes on USB go through all of their power settings by themselves (1.14)
 - [x] Data log: how levels and frequencies drift, and what happens at night, with every sweep, for minutes or for days (1.15)
 - [x] Agilent 82357A and BEIMING S82357 as GPIB adapters on Linux (1.16)
-- [ ] The same two on Windows
+- [x] Factory tests: eleven tests from the manual that need no other instruments, with a report on one page (1.17)
+- [ ] The Agilent and the BEIMING on Windows, too
 - [ ] The filter check for amplifiers
 - [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge
@@ -401,6 +410,7 @@ The tests run against a simulated analyzer, so you don't need the hardware.
 | `helper/` | That program, for the analyzer's 68000 processor, and a small assembler for it |
 | `src/calwizard.rs` | Calibration steps and limits |
 | `src/health.rs` | The health record: reads and keeps the results of CAL ALL |
+| `src/factory.rs` | The factory tests: measures, and compares with the limits |
 | `src/explore.rs` | Explore, Listen and lesson setups |
 | `src/guard.rs` | Input protection rules |
 | `src/history.rs` | The waterfall's memory and recordings |

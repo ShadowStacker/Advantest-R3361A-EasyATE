@@ -247,6 +247,14 @@ impl Health {
         all
     }
 
+    /// When the results that are in use now were measured, in ms. If EasyATE only found them later (`found`), it was before that. Null if
+    /// there are none, or nobody knows.
+    pub fn last(&self) -> Value {
+        let now = lock(&self.now).clone().filter(|n| n.state != "none" && n.state != "damaged");
+        let entry = now.and_then(|n| self.load(&n.entry?).ok());
+        entry.map_or(Value::Null, |e| json!({"at": e["time"], "found": e["found"]}))
+    }
+
     /// For the page: the record of this analyzer, or of the last one if there's none connected.
     pub fn json(&self) -> Value {
         let (now, all) = (lock(&self.now).clone(), self.entries());

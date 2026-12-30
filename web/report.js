@@ -1,5 +1,6 @@
 // The report of a transmitter check, as sheets to print or to keep. See limits.js and series.js for what's in it, and sheets.js for how it
-// gets onto them. With several names, it compares them, see compare.js.
+// gets onto them. With several names, it compares them, see compare.js. The same page shows the reports about a data log (logreport.js) and
+// about the factory's own tests (factoryreport.js).
 const SAID = { pass: "Pass", fail: "Fail", open: "?" };
 const shownDay = at => `${new Date(at).toLocaleDateString("en-US", { dateStyle: "long" })}, ${new Date(at).toLocaleTimeString("en-US", { timeStyle: "short" })}`;
 // A picture of the check. `signs`: names for what stands out, [frequency, text]. `around`: numbers at the axis are distances from it.
@@ -102,6 +103,6 @@ function savePage() { const copy = document.documentElement.cloneNode(true); cop
 const button = id => document.getElementById(id); button("print").onclick = () => window.print(); button("save").onclick = savePage; button("pdf").onclick = async e => { const b = e.target; b.disabled = true; try { keepAs(await pdfNow(), fileTitle() + ".pdf"); } finally { b.disabled = false; } };
 const readOne = async name => { const r = await fetch("/transmitters/" + encodeURIComponent(name)); if (!r.ok) throw new Error("That check isn't there any more."); return { ...await r.json(), name }; };
 const drawnReport = (async () => {
-  const asked = new URLSearchParams(location.search); try { if (asked.has("compare")) return await compareAll(asked.getAll("compare").filter(Boolean)); if (asked.has("log")) return await reportOfLog(asked.get("log"), +asked.get("from"), +asked.get("to")); return reportOf(await readOne(asked.get("name") ?? "")); }
+  const asked = new URLSearchParams(location.search); try { if (asked.has("compare")) return await compareAll(asked.getAll("compare").filter(Boolean)); if (asked.has("log")) return await reportOfLog(asked.get("log"), +asked.get("from"), +asked.get("to")); if (asked.has("factory")) return reportOfTests(await readTests(asked.get("factory"))); return reportOf(await readOne(asked.get("name") ?? "")); }
   catch (e) { button("tools").remove(); const s = el("div", "sheet"); s.append(Object.assign(el("p", "", e instanceof TypeError && /fetch/i.test(e.message) ? "EasyATE isn't running. Start it again and load this page once more." : e.message), { id: "trouble" })); button("pages").replaceChildren(s); throw e; }
 })(); drawnReport.catch(() => {});

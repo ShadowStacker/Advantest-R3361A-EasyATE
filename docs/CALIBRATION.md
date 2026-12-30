@@ -45,6 +45,8 @@ Run a peak search. The marker should read **−20.0 dBm ± 0.3 dB**. That's the 
 
 Then switch RBW through 1 MHz, 100 kHz, 10 kHz, 1 kHz and 300 Hz. The level should stay within **±0.3 dB** (RBW switching spec).
 
+That's the level. What about the filters, the frequencies and the noise? The [factory tests](FACTORY-TESTS.md) compare those with the factory's limits, without any other instruments.
+
 ---
 
 ## 2. Checks with the tracking generator and an N–N cable
@@ -94,5 +96,9 @@ When RBW is **300 Hz or less**, press **FREQ CAL AUTO** (`TGA`) first. Otherwise
 
 ## 3. Service-level adjustment (only with proper equipment)
 
-- **Reference oscillator (10 MHz):** aging spec is 1 × 10⁻⁷ per year, so a 30-year-old unit may be several ppm off. To check it, feed a 10 MHz standard (for example GPS-disciplined) into the rear **REF IN/OUT** with the selector on *input*. Then compare the 30 MHz CAL signal frequency against the internal reference, using the counter (`CN3`, 1 Hz resolution). Trimming the internal oscillator is covered in the maintenance manual.
+- **Reference oscillator (10 MHz):** aging spec is 1 × 10⁻⁷ per year, so a 30-year-old unit may be several ppm off. The analyzer can't notice that by itself: its 30 MHz CAL signal and its counter both run on this crystal, so the counter always reads 30 MHz ± 1 Hz, however far off the crystal is. (An older version of this guide told you to check it that way. That was wrong.) These two ways work, both with the switch **10 MHz REF** at the back on **INT**:
+  - **Count a signal that you know exactly,** for example the 10 MHz of a GPS-disciplined oscillator. Weaken it to about −20 dBm, connect it to INPUT, and put it in the center with a span of 1 kHz and an RBW of 300 Hz. After a peak search and `CN3`, the counter reads it to 1 Hz. If it reads too much, the crystal is too slow, and by the same share. 1 Hz is 0.1 ppm at 10 MHz, and only 0.001 ppm at 1 GHz: the higher the frequency, the finer.
+  - **Measure the crystal itself.** In that position of the switch, the connector next to it puts out its 10 MHz, with about −5 dBm. That's for a good counter, or for a comparison with a standard.
+
+  The other position, **EXT**, is for *using* a better reference with at least 0 dBm: then the whole analyzer follows it. Meanwhile, its own crystal isn't heated, so give it half an hour after you've switched back. Trimming it is covered in the maintenance manual.
 - **Frequency-response table (in the EEPROM):** 41 frequencies × 6 attenuator sections, in units of 1/1000 dB. Measuring a new table needs a calibrated generator and a power meter. This driver deliberately can't write it. If you ever restore or edit it, the checksum at 0x1A0520 has to be rewritten too (the 16-bit sum of 0x290 words). Don't do this without the maintenance manual (`advantest_r3261_r3361_sm.pdf`, on the same i1epj site as the operating manual).

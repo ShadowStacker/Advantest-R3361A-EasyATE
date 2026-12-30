@@ -23,6 +23,8 @@ pub fn max_hz(model: &str) -> f64 {
     if model.ends_with('D') { 3.6e9 } else { 2.6e9 }
 }
 
+/// Bandwidths of the filters for measuring interference, in Hz.
+const QUASI_PEAK: [f64; 3] = [200.0, 9e3, 120e3];
 /// SPM? reply -> name and the code that selects it. Only LINEAR accepts every frequency change; the
 /// analyzer silently ignores CF/SP/FA/FB in FULL and SP in LOG and ZERO.
 const SPAN_MODES: [(&str, &str); 4] = [("linear", "LS"), ("full", "FS"), ("log", "LG"), ("zero", "ZS")];
@@ -100,7 +102,7 @@ pub fn freq_code(hz: f64) -> String {
     plain(hz, 9) + "HZ"
 }
 
-fn time_code(s: f64) -> String {
+pub fn time_code(s: f64) -> String {
     if s >= 1.0 {
         plain(s, 9) + "SC"
     } else if s >= 1e-3 {
@@ -807,6 +809,8 @@ impl R3361 {
             self.cmd("LS")?;
         }
         match (name, v) {
+            // these stay, no matter what `BA` says, and after `QF` even `BA?` is wrong about them. So a usual filter comes first
+            ("rbw", Val::Auto) if QUASI_PEAK.contains(&self.num("RB?")?) => self.cmd("RB30KZ BA"),
             (_, Val::Auto) => self.ensure(&format!("{code}?"), 1.0, &code),
             ("dbdiv", Val::Num(x)) if self.dbdiv()? == Some(x) => Ok(()),
             ("tg", _) if !self.flag("TG?")? => self.cmd(&(code + " TGF")), // TGL switches the generator on

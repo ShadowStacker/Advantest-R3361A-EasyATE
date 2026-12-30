@@ -17,11 +17,12 @@ use crate::r3361::{max_hz, settle_time, Look, Val, R3361};
 use crate::saved::{Saved, Setup};
 use crate::screenshot::{self, Picture};
 use crate::sdr;
+use crate::store::Records;
 use crate::survey::{Plan, Survey};
 use crate::transmitter::{self, Known, Part, Radio, Reports};
 use crate::watch::Watch;
 use crate::node::{self, Node};
-use crate::{ghosts, mains, noise};
+use crate::{factory, ghosts, mains, noise};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs::File;
@@ -35,7 +36,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 40] = [
+const PAGE: [(&str, &str, &str); 43] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/report", "text/html", include_str!("../web/report.html")),
@@ -75,6 +76,9 @@ const PAGE: [(&str, &str, &str); 40] = [
     ("/health.js", "text/javascript", include_str!("../web/health.js")),
     ("/learn.js", "text/javascript", include_str!("../web/learn.js")),
     ("/wizard.js", "text/javascript", include_str!("../web/wizard.js")),
+    ("/factorytests.js", "text/javascript", include_str!("../web/factorytests.js")),
+    ("/factory.js", "text/javascript", include_str!("../web/factory.js")),
+    ("/factoryreport.js", "text/javascript", include_str!("../web/factoryreport.js")),
     ("/app.js", "text/javascript", include_str!("../web/app.js")),
 ];
 /// What the front panel may ask for to show which softkeys are chosen. None of these changes anything (`SM?` would).
@@ -110,6 +114,17 @@ enum Job {
     Watch(Value),
     /// A picture of its screen, as lines or as dots.
     Screen(bool),
+    Factory(Tests),
+}
+
+/// Which of the factory's tests to do.
+struct Tests {
+    /// The file that these belong to. If there's none yet, the ones with the test signal come first.
+    file: Option<String>,
+    /// The ones for which nothing may be connected.
+    nothing: bool,
+    /// Whether the analyzer has warmed up, if that's known.
+    warm: Option<bool>,
 }
 
 /// What the transmitter check does besides the check itself, and the node if that's a radio that sends by itself.
@@ -127,6 +142,7 @@ impl Job {
 /// Where files go.
 pub struct Folders {
     pub backups: PathBuf,
+    pub factory: PathBuf,
     pub filters: PathBuf,
     pub health: PathBuf,
     pub logs: PathBuf,
@@ -149,6 +165,7 @@ pub struct App {
     finder: Mutex<Finder>,
     bench: Mutex<Bench>,
     reports: Mutex<Reports>,
+    factory: Mutex<Records>,
     ghosts: Mutex<Value>,
     mains: Mutex<Value>,
     /// Whether that picture consists of lines, and what the analyzer has sent of it so far.
@@ -229,6 +246,7 @@ impl App {
             finder: Mutex::default(),
             bench: Mutex::new(Bench::new(folders.filters)),
             reports: Mutex::new(Reports::new(folders.transmitters)),
+            factory: Mutex::new(factory::files(folders.factory)),
             ghosts: Mutex::default(),
             mains: Mutex::default(),
             screenshot: Mutex::default(),
@@ -374,6 +392,7 @@ impl App {
             "/api/check" => json_reply((self.check.json(), 200)),
             "/api/filters" => json_reply((lock(&self.bench).json(), 200)),
             "/api/transmitters" => json_reply((lock(&self.reports).json(), 200)),
+            "/api/factory" => json_reply((lock(&self.factory).json(factory::shorten), 200)),
             // the USB ports that a LoRa node could be on
             "/api/nodes" => json_reply((json!({"list": node::ports(&self.port).into_iter().map(|(port, what)| json!({"port": port, "what": what})).collect::<Vec<_>>()}), 200)),
             // which SDR program is running on this computer, and what it's tuned to
@@ -430,10 +449,11 @@ impl App {
                         return send_table(&self.logs, &name, table).unwrap_or_else(not_found);
                     }
                     let file = backup.or_else(|| lock(&self.history).path(&named("/recordings/")?).ok())
-                        .or_else(|| { let (n, l) = (named("/logs/")?, lock(&self.logs)); l.store.path(&n).ok().or_else(|| l.store.pdf(&n)) })
+                        .or_else(|| lock(&self.logs).store.either(&named("/logs/")?))
                         .or_else(|| lock(&self.saved).path(&named("/settings/")?).ok()).or_else(|| self.survey.store.path(&named("/surveys/")?).ok())
                         .or_else(|| lock(&self.bench).store.path(&named("/filters/")?).ok())
-                        .or_else(|| { let (n, r) = (named("/transmitters/")?, lock(&self.reports)); r.store.path(&n).ok().or_else(|| r.store.pdf(&n)) });
+                        .or_else(|| lock(&self.reports).files.store.either(&named("/transmitters/")?))
+                        .or_else(|| lock(&self.factory).store.either(&named("/factory-tests/")?));
                     file.and_then(|f| send(&f)).unwrap_or_else(not_found)
                 }
             },
@@ -692,7 +712,8 @@ impl App {
             "/api/surveys" => return files(self.surveys(data)),
             "/api/check" => return files(self.checks(data)),
             "/api/filters" => return files(self.filters(data)),
-            "/api/transmitters" => return files(self.transmitters(data)),
+            "/api/transmitters" => return files(change_file(&mut lock(&self.reports).files, data)),
+            "/api/factory" => return files(change_file(&mut lock(&self.factory), data)),
             "/api/nodes" => return files(self.look_at_node(data)),
             "/api/backup" => return files(self.back_up(data)),
             "/api/sdr" => return files(sdr::tune(&sdr::PORTS, data["freq"].as_f64().unwrap_or(0.0), data["mode"].as_str())),
@@ -1108,30 +1129,12 @@ impl App {
         })
     }
 
-    /// The files of the transmitter check.
-    fn transmitters(&self, data: &Value) -> Res<Value> {
-        let (name, mut reports) = (text(data, "name")?, lock(&self.reports));
-        Ok(match text(data, "do")? {
-            "rename" => json!({"name": reports.rename(name, text(data, "to")?)?}),
-            "pdf" => json!({"pdf": reports.store.keep_pdf(name, text(data, "data")?)?}),
-            "delete" => {
-                reports.delete(name)?;
-                json!({})
-            }
-            "note" => {
-                reports.note(name, data["notes"].as_object().ok_or("missing \"notes\"")?)?;
-                json!({})
-            }
-            other => return Err(format!("unknown request {other}")),
-        })
-    }
-
     /// The node on a USB port. That has to be one that we have found, so that a request can't open anything else.
     fn node(&self, port: &str) -> Res<Node> {
         if !node::ports(&self.port).iter().any(|(p, _)| p == port) {
             return Err("the node's USB port isn't there any more. Is it plugged in?".into());
         }
-        Node::open(port, lock(&self.reports).store.folder.join("node.before"))
+        Node::open(port, lock(&self.reports).files.store.folder.join("node.before"))
     }
 
     /// What's connected there, and what it's set to?
@@ -1175,6 +1178,7 @@ impl App {
             "talk" => "talk",
             "watch" => "watch",
             "screen" => "screen",
+            "factory" => "factory",
             "stop" => {
                 self.check.stop();
                 return Ok(json!({}));
@@ -1218,7 +1222,7 @@ impl App {
                 Job::Transmitter(Radio::new(&notes)?.on_usb(series.node.is_some()), notes, series)
             }
             "series" => {
-                let file = lock(&self.reports).read(name).ok_or("that file can't be read")?;
+                let file = lock(&self.reports).files.read(name).ok_or("that file can't be read")?;
                 let (series, known) = (self.series(data)?, Known::of(&file["result"]).ok_or("that file can't be read")?);
                 if series.node.as_ref().is_some_and(|n| (f64::from(n.own.khz) * 1e3 - known.f).abs() > 1e5) {
                     return Err("this node sends on another frequency than it did in the check. Check it again first".into());
@@ -1230,11 +1234,15 @@ impl App {
                 Job::More(radio, name.into(), known, series)
             }
             "talk" => {
-                let file = lock(&self.reports).read(name).ok_or("that file can't be read")?;
+                let file = lock(&self.reports).files.read(name).ok_or("that file can't be read")?;
                 let place = file["result"]["f"].as_f64().zip(file["result"]["dbm"].as_f64()).ok_or("that file can't be read")?;
                 Job::Talk(Radio::new(&file["notes"])?, name.into(), place)
             }
             "watch" => Job::Watch(data.clone()),
+            "factory" => {
+                let file = data["name"].as_str().map(|n| lock(&self.factory).read(n).map(|_| n.to_string()).ok_or("that file can't be read")).transpose()?;
+                Job::Factory(Tests { nothing: file.is_some() || data["nothing"] == true, file, warm: data["warm"].as_bool() })
+            }
             "screen" => {
                 let lines = data["lines"] == true;
                 *lock(&self.screenshot) = (lines, vec![]);
@@ -1316,6 +1324,19 @@ impl App {
                         return Err(e2);
                     }
                     Some(())
+                }
+                Job::Factory(tests) => {
+                    let _ = self.health.look(&mut sa); // when CAL ALL ran last belongs to the results
+                    let takes = factory::takes(tests.file.is_none(), tests.nothing);
+                    task.part(0.0, takes[0] / (takes[0] + takes[1]));
+                    if tests.file.is_none() {
+                        let about = factory::about(&mut sa, self.health.last(), tests.warm)?;
+                        let Some(found) = factory::with_signal(&mut sa, &limits, task, &mut left)? else { return Ok(None) };
+                        tests.file = Some(factory::save(&mut lock(&self.factory), about, found, now())?);
+                    }
+                    task.part(takes[0] / (takes[0] + takes[1]), 1.0);
+                    let more = if tests.nothing { factory::with_nothing(&mut sa, &limits, task, &mut left)? } else { Some(vec![]) };
+                    more.zip(tests.file.as_ref()).map(|(more, name)| factory::add(&mut lock(&self.factory), name, more)).transpose()?
                 }
                 Job::Screen(lines) => {
                     task.done(0.0);
@@ -1520,6 +1541,19 @@ fn states(names: &str) -> Vec<&str> {
     names.split(',').filter(|n| STATES.contains(n)).collect()
 }
 
+/// What a page can do with a file of results.
+fn change_file(files: &mut Records, data: &Value) -> Res<Value> {
+    let name = text(data, "name")?;
+    match text(data, "do")? {
+        "rename" => return Ok(json!({"name": files.rename(name, text(data, "to")?)?})),
+        "pdf" => return Ok(json!({"pdf": files.store.keep_pdf(name, text(data, "data")?)?})),
+        "delete" => files.delete(name)?,
+        "note" => files.note(name, data["notes"].as_object().ok_or("missing \"notes\"")?)?,
+        other => return Err(format!("unknown request {other}")),
+    }
+    Ok(json!({}))
+}
+
 fn text<'a>(data: &'a Value, key: &str) -> Res<&'a str> {
     data[key].as_str().ok_or(format!("missing \"{key}\""))
 }
@@ -1689,7 +1723,7 @@ mod tests {
     fn app_with_folder(range: (f64, f64), trace: Vec<u16>, recordings: PathBuf) -> (Arc<App>, Arc<Mutex<Screen>>) {
         let screen = Arc::new(Mutex::new(Screen { range, trace, att: 10.0, sweep: 0.05, single: false, frozen: false, silent: false, halts: false, sent: vec![] }));
         let sa = R3361::new(Box::new(Sim(screen.clone())), 8).unwrap();
-        let folders = Folders { backups: recordings.join("backups"), filters: recordings.join("filters"), health: PathBuf::new(), logs: recordings.join("logs"), recordings, settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() };
+        let folders = Folders { backups: recordings.join("backups"), factory: recordings.join("factory-tests"), filters: recordings.join("filters"), health: PathBuf::new(), logs: recordings.join("logs"), recordings, settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() };
         (App::new(sa, "R3361A".into(), folders), screen)
     }
 
@@ -2011,7 +2045,7 @@ mod tests {
     #[test]
     fn the_analyzers_own_channels() {
         let (sa, analyzer) = channels::tests::analyzer();
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), factory: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |path: &str, what: Value| serde_json::from_reader::<_, Value>(app.post(path, &what).into_reader()).unwrap();
         let ask = |what: Value| post("/api/channels", what);
         let sent = || std::mem::take(&mut lock(&analyzer).sent);
@@ -2148,7 +2182,7 @@ mod tests {
             let noise = if gadget.load(Ordering::Relaxed) { -70.0 } else { -90.0 };
             (0..crate::r3361::POINTS).map(|i| (-40.0 - a.filter(a.of("CF") + crate::measure::tests::Air::share(i) * a.of("SP"), 1e9)).max(noise + (i % 3) as f64)).collect()
         });
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), factory: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |v: Value| -> Value { serde_json::from_reader(app.post("/api/check", &v).into_reader()).unwrap() };
         let finish = || {
             while app.check.running() {
@@ -2218,7 +2252,7 @@ mod tests {
             a.set.extend([("TG", 0.0), ("TGL", -10.0)].map(|(k, v)| (k.to_string(), v)));
         }
         let folder = crate::store::tests::Folder::new("bench");
-        let folders = Folders { backups: PathBuf::new(), filters: folder.0.clone(), health: PathBuf::new(), logs: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() };
+        let folders = Folders { backups: PathBuf::new(), factory: PathBuf::new(), filters: folder.0.clone(), health: PathBuf::new(), logs: PathBuf::new(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() };
         let app = App::new(sa, "R3361A".into(), folders);
         let post = |path: &str, v: Value| -> Value { serde_json::from_reader(app.post(path, &v).into_reader()).unwrap() };
         let run = |v: Value| {
@@ -2298,7 +2332,7 @@ mod tests {
             (0..POINTS).map(|i| (level - a.filter(a.of("CF") + REAL.offset(i as f64, a.of("SP")), at)).max(a.noise(i * n % 700))).collect()
         });
         let folder = std::env::temp_dir().join(format!("easyate-test-{}-watch", std::process::id()));
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: folder.join("logs"), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), factory: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: folder.join("logs"), recordings: folder.clone(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |path: &str, v: Value| {
             let r = app.post(path, &v);
             let code = r.status_code().0;
@@ -2399,7 +2433,7 @@ mod tests {
         });
         lock(&air).set.insert("off".into(), 1.0);
         let folder = std::env::temp_dir().join(format!("easyate-test-{}-log", std::process::id()));
-        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: folder.clone(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
+        let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), factory: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: folder.clone(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |path: &str, v: Value| {
             let r = app.post(path, &v);
             let code = r.status_code().0;

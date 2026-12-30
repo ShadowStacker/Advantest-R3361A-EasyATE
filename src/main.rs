@@ -7,6 +7,7 @@ mod channels;
 mod console;
 mod datalog;
 mod explore;
+mod factory;
 mod filter;
 mod ghosts;
 mod guard;
@@ -64,8 +65,9 @@ Options:
       --http N       web page port (default 8361)
       --bind ADDR    address to listen on (default 127.0.0.1, this computer only)
       --data DIR     folder for your files (default: next to this program). In it are
-                     the folders backups, filters, firmware, health, logs,
-                     recordings, settings, surveys and transmitters
+                     the folders backups, factory-tests, filters, firmware,
+                     health, logs, recordings, settings, surveys and
+                     transmitters
       --backups DIR, --recordings DIR
                      other places for these two
       --no-browser   don't open the browser
@@ -240,6 +242,7 @@ fn serve(o: Opts) -> Res<()> {
     let data = data_folder(&o);
     let folders = server::Folders {
         backups: o.backups.clone().unwrap_or_else(|| data.join("backups")),
+        factory: data.join("factory-tests"),
         filters: data.join("filters"),
         health: data.join("health"),
         logs: data.join("logs"),
