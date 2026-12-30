@@ -476,7 +476,7 @@ impl Agilent {
 
     fn message(&mut self, b: &[u8]) -> Res<Vec<u8>> {
         self.io(|u| u.send(b, SOON))?;
-        let a = self.io(|u| u.receive(64, SOON))?.unwrap_or_default(); // more room than it needs
+        let a = self.io(|u| u.receive(512, SOON))?.unwrap_or_default(); // room for a whole packet: it can be one that the last program left there
         if a.len() >= 2 && a[0] == !b[0] && a[1] == 0 { Ok(a[2..].to_vec()) } else { Err(format!("{}: the adapter doesn't answer. Unplug it, and plug it in again", self.found.name())) }
     }
 
@@ -926,8 +926,15 @@ mod tests {
             Ok(())
         }
         fn receive(&mut self, most: usize, _: Duration) -> io::Result<Vec<u8>> {
-            let b = self.plugged()?.ready.pop_front().ok_or(ErrorKind::TimedOut)?;
-            assert!(b.len() <= most);
+            let mut w = self.plugged()?;
+            let mut b = w.ready.pop_front().ok_or(ErrorKind::TimedOut)?;
+            if b.len() > most {
+                if w.copy {
+                    return Err(io::Error::from_raw_os_error(libc::EOVERFLOW)); // its packets have up to 512 bytes
+                }
+                let rest = b.split_off(most);
+                w.ready.push_front(rest);
+            }
             Ok(b)
         }
         fn told(&mut self, wait: Duration) -> io::Result<Vec<u8>> {
@@ -1053,8 +1060,8 @@ mod tests {
 
     #[test]
     fn after_a_program_that_was_ended_by_force() {
-        for copy in [false, true] {
-            let left = VecDeque::from([b"0000001.3".to_vec(), b"000E+9\n\x01".to_vec()]);
+        for (copy, left) in [false, true].into_iter().flat_map(|c| [(c, 5), (c, if c { SMALL_PART } else { PART } + 1)]) {
+            let left = VecDeque::from([vec![b'0'; left], b"000E+9\n\x01".to_vec()]);
             let (mut a, w) = agilent(World { copy, ready: left, told: [vec![WRITTEN, 0x20, 4, 0, 0, 0]].into(), ..World::default() });
             assert_eq!(a.query("CF?").unwrap(), "CF?");
             assert_eq!(lock(&w).restarts, 0);
