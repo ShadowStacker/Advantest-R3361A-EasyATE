@@ -252,6 +252,7 @@ y2:     CMPI.B #$FF,(A0)            ; and one that has arrived meanwhile
         MOVE.B #$FF,(A0)+
         BRA.S y2
 y3:     MOVE.B #$FF,(A1)
+        MOVE.W #31,$1A4004          ; after a step of the knob the front panel is dead until someone writes this
         CLR.W $1000C8               ; "a key waits": without this, the firmware doesn't tune before the next sweeps
         BRA.S y0
 y8:     MOVE.L A0,[nexttaken]
@@ -531,7 +532,8 @@ func over(s, points) {
     int k;
     colour(0); rect(300, 180, 720, 290); colour(2); box(300, 180, 720, 290); wide = 1; ink = 8; text(325, 195, s); wide = 0; ink = 2;
     text(325, 226, "Points"); number(470, 226, points, 6, 0); text(325, 258, "Softkey 1: again");
-    label(0, "Again", " "); label(1, " ", " "); label(2, " ", " "); label(3, " ", " "); pause(30); nokeys();
+    label(0, "Again", " "); label(1, " ", " "); label(2, " ", " "); label(3, " ", " "); pause(30);
+    k = key(); while (k != NONE && !dead) { k = key(); }      // what was pressed before counts no more, except softkey 6
     while (!dead) { k = key(); if (k == K1) { return 1; } frame(); }
     return 0;
 }

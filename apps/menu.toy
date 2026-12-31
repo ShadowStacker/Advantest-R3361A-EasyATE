@@ -94,6 +94,7 @@ be2:    LEA [taken],A0
         MOVE.B #$FF,(A0)
         CLR.W [pc]
         CLR.W $1000C8
+        MOVE.W #31,$1A4004          ; the front panel is on, see rawkey
         CMPI.L #$136004,$1045A2     ; does the next answer come from Turbo?
         BNE.S be4
         MOVE.L #f_tells,$1045A2
@@ -101,7 +102,7 @@ be4:    BSR f_menu
         CMPI.L #f_tells,$1045A2
         BNE.S be5
         MOVE.L #$136004,$1045A2
-be5:
+be5:    MOVE.W #31,$1A4004
         MOVEQ #$20,D0               ; everything as the firmware expects it
         BSR f_gw
         MOVEQ #15,D0
