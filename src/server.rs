@@ -499,6 +499,7 @@ impl App {
                 return Ok(json!({"busy": THERE, "apps": true}));
             }
             let mut look = look?;
+            lock(&self.apps).started(sa.starts);
             self.hold_attenuator(sa)?; // someone may have turned it down at the analyzer, or pressed PRESET
             self.watch(sa, &look)?;
             let t = now();
@@ -527,7 +528,7 @@ impl App {
             let (levels, sc) = (look.levels(), look.scale);
             Ok(json!({"start": sc.start, "stop": sc.stop, "ref": sc.reference, "dbdiv": sc.dbdiv,
                       "ndiv": sc.ndiv, "unit": sc.unit, "levels": levels, "counts": look.counts, "t": t, "fresh": look.fresh, "sweep": sa.sweep,
-                      "turbo": turbo, "guard": lock(&self.guard).json(), "rec": lock(&self.history).status(), "log": lock(&self.logs).status()}))
+                      "turbo": turbo, "guard": lock(&self.guard).json(), "rec": lock(&self.history).status(), "log": lock(&self.logs).status(), "starts": sa.starts}))
         })
     }
 
@@ -2294,6 +2295,11 @@ mod tests {
         assert!(get(&app, "/api/trace", "which=A")["levels"].is_array());
         // an analyzer that has none
         assert!(ask("/api/apps", json!({"do": "open", "app": "tuner"}))["error"].as_str().unwrap().contains("loaded"));
+        // after it was switched off, what was found out about it counts no more, and the page hears of it
+        assert!(get(&app, "/api/apps", "")["behind"].is_object());
+        lock(&app.sa).starts += 1;
+        assert_eq!(get(&app, "/api/trace", "which=A")["starts"], 1);
+        assert!(get(&app, "/api/apps", "")["behind"].is_null());
         assert!(ask("/api/apps", json!({"do": "load", "apps": ["snake"]}))["error"].as_str().unwrap().contains("backup of the calibration"));
         let before = Setup::read(&mut lock(&app.sa)).unwrap();
         lock(&app.apps).away = Some(Away::Here(Box::new(before)));

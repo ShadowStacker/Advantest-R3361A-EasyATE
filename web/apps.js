@@ -1,7 +1,7 @@
 // The Apps tab: a menu of the tools and games for the analyzer's own screen (applist.js). Tick the ones that you want, and EasyATE loads them
 // (src/apps.rs). While someone uses one, it leaves the analyzer alone until they come back here.
 // `want`: the ticked ones, `open`: the app whose page is shown, `now`: the one that's being used, `replace`: someone has agreed that what's
-// there may go, `last`: what was loaded the last time, for after switching off, `was`: what the last look has found
+// there may go, `last`: what was loaded the last time, for after switching off, `was`: what the last look has found, `starts`: see `appsLost`
 const AP = { job: {}, following: false, trouble: "", want: null, open: null, now: null, replace: false, last: null };
 const appInside = p => !!AP.job.inside?.includes(p.id), chosenApps = () => PROGRAMS.filter(p => AP.want?.has(p.id));
 try { AP.last = JSON.parse(localStorage.getItem("easyate_apps")); } catch (e) { /* there's none yet */ }
@@ -28,6 +28,7 @@ function appsDone(what) {
   const j = AP.job; if (j.trouble) AP.trouble = sentence(j.trouble);
   if (what !== "look" && !j.trouble) { AP.last = j.inside || []; localStorage.setItem("easyate_apps", JSON.stringify(AP.last)); AP.replace = false; log(AP.last.length ? "The apps are loaded." : "The apps are out of the analyzer."); if (AP.last.length) AP.want = new Set(AP.last); }
   const lost = what === "look" && AP.was?.some(id => !j.inside?.includes(id)); if (j.behind && (!AP.want || lost)) firstChoice(); if (j.behind) AP.was = j.inside;
+  if (what === "look" && j.inside?.length) { AP.last = j.inside; localStorage.setItem("easyate_apps", JSON.stringify(AP.last)); }   // another page may have loaded them
 }
 // What's ticked at first: what's in there. After switching off, what was in there before. And if there's nothing to go by, all of them
 function firstChoice() {
@@ -38,6 +39,12 @@ async function openApps() {
   AP.trouble = ""; AP.replace = false; renderApps(); try { AP.job = await api("/api/apps"); } catch (e) { return log(e.message, true); }
   if (!AP.want && AP.job.behind) firstChoice(); renderApps(); if (AP.job.doing || AP.job.away) return followApps();
   try { AP.job = await api("/api/apps", { do: "look" }); } catch (e) { return AP.job.behind ? null : log(e.message, true); } followApps();   // it may have been switched off since the last time
+}
+
+// The live picture tells how often the analyzer has started anew. After that, none of them is in there any more: look again, if this tab is open
+function appsLost(starts) {
+  const was = AP.starts; AP.starts = starts; if (was === undefined || was === starts) return;
+  AP.job = { ...AP.job, behind: null, inside: null }; if (panelOpen("ap")) openApps();
 }
 
 // ---- how long it takes: measured with a BEIMING on the real analyzer, 1,200 bytes a second. What's written is read back, too
@@ -114,6 +121,8 @@ function renderApps() {
     if (j.there) now.append(el("b", "", "An app is open on the analyzer"), el("p", "", "The live picture comes back by itself when you leave it there: softkey 6, “Quit”, in the list. Or close it from here.")); else now.append(el("b", "", p ? p.name : "The analyzer is yours"), appSteps(p, true)); row.append(back);
     return box.replaceChildren(trouble, now, row, ...p ? [appPicture(p), el("b", "lbl2", "How to use it"), listOf(p.how), el("b", "lbl2", "Keys"), keyTable(p)] : [], el("p", "hint", "Meanwhile, EasyATE keeps quiet, because an app ends as soon as anything comes over the cable. So the input protection rests, too. If the screen ever stands still, press PRESET. If its grid or trace is missing then: USER, and PRESET once more."));
   }
+  // Someone may have opened an app by hand before this tab was ever open. Then the live picture has found out what's in there, and nothing's ticked yet
+  if (!AP.want && j.behind) firstChoice();
   if (!AP.want) return box.replaceChildren(trouble, appsState(), appsBar());
   const list = el("div", "applist"), page = el("div", "apppage"), two = el("div", "two-apps" + (AP.open ? " one" : "")), scroll = $("appspane").scrollTop;
   list.append(el("p", "", "Tools and games for the analyzer's own screen. They work on the real signals that it receives, with its knob and keys."), appsState(), ...appGroup("Tools", PROGRAMS.filter(a => a.tool)), ...appGroup("Games", PROGRAMS.filter(a => !a.tool)));

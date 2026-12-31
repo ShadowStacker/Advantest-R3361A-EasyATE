@@ -389,6 +389,8 @@ pub struct R3361 {
     stale: Option<String>,
     /// When there was no answer, and the reply format was sent again.
     reminded: Option<Instant>,
+    /// How often it was found to have started anew. Its working memory is empty then.
+    pub starts: u32,
     /// Its keys are to work whenever nothing else is going on.
     pub frees_keys: bool,
     /// Whether a look at the trace ends with `APP_OPEN` if someone has opened an app at the analyzer. Otherwise, it closes the app.
@@ -418,7 +420,7 @@ impl R3361 {
         let now = Instant::now();
         let mut sa = Self {
             bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
-            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, reminded: None, frees_keys: false, steps_aside: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
+            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, reminded: None, starts: 0, frees_keys: false, steps_aside: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
         };
         sa.init_replies()?;
         Ok(sa)
@@ -427,6 +429,7 @@ impl R3361 {
     /// It has been switched off and on: it's back in its slow reply format, and its settings are new.
     fn restarted(&mut self) -> Res<()> {
         self.init_replies()?;
+        self.starts += 1;
         (self.scale, self.details, self.settling, self.busy) = (None, None, Some(Duration::ZERO), true);
         self.turbo_forgotten();
         Ok(())
@@ -1205,6 +1208,7 @@ mod tests {
         assert_eq!((sa.num("CF?").unwrap(), sa.num("SP?").unwrap(), sent().as_str()), (30e6, 30e6, "DL4 HD0"));
         switched_off_and_on();
         assert_eq!((sa.trace_counts("A").unwrap().len(), sent().as_str()), (POINTS, "TBA? DL4 HD0"));
+        assert_eq!(sa.starts, 2);
         sa.trace_counts("A").unwrap();
         assert_eq!(sent(), "TBA? DL4 HD0 TBA?");
         assert!(sa.settling.is_some()); // its settings are new, so the picture isn't to be trusted yet
@@ -1232,7 +1236,7 @@ mod tests {
         let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone()), false)), 8).unwrap();
         *state.lock().unwrap() = (true, vec![]);
         assert_eq!(sa.num("CF?").unwrap(), 30e6);
-        assert!(sa.settling.is_some());
+        assert!(sa.settling.is_some() && sa.starts == 1);
         // one that's silent for good isn't told every time
         let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone()), true)), 8).unwrap();
         state.lock().unwrap().1.clear();

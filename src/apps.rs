@@ -48,6 +48,8 @@ pub struct Apps {
     /// The copy of the settings memory that was made last.
     copy: Option<String>,
     found: Option<Look>,
+    /// How often the analyzer had started anew when that was found out.
+    starts: u32,
     /// Someone uses an app, so nothing may be said to the analyzer.
     pub away: Option<Away>,
 }
@@ -67,6 +69,13 @@ impl Apps {
 
     pub fn found(&mut self, look: &Look) {
         self.found = Some(look.clone());
+    }
+
+    /// How often it has started anew. If that's once more, nobody knows any more what's in there.
+    pub fn started(&mut self, times: u32) {
+        if std::mem::replace(&mut self.starts, times) != times {
+            self.found = None;
+        }
     }
 
     pub fn json(&self) -> Value {
