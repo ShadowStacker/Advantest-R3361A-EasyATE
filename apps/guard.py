@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes guard.s: three entries of the USER menu: maze and waterfall from the battery memory, the programs from the working memory.
+"""Writes guard.s: three entries of the USER menu: maze and waterfall from the battery memory, the menu of the programs from the working memory.
 Each adds everything up before it shows its name or starts, because a SAVE to channel 1 or 2 overwrites the first two, and switching off
 takes the third. Then its softkey stays blank."""
 import os, sys
@@ -8,9 +8,9 @@ from asm import Asm
 AT, END, FROM = 0x183F50, 0x183FF0, 0x181406
 def data(n): b = open(n, 'rb').read(); return b + bytes(-len(b) % 4)
 def syms(n): return {k: int(v, 16) for k, v in (l.split() for l in open(n + '.sym'))}
-O = ''; both = data(O + 'maze.bin') + data(O + 'fall.bin'); cart = data('cart.bin'); total = lambda b: sum(b[i] << 8 | b[i + 1] for i in range(0, len(b), 2)) & 0xFFFF
-if total(cart) != 0xBA69: raise SystemExit('the sum of cart.bin is not BA69')
-maze, fall = syms(O + 'maze.bin')['key'], syms(O + 'fall.bin')['key']; rom = 0x117000
+O = ''; both = data(O + 'maze.bin') + data(O + 'fall.bin'); at = syms('cart.bin'); core, end = at['core'], at['f_end_core'] + 2; cart = data('cart.bin')[core - 0x117000:end - 0x117000]; total = lambda b: sum(b[i] << 8 | b[i + 1] for i in range(0, len(b), 2)) & 0xFFFF
+if total(cart) != 0xBA69: raise SystemExit('the sum of the core is not BA69')
+maze, fall = syms(O + 'maze.bin')['key'], syms(O + 'fall.bin')['key']
 def text(l, t): b = t.encode() + b'\0'; b += bytes(-len(b) % 2); return f'{l}: DC.W ' + ','.join(f'${b[i] << 8 | b[i + 1]:04X}' for i in range(0, len(b), 2)) + '\n'
 src = f"""
 rec1:   DC.W 1
@@ -30,7 +30,7 @@ own:    LEA ${FROM:X},A1
         MOVEQ #0,D1
         MOVE.W #${total(both):04X},D2
         BRA.S c1
-go3:    LEA ${rom:X},A0
+go3:    LEA ${core:X},A0
         LEA (A0),A1
         MOVE.W #{len(cart) // 2 - 1},D0
         MOVEQ #0,D1

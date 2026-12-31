@@ -37,7 +37,7 @@ func logger() {
     title("Logger", "Knob: seconds per entry"); colour(1); box(L, 120, R, 400); for (k = 0; k < 5; k++) { ink = 1; number(80, 117 + k * 60, -k * 30, 4, 0); ink = 2; } label(2, "Draw", "    anew"); logstate(); logshow(); if (loghead[1]) { logline(loghead[1] - 1); } nokeys();
     while (!dead) {
         k = key();
-        if (!loghead[7] && loghead[1] == 0) {
+        if (!loghead[7]) {
             if (k == RIGHT && logstep < 5) { logstep += 1; loghead[2] = every[logstep]; logstate(); }
             if (k == LEFT && logstep > 0) { logstep -= 1; loghead[2] = every[logstep]; logstate(); }
         }

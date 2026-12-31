@@ -1,6 +1,7 @@
 //! Local web server: serves the page and the JSON API it uses.
 use crate::activity::{Activity, Rules};
 use crate::apps::{self, Apps};
+use crate::r3361::apps::Set;
 use crate::backup::{self, Chips};
 use crate::calwizard::{lock, CalJob};
 use crate::channels::{self, quietly, Memory};
@@ -37,7 +38,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, ResponseBox, StatusCode};
 
 /// The page, compiled into the program.
-const PAGE: [(&str, &str, &str); 44] = [
+const PAGE: [(&str, &str, &str); 45] = [
     ("/", "text/html", include_str!("../web/index.html")),
     ("/window", "text/html", include_str!("../web/window.html")),
     ("/report", "text/html", include_str!("../web/report.html")),
@@ -80,9 +81,13 @@ const PAGE: [(&str, &str, &str); 44] = [
     ("/factorytests.js", "text/javascript", include_str!("../web/factorytests.js")),
     ("/factory.js", "text/javascript", include_str!("../web/factory.js")),
     ("/factoryreport.js", "text/javascript", include_str!("../web/factoryreport.js")),
+    ("/applist.js", "text/javascript", include_str!("../web/applist.js")),
     ("/apps.js", "text/javascript", include_str!("../web/apps.js")),
     ("/app.js", "text/javascript", include_str!("../web/app.js")),
 ];
+/// The apps on the analyzer's screen, for the Apps tab: a large picture and a small one of each.
+macro_rules! pictures { ($($name:literal)*) => { [$((concat!("/apps/", $name, ".png"), include_bytes!(concat!("../web/apps/", $name, ".png")) as &[u8]), (concat!("/apps/", $name, "-small.png"), include_bytes!(concat!("../web/apps/", $name, "-small.png")) as &[u8])),*] } }
+const APP_PICTURES: [(&str, &[u8]); 30] = pictures!("maze" "fall" "hop" "bursts" "logger" "tuner" "heat" "invaders" "lander" "breakout" "snake" "blocks" "asteroids" "fox" "shooter");
 /// What the front panel may ask for to show which softkeys are chosen. None of these changes anything (`SM?` would).
 const STATES: [&str; 33] = ["AA", "AL", "AS", "BA", "CA", "CC", "CL", "CN", "CP", "CR", "DC", "DL", "DM", "DV", "FC", "FO", "FX", "LL", "MN", "MPA", "NI", "PU", "QP", "RO", "SG", "SPM", "SWM", "TA", "TB", "TG", "TM", "UN", "VA"];
 const BUSY: &str = "A calibration step is running. The live picture pauses so that it doesn't disturb the analyzer.";
@@ -430,7 +435,10 @@ impl App {
                 }))
             }
             "/api/console" => json_reply((self.console.since(num("since") as u64, num("all") == 1.0), 200)),
-            "/apps.png" => Response::from_data(include_bytes!("../web/apps.png")).with_header(header("Content-Type", "image/png")).boxed(),
+            _ if path.starts_with("/apps/") => match APP_PICTURES.iter().find(|(name, _)| *name == path) {
+                Some((_, data)) => Response::from_data(*data).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "max-age=3600")).boxed(),
+                None => not_found(),
+            },
             "/api/backup" => {
                 let mut all = lock(&self.backup).json();
                 all["folder"] = json!(self.backups.display().to_string());
@@ -1514,19 +1522,15 @@ impl App {
             return Err("transmitter mode is on. Disconnect the transmitter and end transmitter mode first: nothing protects the input while an app runs".into());
         }
         if what == "open" {
-            let app = data["app"].as_u64().map(|n| n as usize);
+            let app = text(data, "app")?;
             let mut sa = lock(&self.sa);
             sa.source = Source::App;
             sa.turbo_rests()?;
             // it may have been switched off since the last look
             let look = sa.apps_look()?;
-            let (battery, all) = {
-                let mut apps = lock(&self.apps);
-                apps.found(&look);
-                apps.ready()
-            };
-            if !battery || app.is_some() && !all {
-                return Err("the apps aren't loaded".into());
+            lock(&self.apps).found(&look);
+            if !look.inside.has(app) {
+                return Err("this app isn't loaded".into());
             }
             if lock(&self.explorer).put_back(&mut sa).is_err() {
                 return Err("the settings from before couldn't be put back".into());
@@ -1539,13 +1543,18 @@ impl App {
         if what == "load" && !backup::list(&self.backups, Chips::Eeprom).iter().any(|b| b["checksum_ok"] == true) {
             return Err("make a backup of the calibration memory first. It takes a minute, and you need it only once".into());
         }
+        let want = match (what, data["apps"].as_array()) {
+            ("load", Some(names)) if !names.is_empty() => Set::of(names.iter().filter_map(Value::as_str))?,
+            ("load", _) => return Err("choose at least one app".into()),
+            _ => Set::default(),
+        };
         lock(&self.apps).begin(what);
         let (app, replace) = (self.clone(), data["replace"] == true);
         std::thread::spawn(move || {
             let mut sa = lock(&app.sa);
             let work = || -> Res<()> {
                 sa.turbo_rests()?;
-                let res = if what == "look" { Ok(()) } else { apps::change(&mut sa, &app.apps, &app.backups, what == "remove", replace) };
+                let res = if what == "look" { Ok(()) } else { apps::change(&mut sa, &app.apps, &app.backups, want, replace) };
                 // also after an error: it tells what can be started now
                 let look = sa.apps_look();
                 if let Ok(look) = &look {
@@ -2231,14 +2240,30 @@ mod tests {
     }
 
     #[test]
+    fn the_apps_tab_knows_every_app() {
+        let list = include_str!("../web/applist.js");
+        let ids: Vec<&str> = list.split("{ id: \"").skip(1).map(|p| p.split('"').next().unwrap()).collect();
+        let all = Set::of(ids.iter().copied()).unwrap();
+        assert_eq!((ids.len(), all.names().len()), (15, 15));
+        let folder = crate::store::tests::Folder::new("applist");
+        let (app, _) = app_with_folder((88e6, 108e6), off_the_top(&[]), folder.0.clone());
+        for id in ids {
+            for picture in [format!("/apps/{id}.png"), format!("/apps/{id}-small.png")] {
+                assert!(APP_PICTURES.iter().any(|(name, data)| *name == picture && data.starts_with(b"\x89PNG")), "{picture}");
+            }
+            assert!(get(&app, "/api/apps", "")["parts"].get(id).is_some() || ["maze", "fall"].contains(&id));
+        }
+    }
+
+    #[test]
     fn while_someone_uses_an_app_nothing_is_said_to_the_analyzer() {
         let folder = crate::store::tests::Folder::new("apps");
         let (app, screen) = app_with_folder((88e6, 108e6), off_the_top(&[]), folder.0.clone());
         let ask = |path: &str, data: Value| serde_json::from_reader::<_, Value>(app.post(path, &data).into_reader()).unwrap();
         assert!(get(&app, "/api/trace", "which=A")["levels"].is_array());
         // an analyzer that has none
-        assert!(ask("/api/apps", json!({"do": "open", "app": 3}))["error"].as_str().unwrap().contains("loaded"));
-        assert!(ask("/api/apps", json!({"do": "load"}))["error"].as_str().unwrap().contains("backup of the calibration"));
+        assert!(ask("/api/apps", json!({"do": "open", "app": "tuner"}))["error"].as_str().unwrap().contains("loaded"));
+        assert!(ask("/api/apps", json!({"do": "load", "apps": ["snake"]}))["error"].as_str().unwrap().contains("backup of the calibration"));
         let before = Setup::read(&mut lock(&app.sa)).unwrap();
         lock(&app.apps).away = Some(before);
         lock(&screen).sent.clear();

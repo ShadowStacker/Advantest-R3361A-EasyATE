@@ -1,5 +1,5 @@
 #!/bin/bash
-# Translates everything in here: maze.bin and fall.bin (battery memory), cart.bin (the thirteen apps, working memory), guard.bin (the USER
+# Translates everything in here: maze.bin and fall.bin (battery memory), cart.bin (the thirteen apps, working memory, and parts.txt: where each one is), guard.bin (the USER
 # menu's entries), and calls.txt (which places of the firmware they use). Needs nothing but Python.
 set -e; cd "$(dirname "$0")"
 python3 maze.py 216 4 maze.s; python3 ../helper/asm.py maze.s 181406 maze.bin

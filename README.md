@@ -30,7 +30,7 @@ No installer, no internet, no account.</p>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
-> **New in 1.18.0:** [apps](docs/APPS.md) for the analyzer's own screen. Fifteen tools and games, from a burst catcher to Asteroids, run on the analyzer itself, with its knob and keys. And [Turbo](#-turbo) is faster once more. See [all changes](CHANGELOG.md).
+> **New in 1.18.0:** [apps](docs/APPS.md) for the analyzer's own screen. Pick from fifteen tools and games, from a burst catcher to Asteroids. They run on the analyzer itself, with its knob and keys. And [Turbo](#-turbo) is faster once more. See [all changes](CHANGELOG.md).
 
 ## ⚡ Turbo
 

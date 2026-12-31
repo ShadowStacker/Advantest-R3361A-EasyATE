@@ -2,7 +2,7 @@
 
 ## 1.18.0
 
-- **Apps for the analyzer's own screen:** six tools and nine games that run on the analyzer itself, with its knob and keys, also without a computer. Among them are a burst catcher that lists every transmission, a hopping watch over four bands, a tuning helper with huge digits, Asteroids, Snake, and invaders made of real signals. The new tab **Apps** loads them in about a minute and a half, and tells which keys to press. More in the [guide](docs/APPS.md)
+- **Apps for the analyzer's own screen:** six tools and nine games that run on the analyzer itself, with its knob and keys, also without a computer. Among them are a burst catcher that lists every transmission, a hopping watch over four bands, a tuning helper with huge digits, Asteroids, Snake, and invaders made of real signals. The new tab **Apps** is a menu of all fifteen, each with a picture, a description and instructions. Tick the ones that you want, and only these are loaded: a few take half a minute, all of them a minute and a half. More in the [guide](docs/APPS.md)
 - **Turbo is faster once more:** 14 sweeps a second in full span instead of 12, twice as many as before at 5 MHz, and up to 20 with sweeps of 30 ms. It lets the analyzer wait only as long as it has to. [How that works](docs/TURBO.md#for-programmers)
 - **The Agilent 82357A, 82357B and the BEIMING S82357 on Windows,** without any other GPIB software. You choose Windows' own driver for them once, see the [guide](docs/GPIB.md#on-windows). That's new and needs [reports](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues)
 
