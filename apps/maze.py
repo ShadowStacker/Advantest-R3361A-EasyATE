@@ -1,6 +1,5 @@
-"""Writes maze.s: a first-person maze for the R3361A, for the battery memory behind the USER key."""
-import math, sys
-N, WIDE = int(sys.argv[1]) if len(sys.argv) > 1 else 216, int(sys.argv[2]) if len(sys.argv) > 2 else 4
+"""The maze: assembler for build.py, with the map in it."""
+N, WIDE = 216, 4          # columns, and points in each
 MAP = """
 ################
 #   #       #  #
@@ -24,11 +23,9 @@ def text(name, t):
     return f'{name}:' + ''.join(f'\n        DC.W ${b[i] << 8 | b[i + 1]:04X}' for i in range(0, len(b), 2))
 rows = '\n'.join(f'        DC.W ${sum((c != " ") << (15 - i) for i, c in enumerate(r)):04X}' for r in MAP)
 ex = [(x, y) for y, r in enumerate(MAP) for x, c in enumerate(r) if c == 'X'][0]
-sine = '\n'.join(f'        DC.W {round(16384 * math.sin(k * math.pi / 256))}' for k in range(129))
 MID, HALF, K = 240, 236, 209920
-src = f"""
+SOURCE = f"""
 ; A first-person maze for the Advantest R3361A. Knob: turn. Step keys or softkeys: walk. (c) nobody, it's a toy.
-vars  = $183320          ; 1,404 bytes that hold the normalize memory of trace B
 px    = 0                ; where we are: cell and 1/256
 py    = 2
 ang   = 4                ; 512 to the circle
@@ -48,27 +45,10 @@ left  = 38               ; columns still to do
 done  = 40
 clock = 42
 map   = 48               ; 256 bytes
-taken = 1168             ; which of these is next
-keys  = 1172             ; 24 bytes: keys, FF at the end
 cols  = 304              ; the columns as they are on the screen: half height, colour
-chip  = $1A8000
 
-rec:    DC.W 1
-        DC.L tname
-        DC.L key
-key:    TST.L 4(A7)
-        BEQ.S game
-        MOVE.L 8(A7),D0
-        PEA tkey2(PC)
-        PEA tkey1(PC)
-        CLR.L -(A7)
-        MOVE.L D0,-(A7)
-        JSR $FAD4
-        LEA 16(A7),A7
-        RTS
-
-game:   MOVEM.L D0-D7/A0-A6,-(A7)
-        LEA vars,A3
+rec:    MOVEM.L D0-D7/A0-A6,-(A7)
+        LEA [scratch],A3
         MOVE.L #$01800180,(A3)      ; start in the middle of the first cell
         CLR.L ang(A3)
         CLR.L speed(A3)
@@ -83,9 +63,6 @@ g2:     ADD.W D0,D0
         SCS (A0)+
         DBRA D2,g2
         DBRA D1,g1
-        LEA keys(A3),A0
-        MOVE.L A0,taken(A3)
-        MOVE.B #$FF,(A0)
         MOVE.B #1,map+{ex[1] * 16 + ex[0]}(A3)         ; the way out
         LEA cols(A3),A0
         MOVE.W #{N - 1},D0
@@ -107,7 +84,6 @@ g4:     MOVEA.W (A2)+,A0
         ADDQ.W #1,D3
         CMPI.W #6,D3
         BNE.S g4
-        LEA chip,A5
         MOVEQ #10,D1                ; from now on only planes 8 and 2: bright and medium
         MOVEQ #$30,D0
         BSR put2
@@ -365,34 +341,10 @@ next:   ADDQ.L #4,A4
         ADDQ.W #1,frames(A3)
         BRA frame
 
-getkey: MOVEQ #45,D7                ; the PC has something to say: end. (Under its control, neither keys nor PRESET would get through)
-        TST.B $1045C8
-        BNE.S y9
-        MOVEA.L taken(A3),A0        ; keys that are out of the firmware's list already
-        MOVE.B (A0)+,D7
-        CMPI.B #$FF,D7
-        BNE.S y8
-; Its own routine for that can jam the list, if a key arrives while another one is taken out. So: all of them at once, and then start afresh
-        MOVEA.L $1000CA,A2          ; the first free place
-        LEA $1000CE,A0
-        CMPA.L A0,A2
-        BEQ.S y9                    ; no key
-        LEA keys(A3),A1
-        MOVE.L A1,taken(A3)
-y1:     MOVE.B (A0),(A1)+
-        MOVE.B #$FF,(A0)+
-        CMPA.L A2,A0
-        BCS.S y1
-        MOVE.L #$1000CE,$1000CA
-y2:     CMPI.B #$FF,(A0)            ; and one that has arrived meanwhile
-        BEQ.S y3
-        MOVE.B (A0),(A1)+
-        MOVE.B #$FF,(A0)+
-        BRA.S y2
-y3:     MOVE.B #$FF,(A1)
-        BRA.S getkey
-y8:     MOVE.L A0,taken(A3)
-y9:     RTS
+getkey: LEA vars,A4                 ; D7: a key, or -1
+        BSR f_rawkey
+        MOVE.W D0,D7
+        RTS
 
 rect:   BTST #6,(A5)                ; the chip has room for one more word. (Its manual promises no more than that)
         BEQ.S rect
@@ -480,7 +432,7 @@ sin:    ANDI.W #511,D0              ; D0: the angle, D1: 1.14
         NEG.W D0
         ADDI.W #128,D0
 s1:     ADD.W D0,D0
-        LEA sine(PC),A0
+        LEA tab_sines,A0
         MOVE.W 0(A0,D0.W),D0
         BTST #8,D1
         BEQ.S s2
@@ -488,17 +440,7 @@ s1:     ADD.W D0,D0
 s2:     MOVE.W D0,D1
         RTS
 
-quit:   MOVEQ #$20,D0               ; everything as the firmware expects it
-        MOVEQ #15,D1
-        BSR put2
-        JSR $6546
-        JSR $E5D6
-        JSR $21052                  ; and the softkeys
-        CLR.W $1000C8               ; "a key waits": the firmware takes this mark away only with its next key, and until then it doesn't tune
-        CMPI.B #$FF,$1000CE         ; its oscillators. Unless one has really come in the meantime
-        BEQ.S q9
-        MOVE.W #1,$1000C8
-q9:     MOVEM.L (A7)+,D0-D7/A0-A6
+quit:   MOVEM.L (A7)+,D0-D7/A0-A6 ; the menu draws its own screen
         RTS
 
 labels: DC.W l1-rec
@@ -515,11 +457,6 @@ labels: DC.W l1-rec
         DC.W l0-rec
 rows:
 {rows}
-sine:
-{sine}
-{text('tname', 'Maze')}
-{text('tkey1', 'Maze')}
-{text('tkey2', '3D')}
 {text('l1', 'Forward')}
 {text('l2', '  step')}
 {text('l3', 'Back')}
@@ -530,4 +467,3 @@ sine:
 {text('l0', ' ')}
 {text('tout', 'You are out!')}
 """
-open(sys.argv[3] if len(sys.argv) > 3 else 'maze.s', 'w').write(src)

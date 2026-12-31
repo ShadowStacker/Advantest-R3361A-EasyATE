@@ -1,3 +1,4 @@
+fall|Waterfall|The band over time
 hop|Hopping watch|Four bands in turn
 bursts|Burst catcher|Lists every transmission
 logger|Logger|Strongest signal, for hours
@@ -11,3 +12,4 @@ blocks|Falling Blocks|Ten wide, twenty high
 asteroids|Asteroids|Turn, thrust, fire
 fox|Fox hunt|Real signals in a maze
 shooter|Interference|Shooter in a maze
+maze|Maze|Find the way out in 3D

@@ -2,15 +2,21 @@
 """Puts everything together: base.toy, all programs, the menu. Makes cart.s, cart.bin, cart.bin.sym.   build.py [only these programs …]"""
 import hashlib, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE); sys.path[:0] = [HERE, HERE + '/../helper']
-from toy import Toy; from asm import Asm
-BASE, DATA, END, SUM = 0x117000, 0x122000, 0x136000, 0xBA69
+from toy import Toy; from asm import Asm; import fall, maze
+BASE, DATA, END, SUM = 0x117000, 0x123000, 0x136000, 0xBA69
 APPS = [l.split('|') for l in open('apps.txt').read().split('\n') if l.strip() and l[0] != '#']   # file | name | one line about it
 NEEDS = {'fox': 'ray', 'shooter': 'ray'}      # ray.toy is a part of its own, which these two share
+ASSEMBLER = {'fall': fall.SOURCE, 'maze': maze.SOURCE}; FRONT = 8       # these two aren't .toy. So many programs come before the core
+def source(f):
+    """A program for toy.py. The labels and constants of those in assembler get the program's name in front, because all others are in one file with them."""
+    if f not in ASSEMBLER: return open(f + '.toy').read()
+    t = '\n'.join(l.split(';')[0].rstrip() for l in ASSEMBLER[f].split('\n')); mine = set(re.findall(r'^(\w+)(?::|\s*=)', t, re.M))
+    return f'asm {f}() {{\n' + re.sub(r'(?<![$\w\[])([a-z]\w*)\b', lambda m: f'{f}_{m[1]}' if m[1] in mine else m[1], t) + '\n}'
 def build():
-    """The parts, one behind the other: seven programs, what all of them share ("core", with the menu), the other programs, and ray. Any choice
+    """The parts, one behind the other: eight programs, what all of them share ("core", with the menu), the other programs, and ray. Any choice
     of them may be in the memory. Each begins with the number of this version, and its words add up to BA69, so the menu lists what's there."""
-    text = open('base.toy').read(); names = [a[0] for a in APPS]; parts = names[:7] + ['ray'] + names[7:]
-    for f in parts: text += f'\nasm part_{f}() {{\n        DC.L 0\n}}\n' + open(f + '.toy').read() + f'\nasm end_{f}() {{\n        DC.W 0\n}}\n'
+    text = open('base.toy').read() + 'int scratch[702];     // for the maze and the waterfall\n'; names = [a[0] for a in APPS]; parts = names[:FRONT] + ['ray'] + names[FRONT:]
+    for f in parts: text += f'\nasm part_{f}() {{\n        DC.L 0\n}}\n' + source(f) + f'\nasm end_{f}() {{\n        DC.W 0\n}}\n'
     q = lambda s: '"' + s + '"'
     text += 'asm rest() {\n}\n'
     text += 'func appname(i) {' + ''.join(f'if (i == {i}) {{ return {q(a[1])}; }}' for i, a in enumerate(APPS)) + ' return ""; }\n'
@@ -19,7 +25,7 @@ def build():
     text += 'asm places() {\n' + ''.join(f'        DC.L f_part_{f}\n        DC.L f_end_{f}\n' for f in names + ['ray']) + '}\n'
     text += f'const APPS = {len(APPS)}; const RAY = {len(APPS)};\nfunc needs(i) {{ return ' + ' || '.join(f'i == {names.index(n)}' for n in NEEDS) + '; }\n' + open('menu.toy').read()
     t = Toy(text, DATA); body = t.go()
-    one, two, shared, rest, tail = (body.index(x) for x in ('\nf_part_hop:', '\nf_part_ray:', '\nf_divide:', '\nf_rest:', '\ntab_'))      # the core goes into the middle: BSR reaches 32 KB
+    one, two, shared, rest, tail = (body.index(x) for x in (f'\nf_part_{names[0]}:', '\nf_part_ray:', '\nf_divide:', '\nf_rest:', '\ntab_'))      # the core goes into the middle: BSR reaches 32 KB
     core = '''
 core:   JMP f_begin
 number: DC.L 0                      ; the version, the same in all parts
@@ -37,7 +43,7 @@ number: DC.L 0                      ; the version, the same in all parts
             if (m := re.fullmatch(r'(\s*)(B(?:RA|SR|HI|LS|CC|CS|NE|EQ|VC|VS|PL|MI|GE|LT|GT|LE)) (\w+)', l)) and m[3] in sym and -118 < sym[m[3]] - at < 118 and sym[m[3]] - at not in (2, 4): lines[i] = raw.replace(m[2] + ' ', m[2] + '.S ', 1); n += 1
         src = '\n'.join(lines)
         if not n: break
-    order = names[:7] + ['core', 'ray'] + names[7:]; first = lambda f: 'core' if f == 'core' else 'f_part_' + f
+    order = names[:FRONT] + ['core', 'ray'] + names[FRONT:]; first = lambda f: 'core' if f == 'core' else 'f_part_' + f
     for f in order:             # all parts have whole long words
         _, sym, _ = Asm(src, BASE).go()
         if (sym['f_end_' + f] + 2 - BASE) % 4: src = src.replace(f'\nf_end_{f}:', f'\n        DC.W 0\nf_end_{f}:')

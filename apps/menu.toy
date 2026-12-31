@@ -1,4 +1,4 @@
-int chosen, count; int list[13];
+int chosen, count; int list[15];
 asm there(i) {
 ; whether this program is in its place, whole, and of this version
         MOVE.W {i},D0
@@ -27,7 +27,7 @@ func whatsthere() {
     for (i = 0; i < APPS; i++) { if ((ray || !needs(i)) && there(i)) { list[count] = i; count += 1; } }
 }
 func row(r, on) {
-    int y, i; y = 60 + r * 29; i = list[r];
+    int y, i; y = 56 + r * 26; i = list[r];
     colour(0); rect(170, y - 3, 850, y + 21); if (on) { colour(1); rect(170, y - 3, 850, y + 21); }
     if (on) { ink = 8; } else { ink = 2; }
     text(180, y, appname(i)); ink = 2; text(424, y, appline(i));

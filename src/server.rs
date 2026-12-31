@@ -2251,7 +2251,7 @@ mod tests {
             for picture in [format!("/apps/{id}.png"), format!("/apps/{id}-small.png")] {
                 assert!(APP_PICTURES.iter().any(|(name, data)| *name == picture && data.starts_with(b"\x89PNG")), "{picture}");
             }
-            assert!(get(&app, "/api/apps", "")["parts"].get(id).is_some() || ["maze", "fall"].contains(&id));
+            assert!(get(&app, "/api/apps", "")["parts"].get(id).is_some());
         }
     }
 

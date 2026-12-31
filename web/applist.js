@@ -1,10 +1,10 @@
 // What the Apps tab (apps.js) says about each app. The programs themselves are in apps/, and web/apps/ has their pictures, from the simulation.
-// `id`: its name in apps/parts.txt. "maze" and "fall" are in the settings memory, and `soft` is their softkey in the USER menu.
+// `id`: its name in apps/parts.txt.
 // `how`: step by step, once it runs. `keys`: [key, what it does]. Softkey 6 ends every one of them, so it isn't listed
 const PROGRAMS = [
-  { id: "fall", name: "Waterfall", soft: 2, tool: true, line: "The band over time, line by line",
+  { id: "fall", name: "Waterfall", tool: true, line: "The band over time, line by line",
     about: "Shows what was on the air in the last minutes. Every sweep adds a line at the top, and the older ones move down. A steady signal makes a stripe, a short one a dash.",
-    how: ["Before you start it, set the center, the span and the reference level to what you want to watch.", "Watch. It adjusts its shades to the noise by itself.", "Any key ends it. Only the knob does nothing."], keys: [],
+    how: ["Before you start it, set the center, the span and the reference level to what you want to watch.", "Watch. It adjusts its shades to the noise by itself."], keys: [],
     tip: "To follow a signal that comes and goes, choose a span only a little wider than the signal needs." },
   { id: "hop", name: "Hopping watch", tool: true, line: "Four bands in turn",
     about: "Watches four bands at the same time, each in a small waterfall of its own. The analyzer tunes from one to the next by itself, so you see which band is busy.",
@@ -49,7 +49,7 @@ const PROGRAMS = [
   { id: "shooter", name: "Interference", line: "A shooter in the maze",
     about: "Something is jamming the band. Find it in the maze, and switch it off. Strong signals make tough ones.",
     how: ["Walk with the step keys, and turn with the knob.", "Aim with the cross in the middle, and fire with softkey 1 or 2.", "Watch your shots and your health at the bottom. Every one that you beat gives you three shots back."], keys: [["1, 2", "Fire"], ["Step keys", "Forward, back"], ["Knob", "Turn a little"], ["3, 4", "Turn further"]] },
-  { id: "maze", name: "Maze", soft: 1, line: "Find the way out in 3D",
+  { id: "maze", name: "Maze", line: "Find the way out in 3D",
     about: "A walk through a maze in 3D, on a spectrum analyzer from 1994. It's always the same maze, so you can get faster.",
     how: ["Look for the wall that shimmers: that's the way out.", "Walk into it."], keys: [["Knob", "Turn a little"], ["3, 4", "Turn further"], ["1, 2, step keys", "Forward, back"]] },
 ];

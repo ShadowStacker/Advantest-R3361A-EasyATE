@@ -1,10 +1,9 @@
-"""Writes fall.s: a waterfall on the R3361A's own screen, for the battery memory behind the USER key. No PC needed."""
-import sys
+"""The waterfall: assembler for build.py."""
 def text(name, t):
     b = t.encode() + b'\0'; b += b'\0' * (-len(b) % 2)
     return f'{name}:' + ''.join(f'\n        DC.W ${b[i] << 8 | b[i + 1]:04X}' for i in range(0, len(b), 2))
 BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-src = f"""
+SOURCE = f"""
 chip    = $1A8000
 shown   = $13E944       ; trace A, corrected
 raw     = $13F944       ; what the converter has measured
@@ -14,43 +13,39 @@ pointB  = $13B944
 pointC  = $13C144
 offset  = $1824F8
 ended   = $100226
-vars    = $183320       ; 1,404 bytes: normalize memory of trace B
 rowno   = 0
 floor   = 2
 rows    = 4             ; how many so far
 level   = 8             ; 4 pairs of thresholds
 bright  = 24            ; 44 words
 medium  = 112           ; 44 words
-taken   = 904           ; which of these is next
-keys    = 908           ; 24 bytes: keys, FF at the end
 old     = 200           ; 701 heights on the screen. (1,404 - 200 = 1,204 bytes: so one byte each)
 top     = 160           ; first line of the waterfall
 bottom  = 449
 base    = 153           ; the trace's bottom line
 
-rec:    DC.W 1
-        DC.L tname
-        DC.L key
-key:    TST.L 4(A7)
-        BEQ.S start
-        MOVE.L 8(A7),D0
-        PEA tkey2(PC)
-        PEA tkey1(PC)
+start:  MOVEM.L D0-D7/A0-A6,-(A7)
+        JSR $6546                   ; clears the menu, and the firmware writes its settings around the picture
+        JSR $E5D6
+        LEA labels(PC),A2           ; only softkey 6 does something
+        MOVEQ #0,D3
+i0:     MOVEA.W (A2)+,A0
+        ADDA.L #start,A0
+        PEA blank(PC)
+        MOVE.L A0,-(A7)
         CLR.L -(A7)
-        MOVE.L D0,-(A7)
+        MOVE.L D3,-(A7)
         JSR $FAD4
         LEA 16(A7),A7
-        RTS
-start:  MOVEM.L D0-D7/A0-A6,-(A7)
-        LEA vars,A3
+        ADDQ.W #1,D3
+        CMPI.W #6,D3
+        BNE.S i0
+        LEA [scratch],A3
         LEA chip,A5
         LEA (A3),A0
         MOVE.W #350,D0
 i1:     CLR.L (A0)+
         DBRA D0,i1
-        LEA keys(A3),A0
-        MOVE.L A0,taken(A3)
-        MOVE.B #$FF,(A0)
         MOVE.W #1200,floor(A3)
         LEA old(A3),A0
         MOVE.W #701,D0
@@ -59,13 +54,11 @@ i2:     MOVE.B #base,(A0)+
         LEA setup(PC),A0            ; clears the picture, draws the frames
         BSR list
 
-loop:   BSR getkey                  ; any key ends it, but not the knob: its other steps would go on to the firmware
-        CMPI.B #35,D7
-        BEQ.S loop
-        CMPI.B #36,D7
-        BEQ.S loop
-        CMPI.B #$FF,D7
-        BNE quit
+loop:   BSR getkey
+        CMPI.B #45,D7               ; softkey 6, or the PC has something to say
+        BEQ quit
+        CMPI.B #$FF,D7              ; other keys do nothing
+        BNE.S loop
         TST.W ended
         BEQ.S loop
         MOVE.W offset,D1            ; ---- the sweep has ended: correct its 701 points
@@ -97,7 +90,7 @@ v1:     MOVE.W (A0)+,D5
         LINK A6,#-4
         JMP $55B8
 v4:     MOVE.L (A7)+,D6
-        LEA vars,A3
+        LEA [scratch],A3
         LEA chip,A5
         DIVS #701,D6                ; ---- the noise floor follows the average
         SUB.W floor(A3),D6
@@ -244,34 +237,10 @@ k2:     LSR.W #5,D5
         ADDI.W #base,D5
         RTS
 
-getkey: MOVEQ #45,D7                ; the PC has something to say: end. (Under its control, neither keys nor PRESET would get through)
-        TST.B $1045C8
-        BNE.S y9
-        MOVEA.L taken(A3),A0        ; keys that are out of the firmware's list already
-        MOVE.B (A0)+,D7
-        CMPI.B #$FF,D7
-        BNE.S y8
-; Its own routine for that can jam the list, if a key arrives while another one is taken out. So: all of them at once, and then start afresh
-        MOVEA.L $1000CA,A2          ; the first free place
-        LEA $1000CE,A0
-        CMPA.L A0,A2
-        BEQ.S y9                    ; no key
-        LEA keys(A3),A1
-        MOVE.L A1,taken(A3)
-y1:     MOVE.B (A0),(A1)+
-        MOVE.B #$FF,(A0)+
-        CMPA.L A2,A0
-        BCS.S y1
-        MOVE.L #$1000CE,$1000CA
-y2:     CMPI.B #$FF,(A0)            ; and one that has arrived meanwhile
-        BEQ.S y3
-        MOVE.B (A0),(A1)+
-        MOVE.B #$FF,(A0)+
-        BRA.S y2
-y3:     MOVE.B #$FF,(A1)
-        BRA.S getkey
-y8:     MOVE.L A0,taken(A3)
-y9:     RTS
+getkey: LEA vars,A4                 ; D7: a key, or -1
+        BSR f_rawkey
+        MOVE.W D0,D7
+        RTS
 
 row:    MOVEQ #43,D3                ; 44 words of a picture
 r1:     BTST #7,(A5)
@@ -290,17 +259,12 @@ n1:     BTST #6,(A5)
         BRA.S list
 n9:     RTS
 
-quit:   JSR $6546                   ; the firmware's own screen again
-        JSR $E5D6
-        JSR $21052                  ; and the softkeys
-        CLR.W $1000C8               ; "a key waits": the firmware takes this mark away only with its next key, and until then it doesn't tune
-        CMPI.B #$FF,$1000CE         ; its oscillators. Unless one has really come in the meantime
-        BEQ.S q9
-        MOVE.W #1,$1000C8
-q9:     MOVEM.L (A7)+,D0-D7/A0-A6
+quit:   MOVEM.L (A7)+,D0-D7/A0-A6 ; the menu draws its own screen
         RTS
 
-setup:  DC.W 24
+labels: DC.W blank-start,blank-start,blank-start,blank-start,blank-start,tquit-start
+setup:  DC.W 26
+        DC.W $20,15                 ; the menu leaves another colour
         DC.W $30,10
         DC.W $450,160,50,862,450
         DC.W $30,2
@@ -326,8 +290,6 @@ pen8:   DC.W 2
         DC.W 0
 bayer:
 {chr(10).join(f'        DC.W ${BAYER[i] << 8 | BAYER[i + 1]:04X}' for i in range(0, 16, 2))}
-{text('tname', 'Fall')}
-{text('tkey1', 'Water-')}
-{text('tkey2', '   fall')}
+{text('tquit', 'Quit')}
+{text('blank', ' ')}
 """
-open(sys.argv[1] if len(sys.argv) > 1 else 'fall.s', 'w').write(src)

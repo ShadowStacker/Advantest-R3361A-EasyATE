@@ -338,7 +338,7 @@ About 4 new sweeps a second, and 8 to 20 with [Turbo](docs/TURBO.md). The analyz
 No. The page comes from the program itself, and nothing is sent anywhere. Only the links to these guides lead to GitHub.
 
 **Can it damage my analyzer?**<br>
-It refuses commands that change the calibration memory. [Turbo](docs/TURBO.md#is-that-safe-for-the-analyzer) puts a small program into the analyzer's working memory, but only if you switch it on, and it's gone when the analyzer is switched off. So do the [apps](docs/APPS.md#is-that-safe-for-the-analyzer), and two of them stay until you take them out. The real danger is too much power at INPUT, and against that only an attenuator helps. EasyATE tells you which one, and warns you if a signal gets close to the limit.
+It refuses commands that change the calibration memory. [Turbo](docs/TURBO.md#is-that-safe-for-the-analyzer) puts a small program into the analyzer's working memory, but only if you switch it on, and it's gone when the analyzer is switched off. So do the [apps](docs/APPS.md#is-that-safe-for-the-analyzer). The real danger is too much power at INPUT, and against that only an attenuator helps. EasyATE tells you which one, and warns you if a signal gets close to the limit.
 
 **It says that no adapter was found.**<br>
 On Linux it's usually the access to the port, on Windows the driver: see [Get started](#get-started). Another program that uses the adapter can be the reason, too. If you have several, `--port NAME` picks one.

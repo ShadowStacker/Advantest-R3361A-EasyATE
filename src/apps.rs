@@ -3,7 +3,7 @@
 use crate::calwizard::lock;
 use crate::console::Source;
 use crate::prologix::Res;
-use crate::r3361::apps::{battery_sizes, parts, work, Behind, Look, Set, MEMORY};
+use crate::r3361::apps::{parts, record_size, work, Behind, Look, Set, MEMORY};
 use crate::r3361::R3361;
 use crate::saved::Setup;
 use serde_json::{json, Map, Value};
@@ -53,13 +53,11 @@ impl Apps {
                 Behind::Ours => "ours",
                 Behind::Older => "older",
             };
-            json!({"is": is, "keys": l.keys, "traces": l.traces})
+            json!({"is": is, "keys": l.keys})
         });
         // what each one takes, so the page can tell how long a choice needs
         let mut sizes: Map<String, Value> = parts().iter().map(|p| (p.name.to_string(), json!({"size": p.at.len(), "needs": p.needs}))).collect();
-        for (name, size) in ["battery", "guard"].into_iter().zip(battery_sizes()) {
-            sizes.insert(name.into(), json!({"size": size}));
-        }
+        sizes.insert("guard".into(), json!({"size": record_size()}));
         json!({"doing": self.since.map(|s| s.1), "done": self.done, "size": self.size, "left": self.since.and_then(|s| left(s.0)), "trouble": self.trouble,
                "behind": behind, "inside": self.found.as_ref().map(|l| l.inside.names()), "parts": sizes, "copy": self.copy, "away": self.away.is_some()})
     }
@@ -88,7 +86,7 @@ pub fn change(sa: &mut R3361, apps: &Mutex<Apps>, folder: &Path, want: Set, repl
         // the samples may have missed something, but this doesn't
         let copy = sa.settings_memory(&mut step)?;
         look = look.with(&copy);
-        if look.in_the_way(want) && !replace {
+        if look.keys && !replace {
             lock(apps).found(&look);
             return Err("there's something of yours in the way. Nothing was changed".into());
         }

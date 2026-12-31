@@ -3,7 +3,7 @@
 // `want`: the ticked ones, `open`: the app whose page is shown, `now`: the one that's being used, `replace`: someone has agreed that what's
 // there may go, `last`: what was loaded the last time, for after switching off, `was`: what the last look has found
 const AP = { job: {}, following: false, trouble: "", want: null, open: null, now: null, replace: false, last: null };
-const inBattery = p => p.soft != null, appInside = p => !!AP.job.inside?.includes(p.id), chosenApps = () => PROGRAMS.filter(p => AP.want?.has(p.id));
+const appInside = p => !!AP.job.inside?.includes(p.id), chosenApps = () => PROGRAMS.filter(p => AP.want?.has(p.id));
 try { AP.last = JSON.parse(localStorage.getItem("easyate_apps")); } catch (e) { /* there's none yet */ }
 
 async function askApps(ask) {
@@ -31,8 +31,8 @@ function appsDone(what) {
 }
 // What's ticked at first: what's in there. After switching off, what was in there before. And if there's nothing to go by, all of them
 function firstChoice() {
-  const inside = AP.job.inside || [], known = (AP.last || []).filter(id => PROGRAMS.some(p => p.id === id)), run = inside.some(id => !inBattery(PROGRAMS.find(p => p.id === id)));
-  AP.want = new Set(run ? inside : known.length ? [...inside, ...known] : inside.length ? inside : PROGRAMS.map(p => p.id));
+  const inside = AP.job.inside || [], known = (AP.last || []).filter(id => PROGRAMS.some(p => p.id === id));
+  AP.want = new Set(inside.length ? inside : known.length ? known : PROGRAMS.map(p => p.id));
 }
 async function openApps() {
   AP.trouble = ""; AP.replace = false; renderApps(); try { AP.job = await api("/api/apps"); } catch (e) { return log(e.message, true); }
@@ -42,10 +42,10 @@ async function openApps() {
 
 // ---- how long it takes: measured with a BEIMING on the real analyzer, 1,200 bytes a second. What's written is read back, too
 function loadSeconds(add) {
-  const parts = AP.job.parts; if (!parts) return 0; const need = new Set(add.filter(p => !inBattery(p)).flatMap(p => [p.id, parts[p.id].needs || p.id]));
-  const run = PROGRAMS.filter(p => !inBattery(p) && appInside(p)); if (need.size && !run.length) need.add("core"); for (const p of run) need.delete(parts[p.id].needs);
-  if (add.some(inBattery) && !PROGRAMS.some(p => inBattery(p) && appInside(p))) need.add("battery"); if (add.length && AP.job.behind?.is !== "ours") need.add("guard");
-  return ([...need].reduce((sum, id) => sum + 2 * parts[id].size, 0) + (need.has("battery") || need.has("guard") ? 16384 : 0)) / 1200;
+  const parts = AP.job.parts; if (!parts) return 0; const need = new Set(add.flatMap(p => [p.id, parts[p.id].needs || p.id]));
+  const run = PROGRAMS.filter(appInside); if (need.size && !run.length) need.add("core"); for (const p of run) need.delete(parts[p.id].needs);
+  if (add.length && AP.job.behind?.is !== "ours") need.add("guard");
+  return ([...need].reduce((sum, id) => sum + 2 * parts[id].size, 0) + (need.has("guard") ? 16384 : 0)) / 1200;
 }
 const inWords = s => s < 90 ? Math.max(1, Math.round(s)) + " s" : Math.round(s / 60) + " min";
 
@@ -65,10 +65,10 @@ function appGroup(name, list) {
   const head = el("div", "grouphead"), set = (text, on) => { const b = el("button", "", text); b.disabled = !!AP.job.doing; b.title = `${on ? "Tick" : "Untick"} all ${name.toLowerCase()}`; b.onclick = () => { for (const p of list) AP.want[on ? "add" : "delete"](p.id); renderApps(); }; return b; };
   head.append(el("b", "", name), el("span", "", `${list.filter(p => AP.want.has(p.id)).length} of ${list.length}`), set("All", true), set("None", false)); return [head, ...list.map(appRow)];
 }
-function keyTable(p) { const t = el("table", "res"); t.append(...[...p.keys, p.id === "fall" ? ["Any key", "Back to the analyzer"] : ["6", inBattery(p) ? "Back to the analyzer" : "Back to the list"]].map(([k, what]) => { const tr = el("tr"); tr.append(el("td", "", /^\d/.test(k) ? "Softkey " + k : k), el("td", "", what)); return tr; })); return t; }
+function keyTable(p) { const t = el("table", "res"); t.append(...[...p.keys, ["6", "Back to the list"]].map(([k, what]) => { const tr = el("tr"); tr.append(el("td", "", /^\d/.test(k) ? "Softkey " + k : k), el("td", "", what)); return tr; })); return t; }
 const listOf = lines => { const l = el("ol"); l.append(...lines.map(t => el("li", "", t))); return l; };
 // how to get there at the analyzer. `chosen`: EasyATE has put the bar on it already
-const appSteps = (p, chosen) => listOf(["Press USER on the analyzer.", ...!p ? ["Press softkey 3, next to “Apps”.", "Choose with the knob, and start with softkey 1."] : inBattery(p) ? [`Press softkey ${p.soft}, next to “${p.name}”.`] : ["Press softkey 3, next to “Apps”.", chosen ? `${p.name} is chosen already. Press softkey 1 to start.` : `Choose “${p.name}” with the knob, and start with softkey 1.`]]);
+const appSteps = (p, chosen) => listOf(["Press USER on the analyzer.", "Press softkey 1, next to “Apps”.", ...!p ? ["Choose with the knob, and start with softkey 1."] : [chosen ? `${p.name} is chosen already. Press softkey 1 again to start.` : `Choose “${p.name}” with the knob, and start with softkey 1.`]]);
 function showLoading() {
   const j = AP.job, bar = $("ap-bar"); if (!bar) return; bar.style.width = (j.size ? Math.min(100, 100 * j.done / j.size) : 0) + "%";
   $("ap-state").textContent = !j.size || j.left == null ? "" : `${Math.round(100 * j.done / j.size)}%, about ${inWords(j.left)} left`;
@@ -76,8 +76,8 @@ function showLoading() {
 // What there is to know about the analyzer before anything's loaded
 function appsState() {
   const j = AP.job, inside = PROGRAMS.filter(appInside), box = el("p", "hint");
-  const gone = !j.doing && j.behind?.is === "ours" && !inside.some(p => !inBattery(p)) && AP.last?.some(id => !inBattery(PROGRAMS.find(p => p.id === id) || {}));
-  box.textContent = !j.behind ? "EasyATE looks what's in the analyzer." : j.behind.is === "older" ? "An earlier version of the apps is in the analyzer. The new one takes its place." : gone ? "The analyzer was switched off, so most apps are gone: they live in memory that forgets. Those from the last time are ticked. Load them again."
+  const gone = !j.doing && j.behind?.is === "ours" && !inside.length && AP.last?.length;
+  box.textContent = !j.behind ? "EasyATE looks what's in the analyzer." : j.behind.is === "older" ? "An earlier version of the apps is in the analyzer. The new one takes its place." : gone ? "The analyzer was switched off, so the apps are gone: they live in memory that forgets. Those from the last time are ticked. Load them again."
     : inside.length ? `${inside.length === 1 ? "One of them is" : inside.length + " of them are"} in the analyzer. Its USER key opens them at any time, also without a PC.` : "None of them is in the analyzer yet. Tick the ones that you want.";
   return box;
 }
@@ -90,14 +90,13 @@ function appsBar() {
     box.append(row); return box;
   }
   const want = chosenApps(), add = want.filter(p => !appInside(p)), out = PROGRAMS.filter(p => appInside(p) && !AP.want.has(p.id)), older = j.behind.is === "older";
-  const mine = [j.behind.keys && "the softkeys that you've chosen for USER", j.behind.traces && add.some(inBattery) && "the traces that are saved in channels 1 and 2"].filter(Boolean);
   if (!want.length && (out.length || older)) { text.textContent = "Nothing is ticked."; row.append(text, appButton("Take them all out", () => { if (confirm("Take all apps out of the analyzer?")) askApps({ do: "remove" }); }, true)); box.append(row); return box; }
   const go = appButton(add.length ? `Load ${add.length}` + (out.length ? `, take out ${out.length}` : "") : out.length ? `Take out ${out.length}` : "Load", () => askApps({ do: "load", apps: want.map(p => p.id), replace: AP.replace }), true);
   text.textContent = !want.length ? "Nothing is ticked." : !add.length && !out.length ? "Everything that's ticked is loaded." : `${want.length} ticked` + (add.length ? `, about ${inWords(loadSeconds(add))}` : ""); go.disabled = !add.length && !out.length;
-  if (mine.length && add.length) {
+  if (j.behind.keys && add.length) {
     const l = el("label", "check"), tick = el("input"); tick.type = "checkbox"; tick.checked = AP.replace; tick.onchange = () => { AP.replace = tick.checked; go.disabled = !AP.replace; }; l.append(tick, el("span", "", "It may be replaced")); go.disabled = !AP.replace;
-    box.append(el("p", "", `${mine.join(", and ")} would be replaced. EasyATE keeps a copy of that memory in its backups folder first.${!j.behind.keys ? " Without the maze and the waterfall, they stay." : ""}`.replace(/^./, c => c.toUpperCase())), l);
-  } else if (add.some(inBattery) && !AP.open) box.append(el("p", "hint", "The maze and the waterfall stay when it's switched off. But from then on, don't SAVE to channel 1 or 2 with a trace: that overwrites them."));
+    box.append(el("p", "", "You've chosen something of your own for softkey 1 of USER. The apps need that one. EasyATE keeps a copy of that memory in its backups folder first."), l);
+  }
   row.append(text, go); box.append(row); return box;
 }
 // One app: its picture, what it is, and how to use it
