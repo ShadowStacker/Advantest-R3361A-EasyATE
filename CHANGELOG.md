@@ -6,6 +6,10 @@
 - **Turbo is faster once more:** 14 sweeps a second in full span instead of 12, twice as many as before at 5 MHz, and up to 20 with sweeps of 30 ms. It lets the analyzer wait only as long as it has to. [How that works](docs/TURBO.md#for-programmers)
 - **The Agilent 82357A, 82357B and the BEIMING S82357 on Windows,** without any other GPIB software. You choose Windows' own driver for them once, see the [guide](docs/GPIB.md#on-windows). That's new and needs [reports](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues)
 
+Fixed:
+
+- With a BEIMING adapter, the live picture didn't come back after the analyzer had been switched off and on while EasyATE was running. Now it does by itself
+
 ## 1.17.0
 
 - **Factory tests:** does your analyzer still do what its factory promised 30 years ago? EasyATE runs eleven tests from the operating manual, all that need no other instruments, in about six minutes. They cover its frequencies, the noise beside a signal, every filter, its own noise, false signals, and what leaks from the tracking generator, each with the factory's limit. In plain words, you read what a test means, and what helps if it fails. More in the [guide](docs/FACTORY-TESTS.md)
