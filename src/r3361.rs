@@ -20,6 +20,9 @@ pub const UNITS: [&str; 7] = ["dBm", "dBmV", "dBuV", "dBuV emf", "dBpW", "dB", "
 const UNIT_CODES: [&str; 5] = ["UB", "UM", "UU", "UE", "UW"];
 pub const DETECTORS: [(&str, &str); 4] = [("normal", "DTN"), ("posi", "DTP"), ("nega", "DTG"), ("sample", "DTS")];
 
+/// How long to wait before an analyzer that doesn't answer is told its reply format once more.
+const REMIND: Duration = Duration::from_secs(10);
+
 /// The highest frequency a model goes to.
 pub fn max_hz(model: &str) -> f64 {
     if model.ends_with('D') { 3.6e9 } else { 2.6e9 }
@@ -384,6 +387,8 @@ pub struct R3361 {
     unseen: bool,
     /// An answer that means it didn't know the question.
     stale: Option<String>,
+    /// When there was no answer, and the reply format was sent again.
+    reminded: Option<Instant>,
     /// Its keys are to work whenever nothing else is going on.
     pub frees_keys: bool,
     /// Whether a look at the trace ends with `APP_OPEN` if someone has opened an app at the analyzer. Otherwise, it closes the app.
@@ -413,7 +418,7 @@ impl R3361 {
         let now = Instant::now();
         let mut sa = Self {
             bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
-            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, frees_keys: false, steps_aside: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
+            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, reminded: None, frees_keys: false, steps_aside: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
         };
         sa.init_replies()?;
         Ok(sa)
@@ -530,6 +535,17 @@ impl R3361 {
         if !s.starts_with('$') && answer.as_ref().is_ok_and(|a| a.ends_with('\r')) {
             self.restarted()?;
             answer = self.ask_once(s, &show);
+        }
+        // Without DL4, an answer has no end mark, and with a BEIMING nothing of it arrives. If it's silent for another reason, don't
+        // try that every time
+        if answer.as_ref().is_ok_and(String::is_empty) && self.reminded.is_none_or(|at| at.elapsed() > REMIND) {
+            self.reminded = Some(Instant::now());
+            self.init_replies()?;
+            answer = self.ask_once(s, &show);
+            if answer.as_ref().is_ok_and(|a| !a.is_empty()) {
+                self.restarted()?;
+                answer = self.ask_once(s, &show);
+            }
         }
         answer.map(|a| a.trim().to_string())
     }
@@ -1192,6 +1208,38 @@ mod tests {
         sa.trace_counts("A").unwrap();
         assert_eq!(sent(), "TBA? DL4 HD0 TBA?");
         assert!(sa.settling.is_some()); // its settings are new, so the picture isn't to be trusted yet
+    }
+
+    /// What a BEIMING makes of it: without an end mark, there's no answer.
+    struct Swallows(Restarts, bool);
+
+    impl Bus for Swallows {
+        fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
+        fn local(&mut self) -> Res<()> { Ok(()) }
+        fn name(&self) -> String { "sim".into() }
+        fn spoll(&mut self) -> Res<Option<u8>> { Ok(None) }
+        fn write(&mut self, s: &str) -> Res<()> { self.0.write(s) }
+        fn query(&mut self, s: &str) -> Res<String> {
+            let a = self.0.query(s)?;
+            Ok(if self.1 || a.ends_with('\r') { String::new() } else { a })
+        }
+        fn read_raw(&mut self, n: usize) -> Res<Vec<u8>> { self.0.read_raw(n) }
+    }
+
+    #[test]
+    fn also_if_its_answers_do_not_arrive() {
+        let state = std::sync::Arc::new(std::sync::Mutex::new((true, vec![])));
+        let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone()), false)), 8).unwrap();
+        *state.lock().unwrap() = (true, vec![]);
+        assert_eq!(sa.num("CF?").unwrap(), 30e6);
+        assert!(sa.settling.is_some());
+        // one that's silent for good isn't told every time
+        let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone()), true)), 8).unwrap();
+        state.lock().unwrap().1.clear();
+        for _ in 0..5 {
+            assert!(sa.num("CF?").is_err());
+        }
+        assert_eq!(state.lock().unwrap().1.join(" "), "DL4 HD0");
     }
 
     /// Repeats its last answer when it doesn't know a question.
