@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 pub mod apps;
 mod turbo;
+pub use turbo::APP_OPEN;
 
 pub const POINTS: usize = 701;
 /// Trace count of the top graticule line (= reference level). 400 counts always span the screen height.
@@ -385,6 +386,8 @@ pub struct R3361 {
     stale: Option<String>,
     /// Its keys are to work whenever nothing else is going on.
     pub frees_keys: bool,
+    /// Whether a look at the trace ends with `APP_OPEN` if someone has opened an app at the analyzer. Otherwise, it closes the app.
+    pub steps_aside: bool,
     /// They're locked, because something was sent or read since they were freed last.
     locked: bool,
     /// The input protection doesn't want the attenuator below this.
@@ -410,7 +413,7 @@ impl R3361 {
         let now = Instant::now();
         let mut sa = Self {
             bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
-            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, frees_keys: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
+            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, frees_keys: false, steps_aside: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
         };
         sa.init_replies()?;
         Ok(sa)

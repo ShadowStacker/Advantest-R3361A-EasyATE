@@ -33,7 +33,9 @@ To take all of them out again, untick everything.
 
 **Without a computer:** press **USER**. Softkey 1 opens the list of the apps. Choose one with the knob, and start it with softkey 1. Softkey 6 brings you back to the list, and from there to the analyzer.
 
-If a screen ever stands still, press **PRESET**. If that doesn't help either, switch the analyzer off and on.
+**At the analyzer, while EasyATE's live picture runs:** that works in the same way if [Turbo](TURBO.md) is on. The analyzer then tells EasyATE that an app is open, and EasyATE keeps quiet until you leave it. The live picture comes back by itself. Without Turbo, click **Pause** first, or the app closes at once. During a data log or a band watch, the measurement is more important, and an app closes after two seconds.
+
+If a screen ever stands still, press **PRESET**. If the grid or the trace is missing after that, press **USER**, then **PRESET** once more. If nothing helps, switch the analyzer off and on.
 
 ## The tools
 

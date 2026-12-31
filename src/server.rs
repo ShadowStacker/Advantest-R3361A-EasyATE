@@ -1,6 +1,6 @@
 //! Local web server: serves the page and the JSON API it uses.
 use crate::activity::{Activity, Rules};
-use crate::apps::{self, Apps};
+use crate::apps::{self, Apps, Away};
 use crate::r3361::apps::Set;
 use crate::backup::{self, Chips};
 use crate::calwizard::{lock, CalJob};
@@ -15,7 +15,7 @@ use crate::history::{self, History, Line, Lines};
 use crate::measure::{Limits, Task};
 use crate::noise::Finder;
 use crate::prologix::Res;
-use crate::r3361::{max_hz, settle_time, Look, Val, R3361};
+use crate::r3361::{max_hz, settle_time, Look, Val, APP_OPEN, R3361};
 use crate::saved::{Saved, Setup};
 use crate::screenshot::{self, Picture};
 use crate::sdr;
@@ -97,6 +97,7 @@ const PRINTING: &str = "The analyzer is sending its screen. The live picture com
 const WATCHING: &str = "The band watch is running. Stop it before you change the settings.";
 const LOGGING: &str = "The data log is running. Stop it before you change the settings.";
 const LOADING: &str = "The apps are being loaded. The live picture comes back when that's done.";
+const THERE: &str = "An app is open on the analyzer. The live picture comes back when you leave it: softkey 6, Quit.";
 const AWAY: &str = "The analyzer is yours: its apps end as soon as EasyATE says anything to it. The live picture comes back with a click in the Apps tab.";
 const TESTING: &str = "The data log is looking at the analyzer's test signal. Your signal comes back in a few seconds.";
 /// Results of `activity` that are kept, so that only the new lines have to be read.
@@ -408,7 +409,10 @@ impl App {
             "/api/filters" => json_reply((lock(&self.bench).json(), 200)),
             "/api/transmitters" => json_reply((lock(&self.reports).json(), 200)),
             "/api/factory" => json_reply((lock(&self.factory).json(factory::shorten), 200)),
-            "/api/apps" => json_reply((lock(&self.apps).json(), 200)),
+            "/api/apps" => {
+                self.look_for_app();
+                json_reply((lock(&self.apps).json(), 200))
+            }
             // the USB ports that a LoRa node could be on
             "/api/nodes" => json_reply((json!({"list": node::ports(&self.port).into_iter().map(|(port, what)| json!({"port": port, "what": what})).collect::<Vec<_>>()}), 200)),
             // which SDR program is running on this computer, and what it's tuned to
@@ -486,7 +490,15 @@ impl App {
             if !lock(&self.backup).running() {
                 sa.turbo_again(); // it rests during measurements
             }
-            let mut look = sa.look(which)?;
+            // someone may open an app at the analyzer. During a data log or a band watch, that's more important, and ends the app
+            sa.steps_aside = lock(&self.logs).running().is_none() && lock(&self.history).watch().is_none();
+            let look = sa.look(which);
+            sa.steps_aside = false;
+            if look.as_ref().is_err_and(|e| e == APP_OPEN) {
+                lock(&self.apps).away = Some(Away::There(Instant::now()));
+                return Ok(json!({"busy": THERE, "apps": true}));
+            }
+            let mut look = look?;
             self.hold_attenuator(sa)?; // someone may have turned it down at the analyzer, or pressed PRESET
             self.watch(sa, &look)?;
             let t = now();
@@ -843,6 +855,7 @@ impl App {
     /// an answer by then.
     fn run(&self, source: Source, ready: impl Fn() -> Option<Value>, patience: impl Fn(&mut R3361) -> Duration,
            f: impl FnOnce(&mut R3361) -> Res<Value>) -> Answer {
+        self.look_for_app();
         let mut sa = loop {
             if self.cal.running() {
                 return (json!({"busy": BUSY}), 200);
@@ -859,7 +872,7 @@ impl App {
             {
                 let apps = lock(&self.apps);
                 if apps.running() || apps.away.is_some() {
-                    return (json!({"busy": if apps.running() { LOADING } else { AWAY }, "apps": true}), 200);
+                    return (json!({"busy": if apps.running() { LOADING } else if matches!(apps.away, Some(Away::There(_))) { THERE } else { AWAY }, "apps": true}), 200);
                 }
             }
             let free = self.sa.try_lock();
@@ -894,6 +907,22 @@ impl App {
             Err(e) => {
                 self.complain(&e);
                 (json!({"error": e}), 500)
+            }
+        }
+    }
+
+    /// If someone has opened an app at the analyzer, notice when it's closed.
+    fn look_for_app(&self) {
+        if !lock(&self.apps).ask() {
+            return;
+        }
+        if let Ok(mut sa) = self.sa.try_lock() {
+            sa.source = Source::Poll;
+            let open = sa.app_open();
+            let _ = sa.free_keys();
+            let away = &mut lock(&self.apps).away;
+            if !matches!(open, Ok(true)) && matches!(away, Some(Away::There(_))) {
+                *away = None;
             }
         }
     }
@@ -1537,7 +1566,7 @@ impl App {
             }
             let before = Setup::read(&mut sa)?;
             sa.apps_open(app)?;
-            lock(&self.apps).away = Some(before);
+            lock(&self.apps).away = Some(Away::Here(Box::new(before)));
             return Ok(lock(&self.apps).json());
         }
         if what == "load" && !backup::list(&self.backups, Chips::Eeprom).iter().any(|b| b["checksum_ok"] == true) {
@@ -1574,7 +1603,7 @@ impl App {
     /// The first word to the analyzer ends the app. Some of them have changed the view.
     fn back_from_apps(&self) -> Res<Value> {
         let mut sa = lock(&self.sa);
-        let Some(before) = lock(&self.apps).away.clone() else { return Ok(lock(&self.apps).json()) };
+        let Some(away) = lock(&self.apps).away.clone() else { return Ok(lock(&self.apps).json()) };
         sa.source = Source::App;
         let asked = (0..4).find_map(|_| {
             sleep(Duration::from_millis(300));
@@ -1582,8 +1611,10 @@ impl App {
         });
         lock(&self.apps).away = None;
         asked.ok_or("the analyzer doesn't answer. If its screen stands still, press PRESET. If that doesn't help, switch it off and on")?;
-        let floor = lock(&self.guard).floor();
-        before.apply(&mut sa, floor, false)?;
+        if let Away::Here(before) = away {
+            let floor = lock(&self.guard).floor();
+            before.apply(&mut sa, floor, false)?;
+        }
         sa.local()?;
         Ok(lock(&self.apps).json())
     }
@@ -2265,7 +2296,7 @@ mod tests {
         assert!(ask("/api/apps", json!({"do": "open", "app": "tuner"}))["error"].as_str().unwrap().contains("loaded"));
         assert!(ask("/api/apps", json!({"do": "load", "apps": ["snake"]}))["error"].as_str().unwrap().contains("backup of the calibration"));
         let before = Setup::read(&mut lock(&app.sa)).unwrap();
-        lock(&app.apps).away = Some(before);
+        lock(&app.apps).away = Some(Away::Here(Box::new(before)));
         lock(&screen).sent.clear();
         assert_eq!(get(&app, "/api/apps", "")["away"], true);
         for (path, data) in [("/api/set", json!({"name": "ref", "value": -10})), ("/api/action", json!({"name": "peak"})), ("/api/key", json!({"keys": "MK"})), ("/api/raw", json!({"text": "CF?"})),

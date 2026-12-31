@@ -223,6 +223,11 @@ asm rawkey() {
         MOVEQ #45,D0
         TST.B $1045C8               ; the PC has something to say: under its control, neither keys nor PRESET would get through
         BEQ.S y0
+        MOVE.W #8000,D1             ; or is it over in 40 ms? Some adapters do that whenever they've asked Turbo for a picture
+y4:     TST.B $1045C8
+        BEQ.S y0
+        SUBQ.W #1,D1
+        BNE.S y4
         MOVE.W #1,[pc]
         RTS
 y0:     MOVEA.L [nexttaken],A0

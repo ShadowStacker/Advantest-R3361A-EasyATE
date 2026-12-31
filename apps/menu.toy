@@ -39,12 +39,12 @@ func menu() {
         dead = 0; title("Apps", "Knob: choose    Softkey 1: start    6: back"); colour(1); box(L, T, R, B);
         for (i = 0; i < count; i++) { row(i, i == r); }
         if (count) { label(0, "Start", " "); } else { ink = 2; text(180, 60, "None. EasyATE loads them"); label(0, " ", " "); } label(1, " ", " "); label(2, " ", " "); label(3, " ", " "); label(4, " ", " "); label(5, "Quit", " ");
-        nokeys(); k = 0;
+        colour(15); nokeys(); k = 0;
         while (!dead && (k != K1 || !count)) {
             k = key(); seed = seed + 1; was = r;
             if ((k == RIGHT || k == DOWN) && r < count - 1) { r += 1; }
             if ((k == LEFT || k == UP) && r > 0) { r -= 1; }
-            if (was != r) { row(was, 0); row(r, 1); }
+            if (was != r) { row(was, 0); row(r, 1); colour(15); }
         }
         if (dead) { return; }
         chosen = list[r]; for (i = 0; i < 5; i++) { label(i, " ", " "); }
@@ -52,6 +52,15 @@ func menu() {
         nokeys(); if (!dead) { runapp(chosen); }
         dead = 0;
     }
+}
+asm tells() {
+; With Turbo on, EasyATE keeps asking for the next picture. This answers in Turbo's place while an app is open: "A", and EasyATE leaves the
+; analyzer alone until there are pictures again. Turbo's own routine does its housekeeping first. After a PRESET, nothing's open any more
+        JSR $136004
+        CMPI.L #entry,$10D678
+        BNE.S te1
+        MOVE.B #$41,$102A34
+te1:    RTS
 }
 asm begin() {
 ; called like a routine of the USER menu: (1, position) draws the softkey, (0, position) it was pressed
@@ -64,6 +73,13 @@ asm begin() {
         MOVE.L D0,-(A7)
         JSR $FAD4
         LEA 16(A7),A7
+        MOVE.L A5,-(A7)             ; PRESET in the middle of an app leaves the app's colour, and then neither the trace nor the grid can be
+        LEA $1A8000,A5              ; seen. The firmware never sets it again. So USER does
+        MOVEQ #$20,D0
+        BSR f_gw
+        MOVEQ #15,D0
+        BSR f_gw
+        MOVEA.L (A7)+,A5
         RTS
 be1:    MOVEM.L D0-D7/A0-A6,-(A7)
         LEA vars,A4
@@ -71,14 +87,21 @@ be1:    MOVEM.L D0-D7/A0-A6,-(A7)
         CMPI.L #entry,$10D678       ; keep the firmware's memory manager away from here
         BLS.S be2
         CMPI.L #entry,$10D67C
-        BHI.S be3                   ; it has got here already: better not
+        BHI be3                     ; it has got here already: better not
         MOVE.L #entry,$10D678
 be2:    LEA [taken],A0
         MOVE.L A0,[nexttaken]
         MOVE.B #$FF,(A0)
         CLR.W [pc]
         CLR.W $1000C8
-        BSR f_menu
+        CMPI.L #$136004,$1045A2     ; does the next answer come from Turbo?
+        BNE.S be4
+        MOVE.L #f_tells,$1045A2
+be4:    BSR f_menu
+        CMPI.L #f_tells,$1045A2
+        BNE.S be5
+        MOVE.L #$136004,$1045A2
+be5:
         MOVEQ #$20,D0               ; everything as the firmware expects it
         BSR f_gw
         MOVEQ #15,D0

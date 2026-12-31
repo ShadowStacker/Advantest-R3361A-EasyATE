@@ -10,7 +10,31 @@ use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const ASK: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(700) };
+
+/// Who has opened the app.
+#[derive(Clone)]
+pub enum Away {
+    /// EasyATE. These were the settings before.
+    Here(Box<Setup>),
+    /// Someone at the analyzer, while Turbo was on. The analyzer tells when it's closed, and was asked for that at this time.
+    There(Instant),
+}
+
+impl Apps {
+    /// Whether it's time to ask if an app that someone has opened at the analyzer is still open.
+    pub fn ask(&mut self) -> bool {
+        match &mut self.away {
+            Some(Away::There(at)) if at.elapsed() > ASK => {
+                *at = Instant::now();
+                true
+            }
+            _ => false,
+        }
+    }
+}
 
 /// What's being done, how the last time ended, and what's known about the analyzer.
 #[derive(Default)]
@@ -24,8 +48,8 @@ pub struct Apps {
     /// The copy of the settings memory that was made last.
     copy: Option<String>,
     found: Option<Look>,
-    /// Someone uses an app, so nothing may be said to the analyzer. The settings from before, if they're to come back.
-    pub away: Option<Setup>,
+    /// Someone uses an app, so nothing may be said to the analyzer.
+    pub away: Option<Away>,
 }
 
 impl Apps {
@@ -59,7 +83,7 @@ impl Apps {
         let mut sizes: Map<String, Value> = parts().iter().map(|p| (p.name.to_string(), json!({"size": p.at.len(), "needs": p.needs}))).collect();
         sizes.insert("guard".into(), json!({"size": record_size()}));
         json!({"doing": self.since.map(|s| s.1), "done": self.done, "size": self.size, "left": self.since.and_then(|s| left(s.0)), "trouble": self.trouble,
-               "behind": behind, "inside": self.found.as_ref().map(|l| l.inside.names()), "parts": sizes, "copy": self.copy, "away": self.away.is_some()})
+               "behind": behind, "inside": self.found.as_ref().map(|l| l.inside.names()), "parts": sizes, "copy": self.copy, "away": self.away.is_some(), "there": matches!(self.away, Some(Away::There(_)))})
     }
 }
 

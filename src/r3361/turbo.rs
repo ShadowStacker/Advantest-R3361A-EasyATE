@@ -42,6 +42,10 @@ const DRAWS: [u32; 2] = [0x4_5136, 0x4_5186];
 const ENDINGS: u32 = 0x10_45AC;
 const DL4: u32 = 15;
 
+/// One of the apps is open, and says so instead of a picture. Anything else that's said to the analyzer would close it.
+const APP: &[u8] = b"A\n";
+pub const APP_OPEN: &str = "an app is open on the analyzer";
+
 /// Where the program touches the firmware. Its text there and at the end, with the version, has to be exactly what's expected.
 const SPOTS: [u32; 34] = [
     0x312A, 0x3362, 0x5414, 0x55B8, 0x4_5114, 0x4_5136, 0x4_5186, 0x4_52A6, 0x4_52C2, 0x4_52D6, 0x4_BC0E, 0x4_8B34, 0x4_5976, 0x4_6516, 0xF4E2, 0x1_0196, 0xBFC4,
@@ -511,6 +515,13 @@ impl R3361 {
                 let (trace, rest) = b.split_at(2 * POINTS);
                 return Ok(Some(Picture { values: trace.as_chunks::<2>().0.iter().map(|b| i16::from_be_bytes(*b)).collect(), settings: rest[..SETTINGS].to_vec(), number: rest[SETTINGS] }));
             }
+            if b == APP {
+                if self.steps_aside {
+                    return Err(APP_OPEN.into());
+                }
+                self.turbo.pointed = false; // the question that comes now closes it
+                continue;
+            }
             if b == b"X\n" {
                 self.turbo_ends("the program in the analyzer has ended");
                 return Ok(None);
@@ -530,6 +541,11 @@ impl R3361 {
         self.turbo.none += 1;
         self.turbo.none_at = Some(Instant::now());
         Ok(None)
+    }
+
+    /// Whether the app is still open. That's the only question which doesn't close it.
+    pub fn app_open(&mut self) -> Res<bool> {
+        Ok(self.turbo.runs && self.turbo.pointed && self.read_from_it()? == APP)
     }
 
     /// A look at trace A that takes only as long as the sweep. None if it has to be read the normal way.
@@ -668,6 +684,8 @@ pub(super) mod tests {
         /// A command for PRESET: so often, the limit is the firmware's own, until the program puts that right.
         preset: u32,
         silent: bool,
+        /// Someone has opened an app. It's closed as soon as anything is said.
+        app: bool,
         center: f64,
         sweeps: u8,
         asked: Vec<String>,
@@ -712,7 +730,7 @@ pub(super) mod tests {
         fn spoll(&mut self) -> Res<Option<u8>> { Ok(None) }
         fn write(&mut self, s: &str) -> Res<()> {
             let mut a = self.0.lock().unwrap();
-            a.remote = true;
+            (a.remote, a.app) = (true, false);
             if let Some((at, hex)) = s.strip_prefix("$WM").and_then(|w| w[2..].split_once(',')) {
                 let at = u32::from_str_radix(at, 16).unwrap();
                 for (i, four) in hex.as_bytes().chunks(4).enumerate() {
@@ -736,7 +754,7 @@ pub(super) mod tests {
         }
         fn query(&mut self, q: &str) -> Res<String> {
             let mut a = self.0.lock().unwrap();
-            a.remote = true;
+            (a.remote, a.app) = (true, false);
             if a.silent {
                 return Ok(String::new());
             }
@@ -779,6 +797,7 @@ pub(super) mod tests {
                 AT if there => { a.ram.insert(STOP + 2, 1); a.set(CALLED, AT + 0x100); b"1\n".to_vec() }
                 SENDER if there && !a.runs() => b"X\n".to_vec(),
                 SENDER if there && a.long(LIMIT) != AT => b"N\n".to_vec(),
+                SENDER if there && a.app => b"A\n".to_vec(),
                 SENDER if there && a.busy > 0 => { a.busy -= 1; b"N\n".to_vec() }
                 SENDER if there && !a.silent => {
                     a.sweeps = a.sweeps.wrapping_add(1);
@@ -1016,6 +1035,34 @@ pub(super) mod tests {
         sleep(QUIET);
         sa.look("A").unwrap();
         assert_eq!((sa.settings_lately().unwrap().trigger, sa.settings_lately().unwrap().trigger), ("free run", "free run"));
+    }
+
+    #[test]
+    fn it_steps_aside_for_an_app_that_someone_opens_at_the_analyzer() {
+        let (mut sa, a) = analyzer();
+        sa.frees_keys = true;
+        sa.turbo_on().unwrap();
+        while !sa.look("A").unwrap().fresh {}
+        sa.steps_aside = true;
+        a.lock().unwrap().app = true;
+        a.lock().unwrap().asked.clear();
+        assert!(sa.look("A").is_err_and(|e| e == APP_OPEN));
+        for _ in 0..5 {
+            assert!(sa.app_open().unwrap());
+        }
+        {
+            let mut a = a.lock().unwrap();
+            assert!(a.app && !a.remote && a.asked.iter().all(|s| s == "++loc"), "{:?}", a.asked);
+            a.app = false; // left with its softkey
+        }
+        assert!(!sa.app_open().unwrap());
+        assert_eq!(sa.look("A").unwrap().scale.start, sa.scale().unwrap().start);
+        // a data log doesn't step aside
+        sa.steps_aside = false;
+        sa.look("A").unwrap();
+        a.lock().unwrap().app = true;
+        sa.look("A").unwrap();
+        assert!(!a.lock().unwrap().app && sa.turbo()["on"] == true);
     }
 
     #[test]

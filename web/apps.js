@@ -77,7 +77,7 @@ function showLoading() {
 function appsState() {
   const j = AP.job, inside = PROGRAMS.filter(appInside), box = el("p", "hint");
   const gone = !j.doing && j.behind?.is === "ours" && !inside.length && AP.last?.length;
-  box.textContent = !j.behind ? "EasyATE looks what's in the analyzer." : j.behind.is === "older" ? "An earlier version of the apps is in the analyzer. The new one takes its place." : gone ? "The analyzer was switched off, so the apps are gone: they live in memory that forgets. Those from the last time are ticked. Load them again."
+  box.textContent = !j.behind ? "EasyATE looks what's in the analyzer." : j.behind.is === "older" ? "An earlier version of the apps is in the analyzer. It closes by itself after two seconds if the live picture runs. The new one doesn't, so load it: it takes the old one's place." : gone ? "The analyzer was switched off, so the apps are gone: they live in memory that forgets. Those from the last time are ticked. Load them again."
     : inside.length ? `${inside.length === 1 ? "One of them is" : inside.length + " of them are"} in the analyzer. Its USER key opens them at any time, also without a PC.` : "None of them is in the analyzer yet. Tick the ones that you want.";
   return box;
 }
@@ -104,15 +104,15 @@ function appPage(p) {
   const top = el("div", "btns"), at = PROGRAMS.indexOf(p), go = appButton(p.tool ? "Use it on the analyzer" : "Play it on the analyzer", () => { go.disabled = true; AP.now = p; askApps({ do: "open", app: p.id }); }, true), all = appButton("← All apps", () => { AP.open = null; renderApps(); });
   all.className = "back"; top.append(all, appButton("‹", () => showApp(PROGRAMS.at(at - 1))), appButton("›", () => showApp(PROGRAMS[(at + 1) % PROGRAMS.length]))); top.children[1].title = "The one before"; top.children[2].title = "The next one"; go.disabled = !appInside(p) || !!AP.job.doing;
   const run = el("div", "btns"); run.append(go, appTick(p, appInside(p) ? "Keep it loaded" : "Load this one"));
-  return [top, el("h3", "", p.name), appPicture(p), el("p", "", p.about), run, ...appInside(p) || AP.job.doing ? [] : [el("p", "hint", "Tick it and load it first, with the button at the bottom.")], el("b", "lbl2", "How to use it"), listOf(p.how), el("b", "lbl2", "Keys"), keyTable(p), ...p.tip ? [el("p", "hint", p.tip)] : [], el("b", "lbl2", "Without the PC"), appSteps(p)];
+  return [top, el("h3", "", p.name), appPicture(p), el("p", "", p.about), run, ...appInside(p) || AP.job.doing ? [] : [el("p", "hint", "Tick it and load it first, with the button at the bottom.")], el("b", "lbl2", "How to use it"), listOf(p.how), el("b", "lbl2", "Keys"), keyTable(p), ...p.tip ? [el("p", "hint", p.tip)] : [], el("b", "lbl2", "Without this page"), appSteps(p), el("p", "hint", "While the live picture runs, that needs Turbo. Otherwise, click Pause first.")];
 }
 function renderApps() {
   if (!panelOpen("ap")) return; const box = $("apcard"), j = AP.job, trouble = el("div", "box warn", AP.trouble.replace(/\w$/, "$&.")); trouble.hidden = !AP.trouble;
   if (/backup of the calibration/.test(AP.trouble)) { const row = el("div", "btns"); row.append(appButton("Open backups", openBackups)); trouble.append(row); }
   if (j.away) {
-    const now = el("div", "box see"), row = el("div", "btns"), back = appButton("Done, back to the live picture", () => { back.disabled = true; back.textContent = "One moment…"; askApps({ do: "back" }); }, true), p = AP.now;
-    now.append(el("b", "", p ? p.name : "The analyzer is yours"), appSteps(p, true)); row.append(back);
-    return box.replaceChildren(trouble, now, row, ...p ? [appPicture(p), el("b", "lbl2", "How to use it"), listOf(p.how), el("b", "lbl2", "Keys"), keyTable(p)] : [], el("p", "hint", "Meanwhile, EasyATE keeps quiet, because an app ends as soon as anything comes over the cable. So the input protection rests, too. If the screen ever stands still, press PRESET."));
+    const now = el("div", "box see"), row = el("div", "btns"), back = appButton(j.there ? "Close it, back to the live picture" : "Done, back to the live picture", () => { back.disabled = true; back.textContent = "One moment…"; askApps({ do: "back" }); }, true), p = j.there ? null : AP.now;
+    if (j.there) now.append(el("b", "", "An app is open on the analyzer"), el("p", "", "The live picture comes back by itself when you leave it there: softkey 6, “Quit”, in the list. Or close it from here.")); else now.append(el("b", "", p ? p.name : "The analyzer is yours"), appSteps(p, true)); row.append(back);
+    return box.replaceChildren(trouble, now, row, ...p ? [appPicture(p), el("b", "lbl2", "How to use it"), listOf(p.how), el("b", "lbl2", "Keys"), keyTable(p)] : [], el("p", "hint", "Meanwhile, EasyATE keeps quiet, because an app ends as soon as anything comes over the cable. So the input protection rests, too. If the screen ever stands still, press PRESET. If its grid or trace is missing then: USER, and PRESET once more."));
   }
   if (!AP.want) return box.replaceChildren(trouble, appsState(), appsBar());
   const list = el("div", "applist"), page = el("div", "apppage"), two = el("div", "two-apps" + (AP.open ? " one" : "")), scroll = $("appspane").scrollTop;
