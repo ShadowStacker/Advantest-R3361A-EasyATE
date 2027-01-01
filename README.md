@@ -31,8 +31,8 @@ No installer, no internet, no account.</p>
 <td width="50%"><a href="https://www.youtube.com/watch?v=VEua4z-mZ-k"><img src="docs/images/video-how-it-works.jpg" width="100%" alt="Watch the video on YouTube: how a spectrum analyzer works, inside the R3361A"></a></td>
 </tr>
 <tr>
-<td align="center" valign="top"><b><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4">Watch: EasyATE and Turbo</a></b><br>What the program can do, and how Turbo works. 7 minutes</td>
-<td align="center" valign="top"><b><a href="https://www.youtube.com/watch?v=VEua4z-mZ-k">Watch: how the analyzer works</a></b><br>The R3361A taken apart in 3D, following one signal from the input to the screen. 9 minutes</td>
+<td align="center" valign="top"><b><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4">Watch: EasyATE and Turbo</a></b><br>What the program can do, and how Turbo works. 7&nbsp;minutes</td>
+<td align="center" valign="top"><b><a href="https://www.youtube.com/watch?v=VEua4z-mZ-k">Watch: how the analyzer works</a></b><br>The R3361A taken apart in 3D, following one signal from the input to the screen. 9&nbsp;minutes</td>
 </tr>
 </table>
 
