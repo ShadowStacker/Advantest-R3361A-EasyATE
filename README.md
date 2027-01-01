@@ -209,7 +209,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 ## You need
 
 - An Advantest **R3361A**. Other R3261/R3361 models use the same commands and will probably work, but haven't been tried.
-- A **Prologix GPIB-USB** adapter, or an [**Agilent 82357A** or a **BEIMING S82357**](docs/GPIB.md#agilent-82357a-and-82357b). These two were tried on Linux. On Windows, they're new.
+- A **Prologix GPIB-USB** adapter, or an [**Agilent 82357A** or a **BEIMING S82357**](docs/GPIB.md#agilent-82357a-and-82357b). All three were tried on Linux and on Windows 10.
 - A computer with **Windows 10/11 or Linux**, and a browser.
 - An antenna. A piece of wire does for a start, and the first three lessons don't need any.
 - If you want to test radios, an [attenuator](docs/TRANSMITTER-CHECK.md#what-goes-in-between) that takes off enough and stands the power.
@@ -230,7 +230,7 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** That's the safe order. If it hangs on its splash screen, its backup battery [may be empty](docs/GPIB.md#when-recall-or-save-crashes-the-analyzer).
 3. **Run `easyate`** (on Linux: `./easyate` in a terminal). It finds the adapter and opens the control page in your browser.
 
-Tested with a real analyzer so far: **Linux and Windows 10 PCs**. Windows found the adapter without installing anything. The version for the Raspberry Pi passes the automated tests but hasn't been used with an analyzer yet. [Reports are welcome](#you-can-help).
+Tested with a real analyzer so far: **Linux and Windows 10 PCs**. Windows found the Prologix without installing anything, and the other two need [six clicks](docs/GPIB.md#on-windows). The version for the Raspberry Pi passes the automated tests but hasn't been used with an analyzer yet. [Reports are welcome](#you-can-help).
 
 > [!WARNING]
 > **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Open the tab **Transmitter check** first: it tells you what has to go in between. See also [Input protection](docs/INPUT-PROTECTION.md).
@@ -347,7 +347,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Plug it into the same computer again. The picture comes back by itself, and so does a data log that was running. If Windows says that it doesn't recognize the device, leave it unplugged for half a minute first.
 
 **Do other GPIB adapters work?**<br>
-The **Agilent 82357A** does, as fast as the Prologix. It needs a file, and one step in your system once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. Both were tried on Linux only. On Windows, they're new, and so is the 82357B itself everywhere: [reports are welcome](#you-can-help). Any other adapter that takes the Prologix's `++` commands may work, too.
+The **Agilent 82357A** does, as fast as the Prologix. It needs a file, and one step in your system once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. Both were tried on Linux and on Windows 10. The 82357B itself hasn't been tried yet: [reports are welcome](#you-can-help). Any other adapter that takes the Prologix's `++` commands may work, too.
 
 **Where are my files?**<br>
 Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `factory-tests`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
@@ -378,7 +378,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 - [x] Agilent 82357A and BEIMING S82357 as GPIB adapters on Linux (1.16)
 - [x] Factory tests: eleven tests from the manual that need no other instruments, with a report on one page (1.17)
 - [x] Apps: tools and games that run on the analyzer's own screen (1.18)
-- [x] The Agilent and the BEIMING on Windows, too (1.18, waiting for reports)
+- [x] The Agilent and the BEIMING on Windows, too (1.18)
 - [ ] The filter check for amplifiers
 - [ ] Tuning helper for cavity filters and others with screws: turn one, and see right away whether it got better
 - [ ] Antenna and SWR wizard, using the tracking generator and a return-loss bridge

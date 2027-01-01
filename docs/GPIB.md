@@ -9,7 +9,7 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 - **Boot the analyzer before plugging in the adapter,** to be on the safe side. The development unit once hung on its splash screen with the Prologix attached. An empty backup battery is the more likely reason, [see below](#when-recall-or-save-crashes-the-analyzer), but it hasn't been tried again.
 - GPIB address: **8** by default. To change it: SHIFT, LCL, number, GHz. Nothing appears on screen when you do this.
 - There is no `*IDN?`. Identify it with `TYP?`, which returns for example `R3361A`.
-- The default reply ending (`DL3`) is CR LF *without* EOI. Send **`DL4`** (LF + EOI) and **`HD0`** (no headers) first. After every power-up the analyzer has forgotten both, and then every question takes seconds instead of milliseconds, because the adapter waits for an EOI that never comes. EasyATE recognizes that by the CR and sends both again.
+- The default reply ending (`DL3`) is CR LF *without* EOI. Send **`DL4`** (LF + EOI) and **`HD0`** (no headers) first. After every power-up the analyzer has forgotten both, and then every question takes seconds instead of milliseconds, because the adapter waits for an EOI that never comes. EasyATE recognizes that by the CR and sends both again. Headers are also the sure sign that it was switched off: neither PRESET nor `IP` brings them back.
 - After a batch of settings the analyzer can take **over 2 seconds** to answer. If you give up too early, the late reply gets mixed up with the next one. EasyATE handles this by asking the adapter for `++ver`: whatever arrives before the version is the analyzer's reply.
 - **Latency:** the adapter's USB chip holds short replies back for 16 ms unless told otherwise. On Linux, EasyATE sets that to 1 ms, and a question then takes 5 ms instead of 16. On Windows, only an administrator can change that time. So EasyATE has the chip send at every line feed (the *event character* of the port). That works for all replies but those of a single digit: the chip doesn't send two bytes early. Therefore every question is followed by `++ver`, whose long answer takes the short one along. With both, the live picture comes 3.8 times a second instead of 2.5, as often as on Linux. If the program still says at its start that the driver holds answers back, set *Device Manager → Ports → USB Serial Port → Port Settings → Advanced → Latency Timer* to 1 ms, then unplug the adapter and plug it in again. With [Turbo](TURBO.md), all that makes no difference.
 
@@ -19,9 +19,9 @@ Agilent's USB adapters (now Keysight) work without Linux-GPIB, Keysight's IO Lib
 
 | | Linux | Windows |
 |---|---|---|
-| **82357A** | works, tried on the development unit: the live picture, Turbo, the data log, the screenshot and the backup | built in, not tried yet |
+| **82357A** | works, tried on the development unit: the live picture, Turbo, the data log, the screenshot and the backup | works, tried on Windows 10 |
 | **82357B** | built in, not tried yet | built in, not tried yet |
-| **BEIMING S82357**, a copy of the 82357B | works, tried in the same way | built in, not tried yet |
+| **BEIMING S82357**, a copy of the 82357B | works, tried in the same way | works, tried on Windows 10, also with a data log over 12 hours |
 
 The first two forget their firmware whenever they're unplugged, and the computer has to [send it again](#its-firmware). The BEIMING has its own.
 
@@ -40,15 +40,15 @@ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0957", TAG+="uaccess"' | sudo tee /etc/
 **Choose its driver,** once. It's called WinUSB and comes with Windows 10 and 11, so there's nothing to download:
 
 1. Plug in the adapter. Right-click the Start button, and open the **Device Manager**.
-2. Find the adapter. Without a driver, it's under *Other devices*. Right-click it, then **Update driver**.
+2. Find the adapter. Without a driver, it's under *Other devices*: a BEIMING is called **S82357** there, and an 82357A **Unknown device**. Right-click it, then **Update driver**.
 3. **Browse my computer for drivers**, then **Let me pick from a list of available drivers on my computer**.
 4. If a list of device types comes up, choose **Universal Serial Bus devices**, then **Next**. That's not the similar *Universal Serial Bus controllers*. If another list comes up, take the tick off *Show compatible hardware* first.
 5. Choose **WinUsb Device** on both sides, then **Next**.
 6. Windows warns that it can't tell whether the driver fits. It does: click **Yes**.
 
-- **An 82357A or 82357B needs that twice.** Before it has its firmware, it's another device for Windows. So choose the driver, start EasyATE, which sends the firmware, and choose it again for the device that shows up then.
+- **An 82357A or 82357B needs that twice.** Before it has its firmware, it's another device for Windows. So choose the driver, and start EasyATE, which sends the firmware. Then choose it again for the device that shows up, such as **82357A (041012-10:21)**, and start EasyATE again. **Leave the adapter plugged in meanwhile,** or it forgets its firmware. That's only the first time: later, EasyATE does it by itself in a few seconds.
 - **If you have Keysight's IO Libraries:** they have a driver of their own, and only one can have the adapter. With WinUSB, Keysight's software doesn't find it any more. To go back, open the adapter in the Device Manager, then *Uninstall device* or *Roll Back Driver*, and plug it in again.
-- At another USB port, Windows may want to be told again.
+- At another USB port, Windows may want to be told again. On our PC, it didn't.
 
 ### Its firmware
 

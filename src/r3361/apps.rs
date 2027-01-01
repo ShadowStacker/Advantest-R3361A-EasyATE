@@ -226,10 +226,24 @@ impl R3361 {
         Ok(())
     }
 
+    /// After a short time without power, nearly all of the working memory can still be right (on an R3361A, after 10 s). The samples of `apps_look` don't
+    /// find the few wrong bits then, but the analyzer itself does, and its softkey stays blank. So after switching on, the apps count as gone. That's noted
+    /// in the analyzer, for the next start of EasyATE and for other computers.
+    pub fn apps_after_power(&mut self) -> Res<()> {
+        if self.forgets {
+            if self.read_long(MENU.start)? == RECORD.start {
+                self.summed_up("(The analyzer was switched off: the apps are gone)", Self::apps_gone)?;
+            }
+            self.forgets = false;
+        }
+        Ok(())
+    }
+
     /// Only reads, and only samples, so it takes about a second. The analyzer itself checks every bit before it starts one.
     pub fn apps_look(&mut self) -> Res<Look> {
         self.summed_up("(Are the apps there?)", |sa| {
             sa.num("SW?")?; // if the analyzer was switched off and on, this gets it back into its fast reply format
+            sa.apps_after_power()?;
             let menu = sa.bytes_at(MENU, &mut |_| Ok(()))?;
             let menu: Vec<u32> = longs(&menu).collect();
             // the first or last ones have what makes the sum right, and the number of the version, so another version shows there
@@ -317,12 +331,14 @@ impl R3361 {
             sa.apps_menu(now, 0)?;
             sa.no_old_ones(now)?;
             sa.put(RECORD.start, &vec![0; RECORD.len()], step)?;
-            // that's enough, their numbers are wrong then
-            for p in parts() {
-                sa.put(p.at.start, &[0; 16], step)?;
-            }
-            Ok(())
+            sa.apps_gone()?;
+            step(16 * parts().len())
         })
+    }
+
+    /// Take the numbers of their versions. That's enough: nothing starts them then, and nothing lists them.
+    fn apps_gone(&mut self) -> Res<()> {
+        parts().iter().try_for_each(|p| self.put(p.at.start, &[0; 16], &mut |_| Ok(())))
     }
 
     /// Choose this one in the analyzer's own list, if it's there, and free the keys. From here on, everything's done with them: USER, and a softkey. An
@@ -341,7 +357,7 @@ impl R3361 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::turbo::tests::{analyzer, Inside};
+    use super::super::turbo::tests::{analyzer, Fake, Inside};
     use super::*;
 
     /// That of the invented analyzer.
@@ -424,6 +440,43 @@ mod tests {
         sa.apps_remove(&now, &mut nothing).unwrap();
         assert_eq!(look(&mut sa), (Behind::Nothing, Set::default()));
         assert!(copy(&inside.lock().unwrap(), MEMORY) == before);
+    }
+
+    #[test]
+    fn after_a_short_time_without_power() {
+        let (mut sa, inside) = analyzer();
+        load(&mut sa, all());
+        assert_eq!(sa.apps_look().unwrap().inside, all());
+        // one bit of the core is wrong afterwards, where no sample looks. The analyzer finds that, and its softkey stays blank
+        let wrong = parts().last().unwrap().at.start + 4 * 77;
+        let v = inside.lock().unwrap().long(wrong);
+        inside.lock().unwrap().set(wrong, v ^ 0x10);
+        assert_eq!(sa.apps_look().unwrap().inside, all());
+        inside.lock().unwrap().switched_on();
+        sa.num("SW?").unwrap();
+        let now = sa.apps_look().unwrap();
+        assert_eq!((now.behind, now.inside), (Behind::Ours, Set::default()));
+        load(&mut sa, all());
+        assert_eq!((sa.apps_look().unwrap().inside, inside.lock().unwrap().long(wrong)), (all(), v));
+        // EasyATE wasn't running meanwhile. It finds that out when it starts, and the next one still knows it
+        inside.lock().unwrap().switched_on();
+        let mut sa = R3361::new(Box::new(Fake(inside.clone())), 8).unwrap();
+        sa.apps_after_power().unwrap();
+        for _ in 0..2 {
+            sa = R3361::new(Box::new(Fake(inside.clone())), 8).unwrap();
+            assert_eq!(sa.apps_look().unwrap().inside, Set::default());
+        }
+        // if nobody has switched it off, they stay, and nothing is written
+        load(&mut sa, some(&["snake"]));
+        inside.lock().unwrap().written.clear();
+        let mut sa = R3361::new(Box::new(Fake(inside.clone())), 8).unwrap();
+        sa.apps_after_power().unwrap();
+        assert_eq!(sa.apps_look().unwrap().inside, some(&["snake"]));
+        // and without any apps, nothing is written either
+        inside.lock().unwrap().set(MENU.start, 0);
+        inside.lock().unwrap().switched_on();
+        R3361::new(Box::new(Fake(inside.clone())), 8).unwrap().apps_after_power().unwrap();
+        assert!(inside.lock().unwrap().written.is_empty());
     }
 
     #[test]

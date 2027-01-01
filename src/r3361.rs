@@ -391,6 +391,8 @@ pub struct R3361 {
     reminded: Option<Instant>,
     /// How often it was found to have started anew. Its working memory is empty then.
     pub starts: u32,
+    /// It has just been switched on, so what was in its working memory isn't to be trusted, even if most of it is still there.
+    forgets: bool,
     /// Its keys are to work whenever nothing else is going on.
     pub frees_keys: bool,
     /// Whether a look at the trace ends with `APP_OPEN` if someone has opened an app at the analyzer. Otherwise, it closes the app.
@@ -410,6 +412,12 @@ pub fn lookup(table: &[&'static str], i: i64) -> &'static str {
     usize::try_from(i).ok().and_then(|i| table.get(i)).copied().unwrap_or("?")
 }
 
+/// Whether an answer begins with the question's name, such as "CF  0000001.3000E+9".
+fn has_header(question: &str, answer: &str) -> bool {
+    let name = question.trim().trim_end_matches('?');
+    !name.is_empty() && answer.trim_start().strip_prefix(name).is_some_and(|rest| rest.starts_with(' '))
+}
+
 /// The name for what `SPM?` answers.
 pub fn span_mode(i: i64) -> &'static str {
     lookup(&SPAN_MODES.map(|m| m.0), i)
@@ -420,7 +428,7 @@ impl R3361 {
         let now = Instant::now();
         let mut sa = Self {
             bus, addr, scale: None, settling: None, idle_since: now, swept: Duration::ZERO, details: None, busy: false, waiting_since: now, sweep: 0.0,
-            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, reminded: None, starts: 0, frees_keys: false, steps_aside: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
+            tells: None, last_status: 0, console: Arc::default(), source: Source::App, unseen: false, stale: None, reminded: None, starts: 0, forgets: false, frees_keys: false, steps_aside: false, locked: false, least_att: 0.0, turbo: turbo::Turbo::default(),
         };
         sa.init_replies()?;
         Ok(sa)
@@ -438,8 +446,15 @@ impl R3361 {
     fn init_replies(&mut self) -> Res<()> {
         self.cmd("DL4")?; // LF + EOI terminates every reply (default DL3 has no EOI)
         ms(50);
-        self.cmd("HD0")?; // no headers on replies
-        ms(50);
+        // Only switching on brings the headers back. PRESET and IP don't. So see that before they're gone: the first answers after it has started can be
+        // cut short. `ask_showing` finds the headers later then
+        let answer = self.ask_once("CF?", String::clone).unwrap_or_default();
+        let on = has_header("CF?", &answer);
+        self.forgets |= on;
+        if on || answer.contains('E') {
+            self.cmd("HD0")?; // no headers on replies
+            ms(50);
+        }
         Ok(())
     }
 
@@ -534,8 +549,8 @@ impl R3361 {
     /// `show`: what the terminal says about the answer.
     fn ask_showing(&mut self, s: &str, show: impl Fn(&String) -> String) -> Res<String> {
         let mut answer = self.ask_once(s, &show);
-        // DL4 ends answers without a carriage return. One with it comes from an analyzer that has forgotten DL4
-        if !s.starts_with('$') && answer.as_ref().is_ok_and(|a| a.ends_with('\r')) {
+        // DL4 ends answers without a carriage return, and HD0 takes their headers. One with either comes from an analyzer that has forgotten that
+        if !s.starts_with('$') && answer.as_ref().is_ok_and(|a| a.ends_with('\r') || has_header(s, a)) {
             self.restarted()?;
             answer = self.ask_once(s, &show);
         }
@@ -1175,7 +1190,7 @@ mod tests {
     }
 
     /// Answers in the format it's in: after power-up with headers and CR LF, after DL4 and HD0 without.
-    struct Restarts(std::sync::Arc<std::sync::Mutex<(bool, Vec<String>)>>);
+    struct Restarts(std::sync::Arc<std::sync::Mutex<(bool, Vec<String>)>>, bool);
 
     impl Bus for Restarts {
         fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
@@ -1184,12 +1199,14 @@ mod tests {
         fn spoll(&mut self) -> Res<Option<u8>> { Ok(None) }
         fn write(&mut self, s: &str) -> Res<()> {
             let mut a = self.0.lock().unwrap();
+            self.1 = (self.1 || a.0) && s != "HD0";
             a.0 &= s != "DL4";
             a.1.push(s.into());
             Ok(())
         }
         fn query(&mut self, _: &str) -> Res<String> {
-            Ok(if self.0.lock().unwrap().0 { "CF  000000030.00E+6\r" } else { "000000030.00E+6" }.into())
+            let off = self.0.lock().unwrap().0;
+            Ok(format!("{}000000030.00E+6{}", if off || self.1 { "CF  " } else { "" }, if off { "\r" } else { "" }))
         }
         fn read_raw(&mut self, n: usize) -> Res<Vec<u8>> {
             let end: &[u8] = if self.0.lock().unwrap().0 { b"\r\n" } else { b"\n" };
@@ -1200,7 +1217,7 @@ mod tests {
     #[test]
     fn a_restarted_analyzer_gets_its_reply_format_back() {
         let state = std::sync::Arc::new(std::sync::Mutex::new((true, vec![])));
-        let mut sa = R3361::new(Box::new(Restarts(state.clone())), 8).unwrap();
+        let mut sa = R3361::new(Box::new(Restarts(state.clone(), false)), 8).unwrap();
         let switched_off_and_on = || *state.lock().unwrap() = (true, vec![]);
         let sent = || state.lock().unwrap().1.join(" ");
         assert_eq!((sa.num("CF?").unwrap(), sent().as_str()), (30e6, "DL4 HD0"));
@@ -1214,8 +1231,8 @@ mod tests {
         assert!(sa.settling.is_some()); // its settings are new, so the picture isn't to be trusted yet
     }
 
-    /// What a BEIMING makes of it: without an end mark, there's no answer.
-    struct Swallows(Restarts, bool);
+    /// What a BEIMING makes of it: without an end mark, there's no answer. And so many more don't arrive.
+    struct Swallows(Restarts, u32);
 
     impl Bus for Swallows {
         fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
@@ -1225,7 +1242,11 @@ mod tests {
         fn write(&mut self, s: &str) -> Res<()> { self.0.write(s) }
         fn query(&mut self, s: &str) -> Res<String> {
             let a = self.0.query(s)?;
-            Ok(if self.1 || a.ends_with('\r') { String::new() } else { a })
+            if a.ends_with('\r') || self.1 > 0 {
+                self.1 = self.1.saturating_sub(1);
+                return Ok(String::new());
+            }
+            Ok(a)
         }
         fn read_raw(&mut self, n: usize) -> Res<Vec<u8>> { self.0.read_raw(n) }
     }
@@ -1233,17 +1254,30 @@ mod tests {
     #[test]
     fn also_if_its_answers_do_not_arrive() {
         let state = std::sync::Arc::new(std::sync::Mutex::new((true, vec![])));
-        let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone()), false)), 8).unwrap();
+        let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone(), false), 0)), 8).unwrap();
         *state.lock().unwrap() = (true, vec![]);
         assert_eq!(sa.num("CF?").unwrap(), 30e6);
-        assert!(sa.settling.is_some() && sa.starts == 1);
+        assert!(sa.settling.is_some() && sa.starts == 1 && sa.forgets);
+        // the first answers after it has started don't arrive either, so it has to see the headers later
+        for lost in 1..4 {
+            *state.lock().unwrap() = (false, vec![]);
+            let mut bus = Swallows(Restarts(state.clone(), false), 0);
+            (bus.0.1, bus.1) = (true, lost);
+            let mut sa = R3361::new(Box::new(bus), 8).unwrap();
+            let got = (0..4).find_map(|_| sa.num("CF?").ok());
+            assert_eq!((got, sa.forgets), (Some(30e6), true), "{lost}");
+        }
         // one that's silent for good isn't told every time
-        let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone()), true)), 8).unwrap();
+        let mut sa = R3361::new(Box::new(Swallows(Restarts(state.clone(), false), u32::MAX)), 8).unwrap();
         state.lock().unwrap().1.clear();
         for _ in 0..5 {
             assert!(sa.num("CF?").is_err());
         }
-        assert_eq!(state.lock().unwrap().1.join(" "), "DL4 HD0");
+        assert_eq!(state.lock().unwrap().1.join(" "), "DL4");
+        assert!(!sa.forgets);
+        for (q, a, yes) in [("CF?", "CF  0000001.3000E+9", true), ("CF?", "0000001.3000E+9", false), ("TYP?", "R3361A", false), ("CF?", "", false), ("?", " x", false)] {
+            assert_eq!(has_header(q, a), yes, "{q} {a}");
+        }
     }
 
     /// Repeats its last answer when it doesn't know a question.
@@ -1269,7 +1303,7 @@ mod tests {
         assert!(sa.ask_typed("HELLO?").unwrap_err().contains("know"));
         assert_eq!((sa.ask_typed("$RMLH0").unwrap(), sa.ask_typed("CF?").unwrap()), ("00ABCDEF".into(), "000000030.00E+6".into()));
         // the terminal shows the questions that were typed, and what's wrong with one of them
-        let log = sa.console.since(0, true)["entries"].as_array().unwrap()[2..].to_vec();
+        let log = sa.console.since(0, true)["entries"].as_array().unwrap()[3..].to_vec(); // after DL4, CF? and HD0
         assert_eq!(log.iter().map(|l| l["tx"].as_str().unwrap()).collect::<Vec<_>>(), ["CF?", "HELLO?", "$RMLH0", "CF?"]);
         assert!(log[1]["err"].as_str().unwrap().contains("know") && log[1]["rx"].is_null());
     }

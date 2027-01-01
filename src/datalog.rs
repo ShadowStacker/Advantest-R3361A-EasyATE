@@ -745,6 +745,13 @@ fn usual(sweep: f64) -> f64 {
     1e3 * (0.7 + 2.0 * sweep)
 }
 
+/// How many sweeps went by between number `m` and number `n`, `gone` ms later. If the computer is held up for a moment, the next sweeps don't count until
+/// it's sure again that they're right, which takes 1.3 s. None if that's too long ago to tell, or if so many don't fit into that time.
+fn between(m: u8, n: u8, gone: f64, sweep: f64) -> Option<u8> {
+    let missed = n.wrapping_sub(m).wrapping_sub(1);
+    (gone <= usual(sweep).max(2_000.0) && (missed == 255 || f64::from(missed) * 1e3 * sweep <= gone + 200.0)).then_some(missed)
+}
+
 // ---------- a log that's running ----------
 
 /// Watches the limit of a signal.
@@ -839,7 +846,7 @@ impl Log {
         self.ahead = if self.last.is_some_and(|last| t <= last) { self.ahead.max(self.last.map_or(0.0, |last| last + 1.0 - t)) } else { 0.0 };
         t += self.ahead;
         let gone = self.last.map(|last| t - last);
-        let missed = number.zip(self.number).filter(|_| gone.is_some_and(|g| g <= usual(details.sweep))).map(|(n, m)| n.wrapping_sub(m).wrapping_sub(1));
+        let missed = number.zip(self.number).zip(gone).and_then(|((n, m), gone)| between(m, n, gone, details.sweep));
         if missed == Some(255) {
             return Ok(true); // the same one again
         }
@@ -1892,6 +1899,15 @@ mod tests {
         let v = view(&l, &name, None, None, 4000).unwrap();
         assert_eq!((&v["total"]["sweeps"], &v["total"]["missed"], &v["total"]["counted"]), (&json!(9), &json!(2), &json!(5)), "{}", v["total"]);
         assert_eq!((&v["breaks"], &v["total"]["last"]), (&json!([[T0 + 700.0, T0 + 60e3]]), &json!(T0 + 60_500.0)));
+    }
+
+    #[test]
+    fn what_can_be_counted() {
+        assert_eq!((between(7, 8, 71.0, 0.05), between(7, 7, 20.0, 0.05), between(250, 2, 560.0, 0.05)), (Some(0), Some(255), Some(7)));
+        assert_eq!(between(7, 24, 1_250.0, 0.05), Some(16)); // the computer was held up
+        assert_eq!(between(7, 24, 3_160.0, 0.05), None); // too long, or someone has set the clock
+        assert_eq!(between(7, 200, 900.0, 0.05), None); // the analyzer counts from anew
+        assert_eq!(between(7, 8, 3_000.0, 2.0), Some(0));
     }
 
     #[test]

@@ -4,11 +4,14 @@
 
 - **Apps for the analyzer's own screen:** six tools and nine games that run on the analyzer itself, with its knob and keys, also without a computer. Among them are a burst catcher that lists every transmission, a hopping watch over four bands, a tuning helper with huge digits, Asteroids, Snake, and invaders made of real signals. The new tab **Apps** is a menu of all fifteen, each with a picture, a description and instructions. Tick the ones that you want, and only these are loaded: a few take half a minute, all of them a minute and a half. More in the [guide](docs/APPS.md)
 - **Turbo is faster once more:** 14 sweeps a second in full span instead of 12, twice as many as before at 5 MHz, and up to 20 with sweeps of 30 ms. It lets the analyzer wait only as long as it has to. [How that works](docs/TURBO.md#for-programmers)
-- **The Agilent 82357A, 82357B and the BEIMING S82357 on Windows,** without any other GPIB software. You choose Windows' own driver for them once, see the [guide](docs/GPIB.md#on-windows). That's new and needs [reports](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues)
+- **The Agilent 82357A, 82357B and the BEIMING S82357 on Windows,** without any other GPIB software. You choose Windows' own driver for them once, see the [guide](docs/GPIB.md#on-windows). The 82357A and the BEIMING were tried on Windows 10, and with Turbo they're as fast as on Linux. The 82357B itself hasn't been tried yet
 
 Fixed:
 
 - With a BEIMING adapter, the live picture didn't come back after the analyzer had been switched off and on while EasyATE was running. Now it does by itself
+- **The data log left out some missed sweeps.** If the computer was held up for a moment, the log paused for 1.3 s, and nobody counted what went by meanwhile. Now it's among the missed ones
+- The page said that EasyATE isn't running when the browser had lost a single question, for example because the Wi-Fi started anew. Now it asks once more
+- The program tells its version first, also when it can't start, and the folder in the download has it in its name
 
 ## 1.17.0
 

@@ -199,9 +199,14 @@ fn place(location: &str) -> Option<String> {
 
 fn no_driver(id: &str, service: &str) -> String {
     let copy = if product(id) == Some(B) { " (A BEIMING S82357 shows up like this, too.)" } else { "" };
+    let again = " With its firmware, it's a new device for Windows. So leave it plugged in, and choose the driver once more, for this one. That's the last time.";
     let how = "docs/GPIB.md tells how to choose Windows' own driver WinUSB for it, in six clicks (\"On Windows\")";
     if service.is_empty() {
-        format!("Windows has no driver for it yet.{copy} {how}")
+        match product(id) {
+            Some(A) => format!("it has its firmware now.{again} {how}"),
+            Some(B) => format!("Windows has no driver for it yet.{copy} {how}. Did you choose it for an 82357B a moment ago?{again}"),
+            _ => format!("Windows has no driver for it yet. {how}"),
+        }
     } else {
         format!("it belongs to other software, with the driver \"{service}\".{copy} EasyATE needs another one, and then that software can't use it any more. {how}")
     }
@@ -238,6 +243,8 @@ mod tests {
     fn without_a_driver() {
         assert!(no_driver(r"USB\VID_0957&PID_0718\1", "").contains("BEIMING"));
         assert!(no_driver(r"USB\VID_0957&PID_0107\1", "agtusb").contains("agtusb"));
+        // the 82357A has to be told twice, and the second time isn't a mistake
+        assert!(!no_driver(r"USB\VID_0957&PID_0007\1", "").contains("once more") && no_driver(r"USB\VID_0957&PID_0107\1", "").contains("once more"));
         assert!(plugged_in().iter().all(|f| super::super::is_place(&f.place)));
     }
 }

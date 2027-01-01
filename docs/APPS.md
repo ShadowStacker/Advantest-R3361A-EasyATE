@@ -21,7 +21,7 @@ Six tools and nine games that run **on the analyzer itself**, on its amber scree
 
 You can change your choice at any time. Then only what's new is loaded, and what isn't ticked any more is taken out. One more app takes 2 to 12 seconds, and all fifteen take about a minute and a half. The analyzer's own list shows only those that are there.
 
-**After switching the analyzer off, the apps are gone,** because they live in its working memory. The page remembers which ones you had, and one click on **Load** brings them back.
+**After switching the analyzer off, the apps are gone,** because they live in its working memory. The page remembers which ones you had, and one click on **Load** brings them back. After a few seconds without power, most of them may still be there, but not every bit. So they count as gone then, too.
 
 **What they need of the memory with the battery:** only softkey 1 of the USER key. If you have something of your own there, the page says so and asks first. In any case, it saves a copy of that memory in the folder `backups` before it changes anything there. Your saved settings and traces stay as they are, and so do the other softkeys of USER.
 

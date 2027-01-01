@@ -55,7 +55,9 @@ function markOld() {
   $("gstat").textContent = "EasyATE can't reach the analyzer, so it can't watch the input or change the attenuator. Take care yourself of what's on INPUT.";
 }
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
+  const ask = () => fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  // the browser loses a question when the computer's network changes, such as its Wi-Fi. A command isn't sent twice, though
+  const r = await ask().catch(e => body ? Promise.reject(e) : new Promise(then => setTimeout(then, 500)).then(ask))
     .catch(() => { throw new Error("EasyATE isn't running. Start it again, then this page carries on by itself."); });
   const j = await r.json();
   if (j.error) throw new Error(sentence(j.error));
@@ -67,7 +69,7 @@ function refreshSettings() { return refreshing ??= readSettings().finally(() => 
 async function readSettings() {
   try {
     const j = await api("/api/settings");
-    if (j.busy) { if (!nowS().model) $("conn").textContent = j.survey ? "making a survey" : "busy"; return; }
+    if (j.busy) { if (!nowS().model) $("conn").textContent = j.survey ? "making a survey" : "busy"; else if ($("conn").className === "bad") { $("conn").textContent = `${nowS().model} · GPIB ${nowS().addr}`; $("conn").className = "ok"; } return; }
     const before = (past?.S ?? S).trigger; j.at = performance.now();
     if (past) past.S = j; else S = j;
     showGuard(j.guard); showTurbo(j.turbo); fill(); if (T) draw(); if (!running) followFront();

@@ -35,16 +35,18 @@ jobs:
         run: target/${{ matrix.target }}/release/easyate --version
       - name: Package
         run: |
-          dir=easyate-${{ matrix.name }}
+          # the folder has the version in its name, so nobody starts an old one by mistake. The archive doesn't, because of the links to the latest
+          name=easyate-${{ matrix.name }}
+          dir=easyate-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-${{ matrix.name }}
           mkdir -p "$dir" out
           cp README.md CHANGELOG.md LICENSE THIRD-PARTY-LICENSES.txt "$dir"
           cp -r docs "$dir"
           if [ "$RUNNER_OS" = Windows ]; then
             cp target/${{ matrix.target }}/release/easyate.exe "$dir"
-            7z a "out/$dir.zip" "$dir"
+            7z a "out/$name.zip" "$dir"
           else
             cp target/${{ matrix.target }}/release/easyate "$dir"
-            tar czf "out/$dir.tar.gz" "$dir"
+            tar czf "out/$name.tar.gz" "$dir"
           fi
       - uses: actions/upload-artifact@v7
         with:

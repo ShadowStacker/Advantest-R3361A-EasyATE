@@ -238,6 +238,7 @@ fn save(file: &str, data: &[u8]) -> Res<()> {
 }
 
 fn serve(o: Opts) -> Res<()> {
+    println!("EasyATE {}", env!("CARGO_PKG_VERSION")); // also if it can't start, because someone may have several versions
     let http = tiny_http::Server::http((o.bind.as_str(), o.http))
         .map_err(|e| format!("can't use web port {}: {e}\nIs this program already running?", o.http))?;
     let data = data_folder(&o);
@@ -272,7 +273,7 @@ fn serve(o: Opts) -> Res<()> {
     });
 
     let url = format!("http://localhost:{}", o.http);
-    println!("EasyATE {} is running at {url}\nPress Ctrl+C to quit.", env!("CARGO_PKG_VERSION"));
+    println!("EasyATE is running at {url}\nPress Ctrl+C to quit.");
     if o.browser {
         open_browser(&url);
     }

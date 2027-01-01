@@ -128,7 +128,7 @@ Logs are in the folder `logs` next to the program. A log begins with a line of J
 
 | Bytes of a sweep | |
 |---|---|
-| 1 | how many were missed before this one. 251 means that nobody counted |
+| 1 | how many were missed before this one. 251 means that nobody counted, for example after more than two seconds without a sweep |
 | 5 | time in ms since `began` |
 | 2 | noise in hundredths of a dBm, signed |
 | for each signal: 2 | level in hundredths of a dBm, signed. −32768: not in the picture |

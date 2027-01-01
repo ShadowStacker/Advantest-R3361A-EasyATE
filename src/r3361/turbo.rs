@@ -684,6 +684,8 @@ pub(super) mod tests {
         /// A command for PRESET: so often, the limit is the firmware's own, until the program puts that right.
         preset: u32,
         silent: bool,
+        /// Since it was switched on, nobody has sent HD0.
+        headers: bool,
         /// Someone has opened an app. It's closed as soon as anything is said.
         app: bool,
         center: f64,
@@ -716,12 +718,18 @@ pub(super) mod tests {
         /// Switched on, with some of the memory in use.
         fn boot(&mut self) {
             self.ram.clear();
+            self.switched_on();
+        }
+        /// The same, but so shortly after it was switched off that the memory has kept what was in it.
+        pub fn switched_on(&mut self) {
+            self.headers = true;
+            self.set(ENDINGS, 0x0B00);
             self.set(LIMIT, END);
             self.set(USED, 0x10_D684);
         }
     }
 
-    struct Fake(Arc<Mutex<Inside>>);
+    pub struct Fake(pub Arc<Mutex<Inside>>);
 
     impl Bus for Fake {
         fn addr(&mut self, _: u8) -> Res<()> { Ok(()) }
@@ -745,6 +753,7 @@ pub(super) mod tests {
                 if s == "DL4" {
                     a.set(ENDINGS, DL4 << 8);
                 }
+                a.headers &= s != "HD0";
                 if let Some(mhz) = s.strip_prefix("CF").and_then(|c| c.strip_suffix("MZ")) {
                     a.center = mhz.parse::<f64>().unwrap() * 1e6;
                 }
@@ -770,6 +779,9 @@ pub(super) mod tests {
             a.asked.push(q.into());
             if a.long(ENDINGS) >> 8 != DL4 {
                 return Ok("CF 0\r".into());
+            }
+            if a.headers {
+                return Ok(format!("{}  0", &q[..2]));
             }
             if let Some(told) = a.told.get(q) {
                 return Ok(told.clone());
@@ -886,7 +898,7 @@ pub(super) mod tests {
             assert_eq!((a.long(LIMIT), a.runs()), (AT, true));
         }
         assert_eq!(sa.turbo(), json!({"on": true, "fast": true, "ended": null}));
-        assert_eq!(sa.console.since(0, true)["entries"].as_array().unwrap().iter().filter(|l| l["src"] == "app").count(), 3, "DL4, HD0, and one line for all of it");
+        assert_eq!(sa.console.since(0, true)["entries"].as_array().unwrap().iter().filter(|l| l["src"] == "app").count(), 4, "DL4, CF?, HD0, and one line for all of it");
         let look = sa.look("A").unwrap();
         assert!(look.fresh && look.whole && look.done);
         assert_eq!((look.counts[0], look.counts[700], look.levels()[0], look.levels()[700]), (1, 0, -79.775, -80.0));

@@ -499,6 +499,7 @@ impl App {
                 return Ok(json!({"busy": THERE, "apps": true}));
             }
             let mut look = look?;
+            sa.apps_after_power()?;
             lock(&self.apps).started(sa.starts);
             self.hold_attenuator(sa)?; // someone may have turned it down at the analyzer, or pressed PRESET
             self.watch(sa, &look)?;
