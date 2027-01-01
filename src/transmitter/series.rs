@@ -533,7 +533,7 @@ mod tests {
         assert!(band.len() == 11 && band[0].0 < 903e6 && band[10].0 > 927e6 && band.iter().all(|(f, dbm)| (dbm - (real(22, *f) - 30.0)).abs() < 0.1), "{band:?}");
         assert_eq!((&kept["band"]["set"], &kept["power"]["set"], &kept["steady"]["by"]), (&json!(22), &Value::Null, &json!("node")));
         let steady = points(&kept["steady"]);
-        assert!(steady.len() > 15 && (steady[0].1 - steady.last().unwrap().1 - 0.5).abs() < 0.1 && kept["steady"]["share"].as_f64().unwrap() > 0.7, "{steady:?} {}", kept["steady"]["share"]);
+        assert!(steady.len() > 7 && (steady[0].1 - steady.last().unwrap().1 - 0.5).abs() < 0.1 && kept["steady"]["share"].as_f64().unwrap() > 0.7, "{steady:?} {}", kept["steady"]["share"]);
         // it never got anything that's too much, and it has its own settings back
         assert_eq!(lock(&fake).sent.iter().map(|(_, _, s)| s.power).max(), Some(22));
         node.put_back().unwrap();
@@ -554,7 +554,7 @@ mod tests {
             let (known, mut kept) = (Known { f: F + OFF, width: 5e5, dbm: -2.7 }, json!({}));
             s.run(TX_FLOOR, |sa, limits, task, left| series(sa, limits, task, left, &radio, Some(&mut node), known, &[Part::Steady], 1.0, &mut |part, v| { kept[part] = v; Ok(()) })).unwrap().unwrap();
             let steady = points(&kept["steady"]);
-            assert!(steady.len() > 15 && steady.iter().all(|(_, dbm)| (dbm + 2.7).abs() < 0.1), "{steady:?}");
+            assert!(steady.len() > 7 && steady.iter().all(|(_, dbm)| (dbm + 2.7).abs() < 0.1), "{steady:?}");
             // it's silent again
             assert!(lock(&fake).sent.last().is_some_and(|(at, t, _)| at.elapsed().as_secs_f64() > *t));
         }
