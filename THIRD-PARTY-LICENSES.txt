@@ -13,12 +13,14 @@ Apache-2.0. Their source code is at https://crates.io.
 * ascii 1.1.0
     Copyright (c) 2017 Thomas Bahn and contributors
     Copyright (c) 2014 The Rust Project Developers
-* bitflags 1.3.2 (Linux only)
+* bitflags 1.3.2 (Linux and Mac only)
     Copyright (c) 2014 The Rust Project Developers
-* bitflags 2.13.2 (Linux only)
+* bitflags 2.13.2 (Linux and Mac only)
     Copyright (c) 2014 The Rust Project Developers
 * block-buffer 0.10.4
     Copyright (c) 2018-2019 The RustCrypto Project Developers
+* block2 0.6.2 (Mac only)
+    Copyright 2026 Mads Marquart
 * cfg-if 1.0.5
     Copyright (c) 2014 Alex Crichton
 * chrono 0.4.46
@@ -26,6 +28,10 @@ Apache-2.0. Their source code is at https://crates.io.
 * chunked_transfer 1.5.0
     Copyright (c) 2015 The tiny-http Contributors
     Copyright (c) 2015 The rust-chunked-transfer Contributors
+* core-foundation 0.10.1 (Mac only)
+    Copyright (c) 2012-2013 Mozilla Foundation
+* core-foundation-sys 0.8.7 (Mac only)
+    Copyright (c) 2012-2013 Mozilla Foundation
 * cpufeatures 0.2.17
     Copyright (c) 2020-2025 The RustCrypto Project Developers
 * crypto-common 0.1.7
@@ -33,6 +39,8 @@ Apache-2.0. Their source code is at https://crates.io.
 * ctrlc 3.5.4
 * digest 0.10.7
     Copyright (c) 2017 Artyom Pavlov
+* dispatch2 0.3.1 (Mac only)
+    Copyright 2026 Mads Marquart
 * equivalent 1.0.3
     Copyright (c) 2016--2023
 * generic-array 0.14.7
@@ -41,23 +49,31 @@ Apache-2.0. Their source code is at https://crates.io.
     Copyright (c) 2016 Amanieu d'Antras
 * httpdate 1.0.4
     Copyright (c) 2016 Pyfisch
-* iana-time-zone 0.1.65 (Linux only)
+* iana-time-zone 0.1.65 (Linux and Mac only)
     Copyright (c) 2020 Andrew D. Straw
 * indexmap 2.15.0
     Copyright (c) 2016--2017
+* io-kit-sys 0.4.1 (Mac only)
+    Copyright (c) 2017-2018 Junji Takakura
 * itoa 1.0.19
-* libc 0.2.192 (Linux only)
+* libc 0.2.192 (Linux and Mac only)
     Copyright (c) The Rust Project Developers
 * log 0.4.35
     Copyright (c) 2014 The Rust Project Developers
+* mach2 0.4.3 (Mac only)
+    Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
 * memchr 2.8.4
     Copyright (c) 2015 Andrew Gallant
-* nix 0.26.4 (Linux only)
+* nix 0.26.4 (Linux and Mac only)
     Copyright (c) 2015 Carl Lerche + nix-rust Authors
-* nix 0.32.0 (Linux only)
+* nix 0.32.0 (Linux and Mac only)
     Copyright (c) 2015 Carl Lerche + nix-rust Authors
 * num-traits 0.2.19
     Copyright (c) 2014 The Rust Project Developers
+* objc2 0.6.5 (Mac only)
+    Copyright 2026 Mads Marquart
+* objc2-encode 4.1.0 (Mac only)
+    Copyright 2026 Mads Marquart
 * scopeguard 1.2.0
     Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
 * serde_core 1.0.230

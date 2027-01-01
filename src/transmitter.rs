@@ -1209,7 +1209,7 @@ mod tests {
         }
 
         fn check(&mut self, notes: Value) -> Res<Option<Value>> {
-            self.check_for(3.0, notes)
+            self.check_for(30.0, notes)
         }
 
         fn check_for(&mut self, patience: f64, notes: Value) -> Res<Option<Value>> {
@@ -1493,7 +1493,7 @@ mod tests {
         // the key stays up
         let mut on = 0;
         let mut s = Setting::new(65.0, Box::new(move |_, note| { on += usize::from(holds(note)); if holds(note) && on < 9 { vec![(146e6, 7.0)] } else { vec![] } }));
-        assert!(s.check(plan.clone()).unwrap_err().contains("the signal is gone"));
+        assert!(s.check_for(3.0, plan.clone()).unwrap_err().contains("the signal is gone"));
         // someone stops it
         let mut s = Setting::new(65.0, Box::new(|_, note| if holds(note) { vec![(146e6, 7.0)] } else { vec![] }));
         let task = s.task.clone();
@@ -1504,14 +1504,14 @@ mod tests {
     #[test]
     fn something_weak() {
         // when it's 40 dB weaker than it should be, something is wrong with the attenuator or the plugs
-        let weak = |f: f64, dbm: f64, notes: Value| Setting::new(65.0, Box::new(move |_, note| if holds(note) { vec![(f, dbm)] } else { vec![] })).check(notes);
+        let weak = |f: f64, dbm: f64, notes: Value| Setting::new(65.0, Box::new(move |_, note| if holds(note) { vec![(f, dbm)] } else { vec![] })).check_for(3.0, notes);
         for freq in [json!(915e6), json!(null)] {
             let e = weak(914.984e6, -45.0, json!({"tx_dbm": 15.0, "ext_db": 20.0, "freq": freq})).unwrap_err();
             assert!(e.contains(if freq.is_null() { "a weak signal around 9" } else { "a weak signal at 914.9" }) && e.contains("-45 dBm at INPUT") && e.contains("40 dB less"), "{freq}: {e}");
         }
         // packets, too
         let mut s = Setting::new(65.0, Box::new(|a, _| if a.sweeps % 6 < 2 { vec![(906.875e6, -50.0)] } else { vec![] }));
-        let e = s.check(json!({"tx_dbm": 22.0, "ext_db": 20.0, "packets": true, "freq": 906.875e6})).unwrap_err();
+        let e = s.check_for(3.0, json!({"tx_dbm": 22.0, "ext_db": 20.0, "packets": true, "freq": 906.875e6})).unwrap_err();
         assert!(e.contains("at 906.8") && e.contains("52 dB less"), "{e}");
         // if it only comes late, that isn't weak
         let mut n = 0;

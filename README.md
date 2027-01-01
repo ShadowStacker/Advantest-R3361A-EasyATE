@@ -3,7 +3,7 @@
 <h1 align="center">Advantest R3361A EasyATE</h1>
 
 <p align="center"><b>Your 1990s spectrum analyzer, in the browser.</b><br>
-Live picture, waterfall, radio, lessons and guided calibration, in one small program for Windows and Linux.<br>
+Live picture, waterfall, radio, lessons and guided calibration, in one small program for Windows, Linux and Mac.<br>
 And with <a href="#-turbo"><b>Turbo</b></a>, the analyzer sends its picture three to four times as fast as Advantest made it.<br>
 No installer, no internet, no account.</p>
 
@@ -11,7 +11,7 @@ No installer, no internet, no account.</p>
 <a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ShadowStacker/Advantest-R3361A-EasyATE?label=download&color=f2b84b"></a>
 <a href="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml"><img alt="Build" src="https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/actions/workflows/build.yml/badge.svg"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4fb3e6"></a>
-<a href="#get-started"><img alt="Runs on Windows and Linux" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux-5ccb97"></a>
+<a href="#get-started"><img alt="Runs on Windows, Linux and Mac (untested)" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux%20%7C%20Mac%20(untested)-5ccb97"></a>
 <a href="#build-it-yourself"><img alt="Vibe coded in Rust" src="https://img.shields.io/badge/vibe%20coded%20in-Rust-b86d24?logo=rust"></a>
 </p>
 
@@ -209,8 +209,8 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
 ## You need
 
 - An Advantest **R3361A**. Other R3261/R3361 models use the same commands and will probably work, but haven't been tried.
-- A **Prologix GPIB-USB** adapter, or an [**Agilent 82357A** or a **BEIMING S82357**](docs/GPIB.md#agilent-82357a-and-82357b). All three were tried on Linux and on Windows 10.
-- A computer with **Windows 10/11 or Linux**, and a browser.
+- A **Prologix GPIB-USB** adapter, or an [**Agilent 82357A** or a **BEIMING S82357**](docs/GPIB.md#agilent-82357a-and-82357b). All three were tried on Linux and on Windows 10. On a Mac, only the Prologix can work.
+- A computer with **Windows 10/11 or Linux**, and a browser. There's a version for the **Mac**, too, but it's untested.
 - An antenna. A piece of wire does for a start, and the first three lessons don't need any.
 - If you want to test radios, an [attenuator](docs/TRANSMITTER-CHECK.md#what-goes-in-between) that takes off enough and stands the power.
 - If you like, an SDR with a program such as OnAir, SDR++ or Gqrx, to [play and decode](docs/SDR.md) what the analyzer finds.
@@ -226,11 +226,12 @@ The terminal shows what goes over the wire, in plain words. Type your own comman
    | **Windows** 10/11 | [easyate-windows-x64.zip](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-windows-x64.zip) | The program isn't signed, so SmartScreen may ask: *More info → Run anyway*. If no adapter is found, install the [FTDI VCP driver](https://ftdichip.com/drivers/vcp-drivers/) |
    | **Linux** PC | [easyate-linux-x64.tar.gz](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-linux-x64.tar.gz) | Give yourself access to the adapter once: `sudo usermod -aG dialout $USER` (on Arch, `uucp` instead of `dialout`), then log out and in |
    | **Raspberry Pi** and other ARM, 64-bit | [easyate-linux-arm64.tar.gz](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-linux-arm64.tar.gz) | The same as for a Linux PC |
+   | **Mac,** untested | [Apple chip](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-macos-arm64.tar.gz) or [Intel chip](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/releases/latest/download/easyate-macos-x64.tar.gz) | The program isn't signed. If macOS blocks it, type `xattr -d com.apple.quarantine easyate` in a terminal, in its folder. Only with a Prologix |
 
 2. **Switch the analyzer on and let it finish booting. Then plug in the adapter.** That's the safe order. If it hangs on its splash screen, its backup battery [may be empty](docs/GPIB.md#when-recall-or-save-crashes-the-analyzer).
-3. **Run `easyate`** (on Linux: `./easyate` in a terminal). It finds the adapter and opens the control page in your browser.
+3. **Run `easyate`** (on Linux and a Mac: `./easyate` in a terminal). It finds the adapter and opens the control page in your browser.
 
-Tested with a real analyzer so far: **Linux and Windows 10 PCs**. Windows found the Prologix without installing anything, and the other two need [six clicks](docs/GPIB.md#on-windows). The version for the Raspberry Pi passes the automated tests but hasn't been used with an analyzer yet. [Reports are welcome](#you-can-help).
+Tested with a real analyzer so far: **Linux and Windows 10 PCs**. Windows found the Prologix without installing anything, and the other two need [six clicks](docs/GPIB.md#on-windows). The version for the Raspberry Pi passes the automated tests but hasn't been used with an analyzer yet. **The Mac versions are untested:** they pass the same tests, but nobody has tried them on an Apple computer with an analyzer. [Reports are welcome](#you-can-help).
 
 > [!WARNING]
 > **Never connect a transmitter straight to INPUT.** More than +25 dBm (0.3 W) can destroy it, and at the default attenuator setting it should get no more than about +5 dBm. Open the tab **Transmitter check** first: it tells you what has to go in between. See also [Input protection](docs/INPUT-PROTECTION.md).
@@ -347,7 +348,7 @@ On Linux it's usually the access to the port, on Windows the driver: see [Get st
 Plug it into the same computer again. The picture comes back by itself, and so does a data log that was running. If Windows says that it doesn't recognize the device, leave it unplugged for half a minute first.
 
 **Do other GPIB adapters work?**<br>
-The **Agilent 82357A** does, as fast as the Prologix. It needs a file, and one step in your system once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. Both were tried on Linux and on Windows 10. The 82357B itself hasn't been tried yet: [reports are welcome](#you-can-help). Any other adapter that takes the Prologix's `++` commands may work, too.
+The **Agilent 82357A** does, as fast as the Prologix. It needs a file, and one step in your system once: [here's how](docs/GPIB.md#agilent-82357a-and-82357b). The **BEIMING S82357**, a copy of the 82357B, works just as well and needs no file. Both were tried on Linux and on Windows 10. On a Mac, neither works yet. The 82357B itself hasn't been tried yet: [reports are welcome](#you-can-help). Any other adapter that takes the Prologix's `++` commands may work, too.
 
 **Where are my files?**<br>
 Next to the program, in the folders `recordings`, `logs`, `surveys`, `filters`, `transmitters`, `factory-tests`, `settings`, `health` and `backups`. `--data DIR` puts them somewhere else.
@@ -389,7 +390,7 @@ No, only your own computer can, unless you start EasyATE with `--bind`. There is
 
 ## You can help
 
-Do you have an analyzer from this family and a Prologix adapter? Then please [open an issue](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues) and say how it went, good or bad. Reports from **Windows 11** or a **Raspberry Pi** and from **other R3261 and R3361 models** help most. Does the [SDR partner](docs/SDR.md) work with your **SDR++** or **Gqrx**? Only OnAir has been tried so far. Ideas are welcome, too.
+Do you have an analyzer from this family and a Prologix adapter? Then please [open an issue](https://github.com/ShadowStacker/Advantest-R3361A-EasyATE/issues) and say how it went, good or bad. Reports from a **Mac**, **Windows 11** or a **Raspberry Pi** and from **other R3261 and R3361 models** help most. Does the [SDR partner](docs/SDR.md) work with your **SDR++** or **Gqrx**? Only OnAir has been tried so far. Ideas are welcome, too.
 
 ## Build it yourself
 

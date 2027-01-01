@@ -15,7 +15,7 @@ What it took to talk to this analyzer reliably. Commands come from chapter 7 of 
 
 ## Agilent 82357A and 82357B
 
-Agilent's USB adapters (now Keysight) work without Linux-GPIB, Keysight's IO Libraries or any other GPIB software.
+Agilent's USB adapters (now Keysight) work without Linux-GPIB, Keysight's IO Libraries or any other GPIB software. That's for Linux and Windows. On a Mac, EasyATE only knows the Prologix, and nobody has tried that on an Apple computer yet.
 
 | | Linux | Windows |
 |---|---|---|

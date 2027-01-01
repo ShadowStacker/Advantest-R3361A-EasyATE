@@ -508,8 +508,9 @@ mod tests {
         Prologix { version: VERSION.into(), ..Prologix::on(near, String::new()) }
     }
 
-    /// The adapter is a file that points to a terminal. When that's closed, it's as if the plug was pulled.
-    #[cfg(unix)]
+    /// The adapter is a file that points to a terminal. When that's closed, it's as if the plug was pulled. (On a Mac, a terminal can't be opened
+    /// with a speed.)
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_unplugged_adapter_comes_back() {
         use std::sync::atomic::{AtomicBool, Ordering::SeqCst};

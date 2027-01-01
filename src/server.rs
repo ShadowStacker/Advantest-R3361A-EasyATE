@@ -2635,7 +2635,7 @@ mod tests {
             (0..POINTS).map(|i| line(i).max(a.noise(i * n % 700))).collect()
         });
         lock(&air).set.insert("off".into(), 1.0);
-        let folder = std::env::temp_dir().join(format!("easyate-test-{}-log", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("easyate-test-{}-server-log", std::process::id()));
         let app = App::new(sa, "R3361A".into(), Folders { backups: PathBuf::new(), factory: PathBuf::new(), filters: PathBuf::new(), health: PathBuf::new(), logs: folder.clone(), recordings: PathBuf::new(), settings: PathBuf::new(), surveys: PathBuf::new(), transmitters: PathBuf::new() });
         let post = |path: &str, v: Value| {
             let r = app.post(path, &v);
@@ -2682,11 +2682,20 @@ mod tests {
             assert!(code == 409 && answer["error"].as_str().unwrap().to_lowercase().contains("stop"), "{path}: {answer}");
         }
 
+        // (now and then, the log is just looking at the test signal)
+        let action = |v: Value| loop {
+            let (answer, code) = post("/api/action", v.clone());
+            if answer["busy"].is_null() {
+                return (answer, code);
+            }
+            sleep(Duration::from_millis(20));
+        };
+
         // someone turns its knob, and gets the settings of the log back
         assert_eq!(s["changed"], false);
         lock(&air).set.insert("CF".into(), 1001e6);
         wait(&|s| s["changed"] == true);
-        assert_eq!((post("/api/action", json!({"name": "watch_again"})).1, is()), (200, before));
+        assert_eq!((action(json!({"name": "watch_again"})).1, is()), (200, before));
         wait(&|s| s["changed"] == false);
         let more = || {
             let had = lock(&app.logs).status()["sweeps"].as_u64();
@@ -2694,11 +2703,11 @@ mod tests {
         };
         // one that began with Turbo may have it back. (This analyzer isn't one that can)
         more();
-        let turbo = || { let (v, code) = post("/api/action", json!({"name": "turbo", "arg": true})); (v["error"].as_str().unwrap().contains("data log"), code) };
+        let turbo = || { let (v, code) = action(json!({"name": "turbo", "arg": true})); (v["error"].as_str().unwrap().contains("data log"), code) };
         assert_eq!(turbo(), (true, 409));
         lock(&app.watching).as_mut().unwrap().1 = true;
         assert_eq!(turbo(), (false, 500));
-        assert!(post("/api/action", json!({"name": "watch_again"})).0["error"].as_str().unwrap().contains("the settings are back, but"));
+        assert!(action(json!({"name": "watch_again"})).0["error"].as_str().unwrap().contains("the settings are back, but"));
         lock(&app.watching).as_mut().unwrap().1 = false;
         more();
 

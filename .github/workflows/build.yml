@@ -20,6 +20,8 @@ jobs:
           - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
           - { name: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
           - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x64, os: macos-26-intel, target: x86_64-apple-darwin }
     env:
       # Windows: build the C runtime in, so no Visual C++ package is needed
       RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
@@ -29,6 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      # To save power, macOS lets programs sleep longer than they want to. The tests in fast motion can't stand that
+      - if: startsWith(matrix.name, 'macos')
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
       - run: cargo test --locked --target ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Check that the program starts
@@ -81,8 +86,12 @@ jobs:
           | Windows 10/11 | `easyate-windows-x64.zip` |
           | Linux PC | `easyate-linux-x64.tar.gz` |
           | Raspberry Pi (64-bit) and other ARM Linux | `easyate-linux-arm64.tar.gz` |
+          | Mac with Apple chip, untested | `easyate-macos-arm64.tar.gz` |
+          | Mac with Intel chip, untested | `easyate-macos-x64.tar.gz` |
 
           Unpack it, switch the analyzer on, plug in the GPIB adapter, then run `easyate`. Tested with a real analyzer on Linux and Windows 10 so far.
+
+          **The Mac versions are untested:** they pass the automated tests, but nobody has tried them on an Apple computer with an analyzer yet. They only work with a Prologix adapter, not with an Agilent or a BEIMING.
           NOTES
           sed -i 's/^          //' notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --title "EasyATE $v" --notes-file notes.md

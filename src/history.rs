@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn a_band_watch_is_known_by_its_recording() {
-        let folder = Folder::new("watch");
+        let folder = Folder::new("watch-recording");
         let mut h = history(&folder);
         // the longest name there can be
         let name: String = std::iter::repeat_n('\u{1f4e1}', 60).collect();
@@ -567,6 +567,7 @@ mod tests {
         assert_eq!((h.ring.len(), h.ring[0].t), (KEEP, 30200.0));
         // now, only the recording still has the first line
         assert_eq!((h.longer(), &h.status()["first"], &h.status()["full"]), (h.recording(), &json!(30100.0), &json!(true)));
+        h.rec.as_ref().unwrap().file.written()();
         assert_eq!(h.open(h.longer().unwrap()).unwrap().len(), KEEP + 1);
         h.stop();
         assert_eq!((h.longer(), &h.status()["first"]), (None, &json!(30200.0)));

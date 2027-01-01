@@ -1694,6 +1694,12 @@ mod tests {
         }
     }
 
+    /// Until everything is in the file of the log that's running.
+    fn written(l: &Mutex<Logs>) {
+        let written = lock(l).run.as_ref().unwrap().file.written();
+        written();
+    }
+
     #[test]
     fn a_carrier_is_measured_between_the_points() {
         let mut sky = Sky(1);
@@ -1800,6 +1806,7 @@ mod tests {
         let s = lock(&l).status();
         assert_eq!((&s["name"], &s["sweeps"], &s["missed"], &s["counted"], &s["rate"]), (&json!(name), &json!(3000), &json!(0), &json!(2999), &json!(12.5)), "{s}");
         assert!(near(s["signals"][0]["now"]["level"].as_f64().unwrap(), -21.0, 0.3) && s["signals"][1]["now"]["there"] == false, "{s}");
+        written(&l);
         assert_eq!(s["bytes"].as_u64().unwrap(), lock(&l).store.path(&name).unwrap().metadata().unwrap().len());
         assert!(lock(&l).delete(&name).is_err() && lock(&l).rename(&name, "x").is_err());
         let check = |v: Value, running: bool| {
@@ -1842,6 +1849,7 @@ mod tests {
         assert!(name.starts_with("log-2"), "{name}");
         run(&l, &mut sky, 0..2000, |i| if i % 100 < 5 { vec![(915e6, -30.0, 0.0)] } else { vec![] });
         // the program was ended the hard way, and the last thing it wrote is only half there
+        written(&l);
         let path = lock(&l).store.path(&name).unwrap();
         let mut b = std::fs::read(&path).unwrap();
         b.truncate(b.len() - 7);
