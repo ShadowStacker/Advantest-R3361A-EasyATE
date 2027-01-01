@@ -25,8 +25,16 @@ No installer, no internet, no account.</p>
 <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<p align="center"><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4"><img src="docs/images/video.jpg" width="640" alt="Watch the video on YouTube: EasyATE gives a 1990s analyzer new life, and Turbo makes it up to three times as fast"></a><br>
-<b><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4">Watch the video</a></b>: what EasyATE can do, and how Turbo works, in under 7 minutes</p>
+<table align="center">
+<tr>
+<td width="50%"><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4"><img src="docs/images/video.jpg" width="100%" alt="Watch the video on YouTube: EasyATE gives a 1990s analyzer new life, and Turbo makes it up to three times as fast"></a></td>
+<td width="50%"><a href="https://www.youtube.com/watch?v=VEua4z-mZ-k"><img src="docs/images/video-how-it-works.jpg" width="100%" alt="Watch the video on YouTube: how a spectrum analyzer works, inside the R3361A"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top"><b><a href="https://www.youtube.com/watch?v=T_iV2t1gcd4">Watch: EasyATE and Turbo</a></b><br>What the program can do, and how Turbo works. 7 minutes</td>
+<td align="center" valign="top"><b><a href="https://www.youtube.com/watch?v=VEua4z-mZ-k">Watch: how the analyzer works</a></b><br>The R3361A taken apart in 3D, following one signal from the input to the screen. 9 minutes</td>
+</tr>
+</table>
 
 ![EasyATE in 45 seconds: finding FM stations and listening to one, zooming, looking back in the waterfall, comparing two surveys, and clicking the keys of the front panel](docs/images/demo.webp)
 
